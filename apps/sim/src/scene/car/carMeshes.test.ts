@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import { RENTAL_FLEET } from '../../world/rental';
 import { CAR_CATALOG } from '../../carCatalog';
 import {
     MESH_MODELS, carMeshId, carMeshUrl, parseMicar, meshGeometryFrom, makeCarMeshCache, type MicarExtras,
@@ -46,6 +47,11 @@ describe('which cars have their own model', () => {
     it('the finished models include the pilot ones, but not the two since marked flawed (back in Blender)', () => {
         for (const id of SAMPLE) expect(MESH_MODELS.has(id)).toBe(true);
         expect(MESH_MODELS.has('ford-mustang')).toBe(false); expect(MESH_MODELS.has('toyota-rav4')).toBe(false);
+    });
+    it('gives each Strip rental a distinct, shipped near and far mesh', () => {
+        const ids = RENTAL_FLEET.map(car => carMeshId(car.make, car.model));
+        expect(new Set(ids).size).toBe(RENTAL_FLEET.length);
+        for (const id of ids) expect(id && MESH_MODELS.has(id)).toBe(true);
     });
     it('names a car by make and model the way the model files are named', () => {
         expect(carMeshId('Toyota', 'Camry')).toBe('toyota-camry');

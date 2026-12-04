@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { drivingSoundFacts } from './drivingSoundFacts';
+import { gameNameOf } from '../carModels';
 import { soundFactsFor } from './carSound';
 import { checkFiring } from './firing';
 import { EngineSound } from './engineSound';
 import { getCarSpec } from '../carSpecs';
 
 describe('soundFactsFor', () => {
+  it('voices the same engine under its real and game names, including models with class performance figures', () => {
+    for (const [make, model, layout, cylinders, induction] of [
+      ['Toyota', 'GR86', 'flat', 4, 'na'], ['Nissan', 'GT-R', 'v', 6, 'turbo'],
+      ['Chevrolet', 'Camaro', 'v', 8, 'na'], ['Honda', 'Civic', 'inline', 4, 'na'],
+    ] as const) {
+      const alias = gameNameOf(make, model)!;
+      const real = drivingSoundFacts({ make, model }, 'sports', 7000);
+      expect(real?.engine).toMatchObject({ layout, cylinders, induction });
+      expect(drivingSoundFacts(alias, 'sports', 7000)).toEqual(real);
+    }
+  });
   it('reads layout, cylinders and displacement from the engine text', () => {
     const f = soundFactsFor({ engine: '2.5L I4', bodyStyle: 'sedan', redline: 6500 })!;
     expect(f.engine).toMatchObject({ layout: 'inline', cylinders: 4, displacementL: 2.5, induction: 'na' });

@@ -7,7 +7,7 @@
    skirts the sill between the arches, wheels the axles. */
 import * as THREE from 'three';
 import { BODY_SPECS } from '../scene/car/carStyles';
-import { frontZ, halfWidthAt, lowerSection, rearZ, sideX, topY, type BodySpec } from '../scene/car/carGeometry';
+import { frontZ, halfWidthAt, lowerSection, rearZ, sideX, stockWheelDesign, topY, type BodySpec } from '../scene/car/carGeometry';
 import type { BodyStyle, VisualCfg } from './data';
 
 export type Anchors = {
@@ -276,7 +276,10 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     if (glass) {
       const orig = glass.material as THREE.Material, mine = orig.clone();
       mine.onBeforeCompile = orig.onBeforeCompile; mine.customProgramCacheKey = orig.customProgramCacheKey; // clone() drops the reflective-glass shader hook
-      mine.transparent = true; mine.opacity = TINT[cfg.tint] ?? TINT[0];
+      // Imported shells have no cabin behind their glazing. Reduce transmission through both
+      // sides so a clear window still reads as glass over a dark interior.
+      const tint = TINT[cfg.tint] ?? TINT[0];
+      mine.transparent = true; mine.opacity = model.mesh ? 1 - (1 - tint) * .30 : tint;
       glass.material = mine;
       undo.push(() => { if (glass.material === mine) glass.material = orig; mine.dispose(); });
     }
@@ -464,7 +467,7 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     root.add(neonLight);
   }
 
-  const wheels = replaceWheels(car, cfg, a, perfBrakes);
+  const wheels = replaceWheels(car, cfg, a, perfBrakes, style);
   const kit: PartsKit = { neonLight, glows, mats: own, wheels, root, car, undo };
   car.userData.ntParts = kit;
   syncKitLod(car);
@@ -501,7 +504,7 @@ type WheelState = { added: THREE.Object3D[]; holder: THREE.Object3D | null; pivo
  * steering and rolling keep working) and its instanced wheels are hidden; on a bare group four pivots
  * are made from the anchors. Returns the four spin nodes (FL, FR, RL, RR; rotation.x rolls them).
  */
-export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors, perfBrakes: number): THREE.Object3D[] {
+export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors, perfBrakes: number, style: BodyStyle = 'sedan'): THREE.Object3D[] {
   removeWheels(car);
   const st: WheelState = { added: [], holder: null, pivots: [], mats: [] };
   const model = modelOf(car);
@@ -555,7 +558,13 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
       const o = add(box(.03, len, w), rimM, face, dx * side, (y1 + y2) / 2, (z1 + z2) / 2); o.rotation.x = Math.atan2(z2 - z1, y2 - y1); return o;
     };
     add(cyl(rr * .2, .05, 16), rimM, face, side * .01, 0, 0, 0, 0, Math.PI / 2);
-    if (cfg.rim === 'stock') for (let q = 0; q < 6; q++) { const t = q * TAU / 6; chord(t, rr * .18, t, rr * .97, .06); }
+    if (cfg.rim === 'stock') {
+      const { spokes, sweep, width } = stockWheelDesign(style);
+      for (let q = 0; q < spokes; q++) {
+        const t = q * TAU / spokes;
+        chord(t, rr * .18, t + sweep, rr * .97, rr * 2 * width);
+      }
+    }
     if (cfg.rim === 'spoke5') for (let q = 0; q < 5; q++) { const t = q * TAU / 5; chord(t, rr * .18, t, rr * .97, .1); chord(t + .12, rr * .5, t + .2, rr * .97, .025); }
     if (cfg.rim === 'mesh') for (let q = 0; q < 14; q++) { const t = q * TAU / 14; chord(t, rr * .2, t + .42, rr * .97, .018); chord(t, rr * .2, t - .42, rr * .97, .018); }
     if (cfg.rim === 'dish') {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildWheelGeometry } from './carGeometry';
+import { buildWheelGeometry, stockWheelDesign } from './carGeometry';
 import { meshLamps } from './meshLamps';
 import { WORLD_PER_M } from '../../world/units';
 import { gltfLoader, type Loader } from '../../world/strip/park';
@@ -18,10 +18,18 @@ import { CAR_MODELS, modelIdOf, rowByGameName } from '../../carModels';
 
 /** The models that have a file in public/cars (the finished ones: carModels.json). */
 export const MESH_MODELS: ReadonlySet<string> = new Set(CAR_MODELS.map(r => r.id));
+// The fictional Strip rentals use distinct silhouettes from the finished model library.
+const rentalBodies = new Map([
+    ['Civet R', 'volkswagen-golf-gti'], ['Kanjo S', 'honda-fit'],
+    ['Ronin GT', 'nissan-370z'], ['Tsubasa R4', 'mitsubishi-lancer'], ['Brute 440', 'chevrolet-camaro'],
+]);
+
 /** The model file id of a car, by its real name (Chevy Tahoe → chevrolet-tahoe) or its game name (Akura ABX →
  *  acura-adx), or null when it has no model file. */
 export function carMeshId(make?: string | null, model?: string | null): string | null {
     if (!make || !model) return null;
+    const rental = rentalBodies.get(make + ' ' + model);
+    if (rental) return rental;
     const id = modelIdOf(make.trim().toLowerCase() === 'chevy' ? 'Chevy' : make, model);
     return MESH_MODELS.has(id) ? id : rowByGameName(make, model)?.id ?? null;
 }
@@ -127,9 +135,10 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
     const farDark = far.glass ? mergeAll([far.glass, far.dark]) : far.dark;
     const { lamps, farLamps, halos } = meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
     const bb = near.paint.boundingBox!;
+    const design = stockWheelDesign(ex.category), rim = R * design.rimRatio;
     return {
         id: ex.id, paint: near.paint, glass: near.glass!, dark: near.dark, farPaint: far.paint, farDark,
-        wheel: buildWheelGeometry(R, tw, R * 0.66), wheelBlur: buildWheelGeometry(R, tw, R * 0.66, true),
+        wheel: buildWheelGeometry(R, tw, rim, false, 24, design), wheelBlur: buildWheelGeometry(R, tw, rim, true, 24),
         wheelPos, wheelScale: [1, 1, rs, rs], wheelR: R, tyreW: tw, halos, lamps, farLamps,
         smokePos: new THREE.Vector3(0, ex.belt_height * S, front.z * S - 0.6), beamZ: bb.min.z,
         length: ex.length * S, width: ex.width * S, height: ex.height * S,

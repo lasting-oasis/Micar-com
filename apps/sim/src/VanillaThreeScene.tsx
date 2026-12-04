@@ -26,8 +26,7 @@ import { countBegun, countProgress, type ActiveEvent, type NetField } from './wo
 import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
 import { Audio as NtAudio, soundMode } from './world/audio';
-import { soundFactsFor } from './sound/carSound';
-import { getCarSpec } from './carSpecs';
+import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { getOptions } from './world/options';
 import { InputMap } from './world/input';
 import { ChaseCamera } from './world/cameras';
@@ -685,7 +684,7 @@ export function VanillaThreeScene() {
             const key = `${car.id}|${car.make}|${car.model}|${styleOf(car)}|${!!car.rental}|${!!car.testCar}`;
             if (!driveSpec || driveSpec.key !== key) {
                 driveSpec = { key, spec: specFor({ make: car.make, model: car.model, bodyStyle: styleOf(car), rental: car.rental, testCar: car.testCar }) };
-                audio.setCar(soundFactsFor({ engine: getCarSpec(car, styleOf(car)).engine, bodyStyle: styleOf(car), redline: driveSpec.spec.redline })); // no wheelbase: the driving spec's is its body type's stand-in, not this car's. The stock redline sizes the exhaust; audio.engine() passes on the redline an ECU remap gives the driving model
+                audio.setCar(drivingSoundFacts(car, styleOf(car), driveSpec.spec.redline));
             }
             return driveSpec.spec;
         };
@@ -790,12 +789,14 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState(), room = st.race, meId = st.playerId;
             const mine = room?.members.find(m => m.id === meId), ev = room ? EVENTS.find(e => e.id === room.eventId) : undefined;
             if (!room || !mine || !ev || !strip || room.phase === 'open' || mine.state === 'waiting' || mine.state === 'finished' || mine.state === 'dnf') return;
-            const style = RENTAL_FLEET.find(f => f.key === room.car)?.bodyStyle ?? 'coupe';
+            const fleetCar = RENTAL_FLEET.find(f => f.key === room.car);
+            const style = fleetCar?.bodyStyle ?? 'coupe';
+            const meshId = carMeshId(fleetCar?.make, fleetCar?.model);
             const { code, raceNo } = room;
             challenge = { code, raceNo, told: new Set() };
             fieldRoom = cardRoom = null; poseAccum = 0;
             const net: NetField = {
-                slot: mine.slot,
+                slot: mine.slot, meshId,
                 others: room.members.filter(m => m.id !== meId && (m.state === 'loading' || m.state === 'ready' || m.state === 'racing'))
                     .map(m => ({ id: m.id, name: m.name, slot: m.slot, color: SLOT_COLORS[m.slot % SLOT_COLORS.length], style })),
                 // the one green light, on the server's clock; only this race's (the room may have moved on)

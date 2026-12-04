@@ -69,12 +69,19 @@ export class EngineSound {
   private seed: number; private nLp = 0; private flow = 0;
   private inZ1 = 0; private inZ2 = 0; private readonly inB: number; private readonly inA1: number; private readonly inA2: number;
   private bayClick = 0; private bayLp1 = 0; private bayLp2 = 0;
+  private readonly spoolUp: number; private readonly spoolDown: number;
+  private readonly airFastK: number; private readonly airSlowK: number;
+  private airFast = 0; private airSlow = 0;
   private whistle = 0; private blower = 0; private dcL = 0; private dcR = 0;
 
   constructor(facts: SoundFacts, sampleRate: number, opts: EngineSoundOptions = {}) {
     const sr = this.sr = sampleRate, e = facts.engine, x = facts.exhaust;
     this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1;
     this.kS = 1 - Math.exp(-1 / (0.015 * sr));
+    this.spoolUp = 1 - Math.exp(-1 / (0.20 * sr));
+    this.spoolDown = 1 - Math.exp(-1 / (0.14 * sr));
+    this.airFastK = 1 - Math.exp(-2 * Math.PI * 3400 / sr);
+    this.airSlowK = 1 - Math.exp(-2 * Math.PI * 650 / sr);
     this.turbo = e.induction === 'turbo'; this.pops = x.overrunPops; this.blowerOrder = facts.blowerOrder ?? 0;
     this.a0 = Math.sqrt(e.displacementL / e.cylinders / 0.5);
     // A cylinder empties through a valve whose area grows as the square of its size while its volume grows as the cube: the time goes as the cube root of the volume.
@@ -180,7 +187,7 @@ export class EngineSound {
       const rpm = this.rpmS += kS * (rpmIn - this.rpmS);
       const thr = this.thrS += kS * (thrIn - this.thrS);
       this.loadS += kS * (loadIn - this.loadS);
-      const boost = this.boostS += kS * (boostIn - this.boostS);
+      const boost = this.boostS += (boostIn > this.boostS ? this.spoolUp : this.spoolDown) * (boostIn - this.boostS);
       const loadP = this.loadS > 0 ? this.loadS : 0;
       this.heat += kSlow * (loadP > 0.4 ? (1 - this.heat) / 2 : -this.heat / 1.5);
 
@@ -261,7 +268,12 @@ export class EngineSound {
         this.whistle += (25000 + 150000 * Math.sqrt(boost)) / 60 / sr; if (this.whistle >= 1) this.whistle -= 1;
         if (this.lastThr > 0.25 && thr <= 0.25 && boost > 0.35) this.bov = boost;
         this.bov -= this.bov * 4 / sr;
-        mid += 0.012 * boost * boost * Math.sin(2 * Math.PI * this.whistle) + (white - this.nLp) * (0.02 * boost + 0.25 * this.bov);
+        // A narrow turbine note over turbulent air. Two low passes isolate the audible rush;
+        // stored pressure vents on lift, even after throttle and target boost have gone to zero.
+        this.airFast += this.airFastK * (white - this.airFast);
+        this.airSlow += this.airSlowK * (white - this.airSlow);
+        mid += 0.035 * boost * boost * Math.sin(2 * Math.PI * this.whistle)
+          + (this.airFast - this.airSlow) * (0.045 * boost + 0.70 * this.bov);
       }
       this.lastThr = thr;
       // supercharger: lobe events at a fixed multiple of engine speed

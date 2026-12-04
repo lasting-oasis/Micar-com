@@ -144,8 +144,8 @@ export class StripScene {
       banner: (t, bad, hold) => opts.onBanner(t, bad, hold),
       sfx: n => opts.onSfx(n),
       // a person in a challenge drives the car the room lends, stock, under their name; the computer's racers are kitted coupes
-      spawnRacerMesh: (cfg: VisualCfg, who?: { style: string; name: string }) => who
-        ? this.spawnCar((STYLES as string[]).includes(who.style) ? who.style as BodyStyle : 'coupe', cfg.color, undefined, who.name)
+      spawnRacerMesh: (cfg, who) => who
+        ? this.spawnCar((STYLES as string[]).includes(who.style) ? who.style as BodyStyle : 'coupe', cfg.color, undefined, who.name, who.meshId)
         : this.spawnCar(pick(RACER_STYLES), cfg.color, cfg),
       disposeMesh: m => this.disposeCar(m as THREE.Group),
       placeCp: (p, t) => this.placeCp(p, t),
@@ -181,8 +181,8 @@ export class StripScene {
   // ------------------------------------------------------------------------------ cars
   /** A lofted car in the Strip; with `cfg`, Night Tuner's kit on it (its neon light left out: the light count stays fixed);
    *  with `label`, that name on a tag over it (another person in a challenge). */
-  private spawnCar(style: BodyStyle, color: string, cfg?: VisualCfg, label?: string): THREE.Group {
-    const g = buildCarModel(style, color).group;
+  private spawnCar(style: BodyStyle, color: string, cfg?: VisualCfg, label?: string, meshId?: string | null): THREE.Group {
+    const g = buildCarModel(style, color, 100, 100, meshId).group;
     g.userData.strip = { style, wheelR: anchorsFor(style).wheelR } satisfies CarRec;
     setCarLights(g, 'on');
     const tag = label ? nameSprite(label) : null; // null without a DOM (tests)

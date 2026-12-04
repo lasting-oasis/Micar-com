@@ -605,10 +605,19 @@ function exhaust(soup: Soup, x: number, y: number, z0: number, z1: number, rx: n
 }
 
 // ---------------------------------------------------------------------------------
-// Wheel: tyre + rim around the X axle, outer face toward +X. The rim face is textured
-// with the spokes, so turning the wheel visibly turns the spokes; the blurred version
-// (rim cell `rimBlur`) is shown while the wheel spins too fast for the eye.
-export function buildWheelGeometry(R: number, w: number, rimR: number, blur = false, seg = 16): THREE.BufferGeometry {
+// Style defaults for original game wheels. Width and sweep are angular half-width and tip offset in radians.
+const roadWheel = { spokes: 7, width: 0.095, sweep: 0.12, rimRatio: 0.67 };
+const sportWheel = { spokes: 5, width: 0.13, sweep: 0.22, rimRatio: 0.73 };
+const utilityWheel = { spokes: 6, width: 0.17, sweep: 0.0, rimRatio: 0.60 };
+export function stockWheelDesign(style: string) {
+    if (style === 'sports' || style === 'coupe') return sportWheel;
+    if (style === 'suv' || style === 'truck' || style === 'van') return utilityWheel;
+    return roadWheel;
+}
+
+// The outer face points along +X. Detailed wheels have a recessed barrel and highlighted spoke ridges.
+// The low-detail wheel and the spinning wheel use their respective atlas images.
+export function buildWheelGeometry(R: number, w: number, rimR: number, blur = false, seg = 16, design?: typeof roadWheel): THREE.BufferGeometry {
     const soup = new Soup();
     const hw = w / 2;
     const rimTex = rimR + 0.015, rimCell = blur ? CELL.rimBlur : CELL.rim;
@@ -633,12 +642,31 @@ export function buildWheelGeometry(R: number, w: number, rimR: number, blur = fa
             soup.quadF(V(r0, x0, a), V(r0, x0, b), V(r1, x1, b), V(r1, x1, a), facing, tyre, uvq);
         }
     }
-    // rim face: a shallow cone out to the hub
     const [rf, xf] = [prof[prof.length - 1][0], prof[prof.length - 1][1]];
-    const hub: V3 = [hw - 0.04, 0, 0];
-    for (let k = 0; k < seg; k++) {
-        const a = k / seg * Math.PI * 2, b = (k + 1) / seg * Math.PI * 2;
-        soup.triF(hub, V(rf, xf, a), V(rf, xf, b), [1, 0, 0], tyre, [rimUV(0, 0), rimUV(rf, a), rimUV(rf, b)]);
+    const outward: V3 = [1, 0, 0];
+    if (design && !blur) {
+        const barrel = trim('darkMetal'), alloy = trim('satin'), edge = trim('chrome');
+        const hubR = rf * 0.24, hubX = hw - 0.03, back = xf - 0.05;
+        for (let k = 0; k < seg; k++) {
+            const a = k * 2 * Math.PI / seg, b = (k + 1) * 2 * Math.PI / seg;
+            soup.triF([back, 0, 0], V(rf, xf, a), V(rf, xf, b), outward, barrel);
+            soup.triF([hubX, 0, 0], V(hubR, hubX, a), V(hubR, hubX, b), outward, alloy);
+        }
+        for (let k = 0; k < design.spokes; k++) {
+            const a = k * 2 * Math.PI / design.spokes, b = a + design.sweep;
+            const h = V(hubR * 0.85, hubX, a), tip = V(rf, hw - 0.02, b);
+            for (const side of [-1, 1]) {
+                const inner = V(hubR, hubX - 0.02, a + side * design.width * 2);
+                const outer = V(rf, xf, b + side * design.width);
+                soup.quadF(h, tip, outer, inner, outward, side < 0 ? edge : alloy);
+            }
+        }
+    } else {
+        const hub: V3 = [hw - 0.04, 0, 0];
+        for (let k = 0; k < seg; k++) {
+            const a = k / seg * Math.PI * 2, b = (k + 1) / seg * Math.PI * 2;
+            soup.triF(hub, V(rf, xf, a), V(rf, xf, b), outward, tyre, [rimUV(0, 0), rimUV(rf, a), rimUV(rf, b)]);
+        }
     }
     const out = [new Out(), new Out(), new Out()];
     flush(soup, 62, out);

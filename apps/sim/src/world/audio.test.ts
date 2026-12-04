@@ -29,6 +29,16 @@ describe('engine sound model wiring', () => {
     const V = car(); V.rpm = 4200; V.thr = 0.6; V.boost = 0.4;
     expect(engineDrive(V)).toEqual({ rpm: 4200, throttle: 0.6, load: 0.6, boost: 0.4, cut: 0 });
   });
+  it('spools a stock turbo under load and vents on lift; installed kits use their own pressure', () => {
+    const v = car(); v.rpm = 5000; v.thr = 1;
+    expect(engineDrive(v, true).boost).toBe(1);
+    expect(engineDrive(v, false).boost).toBe(0);
+    v.thr = 0; expect(engineDrive(v, true).boost).toBe(0);
+    v.rpm = 1000; v.thr = 1; expect(engineDrive(v, true).boost).toBe(0);
+    const tuned = makeVehicle(carParams(ARCHETYPES.sedan, { ...STOCK_CFG.perf, turbo: 1 }, TUNE_DEF));
+    tuned.boost = .35;
+    expect(engineDrive(tuned, true).boost).toBe(.35);
+  });
   it('reports engine braking as negative load on a closed throttle', () => {
     const V = car(); V.rpm = V.P.redline; V.thr = 0;
     expect(engineDrive(V).load).toBeLessThan(0);
