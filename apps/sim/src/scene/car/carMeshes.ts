@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWheelGeometry, stockWheelDesign } from './carGeometry';
 import { BODY_PROFILES } from './bodyProfiles';
-import { meshLamps } from './meshLamps';
+import { authoredLamps, meshLamps } from './meshLamps';
 import { WORLD_PER_M } from '../../world/units';
 import { gltfLoader, type Loader } from '../../world/strip/park';
 import { getAssetBase } from '../../world/strip/district';
@@ -175,7 +175,7 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
         rear.sides?.left ?? rear, rear.sides?.right ?? rear];
     const wheelPos = wheels.map((w, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (w.x_out * S - tw / 2), w.y * S, w.z * S));
     const farDark = far.glass ? mergeAll([far.glass, far.dark]) : far.dark;
-    const { lamps, farLamps, halos } = meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
+    const { lamps, farLamps, halos } = authoredLamps(root) ?? meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
     const bb = near.paint.boundingBox!;
     const design = stockWheelDesign(ex.category, { tyreWidth: ex.tyre_width, radius: front.r, wheelbase: rear.z - front.z });
     const rim = R * design.rimRatio;
