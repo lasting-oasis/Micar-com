@@ -5,7 +5,7 @@ from pathlib import Path
 
 import DracoPy
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, median_filter
 
 from references import DESIGNS, FACES, RENTALS, SPECIAL, traits
 
@@ -57,9 +57,12 @@ def measured(path, spec):
         edge.append(quant(y[here & (x > .91*w) & (x < 1.01*w)], .88))
         roofwidth.append(quant(x[here & (y > belt+.60*max(.07,h-belt))],.965))
     width, roof, edge = map(series,(width,roof,edge))
+    # Mirrors and the cut scan wheel wells can occupy an entire slice. Reject these isolated
+    # protrusions before fitting paint or window edges, while retaining long nose/haunch tapers.
+    width = gaussian_filter1d(median_filter(width,5,mode='nearest'),1.1,mode='nearest')
     if not np.any(np.isfinite(roofwidth)):
         roofwidth = width*.8
-    roofwidth = np.clip(series(roofwidth) / width, .65, .94)
+    roofwidth = gaussian_filter1d(median_filter(np.clip(series(roofwidth) / width,.68,.92),5,mode="nearest"),2.0,mode="nearest")
     # Preserve the scan's belt contour but keep thin glass misclassified as paint out of the door.
     deck = np.minimum(roof, np.clip(.38*edge+.62*belt, belt*.77, belt*1.13))
     f0,f1,r1,r0 = DEFAULT_FRAMES[spec['style']]
@@ -73,11 +76,39 @@ def measured(path, spec):
         if len(weak):
             f0 = np.clip(STATIONS[weak[0]]-.044, f0-.095, f0+.09)
             r0 = np.clip(STATIONS[weak[-1]]+.038, r0-.10, min(.963,r0+.09))
+    # The windscreen starts where the bonnet turns upward, which can be well above
+    # the door belt on an upright off-roader. An absolute height threshold mistakes the hood for glass.
+    hood_height = float(np.interp(.17,STATIONS,roof))
+    rise = np.max(roof)-hood_height
+    if rise > H*.105:
+        rising = np.where((STATIONS>.145)&(STATIONS<.55))[0]
+        def crossing(level):
+            above = rising[roof[rising]>hood_height+rise*level]
+            return STATIONS[above[0]] if len(above) else f1
+        f0=np.clip(crossing(.16)-.030,.154,.38)
+        f1=np.clip(crossing(.91)+.005,f0+.065,.535)
+    if spec['box']:
+        f0=max(f0,.26); f1=min(f1,f0+.142)
     if spec['style'] == 'truck':
         # The rear vertical break marks the back of the crew cab, ahead of the open bed.
         behind = np.where((STATIONS > .46) & (STATIONS < .76))[0]
         r0 = np.clip(STATIONS[behind[np.argmin(np.gradient(roof)[behind])]]+.025,.51,.71)
         r1 = r0-.047
+    # Follow the actual bonnet and boot heights outside the passenger compartment.
+    side_belt=gaussian_filter1d(median_filter(deck,7,mode='nearest'),2.1,mode='nearest')
+    front_blend=np.clip((f1-STATIONS)/max(.045,f1-f0),0,1)
+    rear_blend=np.clip((STATIONS-r1)/max(.045,r0-r1),0,1)
+    hood=np.minimum(roof,np.interp(f0,STATIONS,roof))
+    boot=np.minimum(roof,np.interp(r0,STATIONS,roof))
+    deck=side_belt*(1-front_blend-rear_blend)+hood*front_blend+boot*rear_blend
+    if spec['box']:roof=gaussian_filter1d(roof,1.05,mode='nearest')
+    if path.stem in ('jeep-wrangler','ford-bronco','toyota-fj-cruiser','hummer-h3'):
+        # Slab-sided utility hardtops have a short, nearly upright screen and a long flat roof.
+        f0,f1,r1,r0=.303,.386,.873,.944
+        panel=np.interp(STATIONS,[0,.09,.30,.43,.80,.94,1],[.60,.66,.68,.64,.64,.65,.65])*H
+        deck=panel
+        roof=deck+(H-deck)*np.interp(STATIONS,[0,f0,f1,.48,.82,r1,r0,1],[0,0,.985,1,1,.985,0,0])
+        roofwidth=np.full_like(STATIONS,.90)
     axles = []
     for i,k in enumerate(('front','rear')):
         w = meta['wheels'][k]; default = (.20,.80)[i]

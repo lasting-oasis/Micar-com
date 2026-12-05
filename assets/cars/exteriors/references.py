@@ -91,7 +91,7 @@ SPECIAL = {
     'nissan-370z':('hook','intakes','hook'), 'nissan-z':('ellipse','wide','paired'),
     'mazda-rx-8':('spear','intakes','rings'), 'volkswagen-golf-gti':('double','slot','hook'),
     'volkswagen-id-4':('arc','blank','line'), 'mitsubishi-lancer':('blade','single','blocks'),
-    'ferrari-roma':('blade','mesh','paired'), 'ferrari-296-gtb':('blade','intakes','paired'),
+    'ferrari-296-gtb':('blade','intakes','paired'),
     'ferrari-296-gts':('blade','intakes','paired'), 'ferrari-sf90':('blade','intakes','paired'),
-    'ferrari-sf90-spider':('blade','intakes','paired'), 'acura-nsx':('jewel','intakes','blocks'),
+    'ferrari-sf90-spider':('blade','intakes','paired'),
 }
