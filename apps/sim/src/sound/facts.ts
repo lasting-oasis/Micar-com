@@ -1,7 +1,7 @@
 // The facts the engine sound model is built from. Nothing here is a "sound setting": every field is
 // something true about the engine or its exhaust, or a class default that says it is one.
 
-export type Layout = 'inline' | 'v' | 'flat';
+export type Layout = 'inline' | 'v' | 'flat' | 'rotary';
 export type Crank = 'cross' | 'flat';
 export type Induction = 'na' | 'turbo' | 'super';
 /** single: every cylinder into one pipe. merge: one pipe per bank joined into one. dual: one pipe per bank to its own tailpipe. */
@@ -10,7 +10,7 @@ export type MufflerKind = 'none' | 'chambered' | 'straight';
 export type Basis = 'sourced' | 'derived' | 'class';
 
 export type EngineFacts = {
-  cylinders: number;
+  cylinders: number; // rotor count for a rotary
   layout: Layout;
   /** V8 only; null elsewhere. */
   crank: Crank | null;

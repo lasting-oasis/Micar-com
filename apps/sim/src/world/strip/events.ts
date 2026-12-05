@@ -17,7 +17,7 @@ export type EventFx = {
   banner(txt: string, bad?: boolean, hold?: boolean): void;
   sfx(name: string): void;
   /** a racer's car; with `who` (a person in a challenge) that body style, with the name over it */
-  spawnRacerMesh(cfg: VisualCfg, who?: { style: string; name: string }): unknown;
+  spawnRacerMesh(cfg: VisualCfg, who?: { style: string; name: string; meshId?: string | null }): unknown;
   disposeMesh(m: unknown): void;
   placeCp(p: { x: number; z: number } | null, tangent?: { tx: number; tz: number }): void;
   stage(): number;
@@ -30,6 +30,8 @@ export type Standing = { name: string; me?: boolean; ft?: number | null; s?: num
 export type Racer = AI & { estimated?: boolean; remote?: boolean; pid?: string; key?: string; color?: string };
 /** A challenge race: the field the room made, and the clock its racers share. */
 export type NetField = {
+  /** Everyone in this challenge drives the same stock rental. */
+  meshId?: string | null;
   /** my place on the grid, 0..3 (a drag: my lane) */
   slot: number;
   others: { id: string; name: string; slot: number; color: string; style: string }[];
@@ -135,7 +137,7 @@ export class EventRunner {
   }
   /** A person in a challenge, on their grid place: a racer this browser never drives (the scene places it from the network). */
   private addPerson(a: ActiveEvent, o: NetField['others'][number], at: { x: number; z: number }, dir: number): void {
-    const m = this.fx.spawnRacerMesh({ ...STOCK_CFG, color: o.color }, { style: o.style, name: o.name });
+    const m = this.fx.spawnRacerMesh({ ...STOCK_CFG, color: o.color }, { style: o.style, name: o.name, meshId: a.net?.meshId });
     const A: Racer = makeAI({ m, kind: 'racer', route: a.route, lane: 0, name: o.name, hold: true });
     A.remote = true; A.pid = o.id; A.key = 'p:' + o.id; A.color = o.color; A.x = at.x; A.z = at.z; A.h = dir;
     A.s = a.type === 'drag' ? 0 : routeProgress(a.route, A.x, A.z, 0, 30).s; A.ft = null; A.laps = 0; A.done = false;

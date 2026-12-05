@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildWheelGeometry } from './carGeometry';
+import { buildWheelGeometry, stockWheelDesign } from './carGeometry';
+import { BODY_PROFILES } from './bodyProfiles';
 import { meshLamps } from './meshLamps';
 import { WORLD_PER_M } from '../../world/units';
 import { gltfLoader, type Loader } from '../../world/strip/park';
@@ -18,20 +19,36 @@ import { CAR_MODELS, modelIdOf, rowByGameName } from '../../carModels';
 
 /** The models that have a file in public/cars (the finished ones: carModels.json). */
 export const MESH_MODELS: ReadonlySet<string> = new Set(CAR_MODELS.map(r => r.id));
+// The fictional Strip rentals use distinct silhouettes from the finished model library.
+const rentalBodies = new Map([
+    ['Civet R', 'volkswagen-golf-gti'], ['Kanjo S', 'honda-fit'],
+    ['Ronin GT', 'nissan-370z'], ['Tsubasa R4', 'mitsubishi-lancer'], ['Brute 440', 'chevrolet-camaro'],
+]);
+
 /** The model file id of a car, by its real name (Chevy Tahoe → chevrolet-tahoe) or its game name (Akura ABX →
  *  acura-adx), or null when it has no model file. */
 export function carMeshId(make?: string | null, model?: string | null): string | null {
     if (!make || !model) return null;
+    const rental = rentalBodies.get(make + ' ' + model);
+    if (rental) return rental;
     const id = modelIdOf(make.trim().toLowerCase() === 'chevy' ? 'Chevy' : make, model);
     return MESH_MODELS.has(id) ? id : rowByGameName(make, model)?.id ?? null;
+}
+// A detailed mesh takes precedence when a new asset replaces a built-in profile.
+export function carBodyId(make?: string | null, model?: string | null): string | null {
+    const mesh = carMeshId(make, model);
+    if (mesh || !make || !model) return mesh;
+    const id = modelIdOf(make, model);
+    return BODY_PROFILES[id] ? id : null;
 }
 export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb';
 
 // ---------------------------------------------------------------------------------
 export type MicarWheel = { z: number; r: number; y: number; x_out: number };
+type MicarAxle = MicarWheel & { sides?: Partial<Record<'left' | 'right', MicarWheel>> };
 export type MicarExtras = {
     id: string; category: string; length: number; width: number; height: number; belt_height: number; tyre_width: number;
-    wheels: { front: MicarWheel; rear: MicarWheel };
+    wheels: { front: MicarAxle; rear: MicarAxle };
 };
 const num = (v: unknown, what: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('micar extras: bad ' + what); return v; };
 /** The extras.micar of a model's body node (the JSON string, or already parsed). Throws when a size or wheel is missing. */
@@ -54,6 +71,7 @@ export type MeshGeometry = {
     wheel: THREE.BufferGeometry; wheelBlur: THREE.BufferGeometry;
     wheelPos: THREE.Vector3[];      // FL, FR, RL, RR wheel centres
     wheelScale: number[];           // per wheel: its radius over the wheel geometry's (front and rear tyres differ)
+    wheelDesign?: ReturnType<typeof stockWheelDesign>;
     wheelR: number; tyreW: number;  // the wheel geometry's radius (the front tyre's) and width
     halos: THREE.BufferGeometry;    // the night glow in front of each lamp (meshLamps), as the lofted bodies' halos
     lamps: THREE.BufferGeometry | null; // the lamp lenses fitted to the model (meshLamps; null: none could be fitted)
@@ -88,6 +106,36 @@ function partsUnder(root: THREE.Object3D, node: THREE.Object3D, needGlass: boole
     };
     return { paint: one('paint', true)!, glass: one('glass', needGlass), dark: one('dark', true)! };
 }
+/** Calm the rippled reflections on scanned panels. Average within one triangle ring, fading the
+ * contribution to zero across a crease. Only shading changes; edges, panel gaps and stance stay put. */
+export function smoothPanelNormals(g: THREE.BufferGeometry): void {
+    const indices = g.index;
+    if (!indices) return;
+    const normal = g.getAttribute('normal');
+    const sum = new Float32Array(normal.count * 3);
+    const weight = new Float32Array(normal.count);
+    const add = (a: number, b: number) => {
+        const dot = normal.getX(a) * normal.getX(b) + normal.getY(a) * normal.getY(b) + normal.getZ(a) * normal.getZ(b);
+        const w = Math.max(0, (dot - .78) / .22); // creases of about 39 degrees or more keep separate normals
+        sum[a * 3] += normal.getX(b) * w;
+        sum[a * 3 + 1] += normal.getY(b) * w;
+        sum[a * 3 + 2] += normal.getZ(b) * w;
+        weight[a] += w;
+    };
+    for (let i = 0; i < indices.count; i += 3) {
+        const a = indices.getX(i), b = indices.getX(i + 1), c = indices.getX(i + 2);
+        add(a, b); add(b, a); add(b, c); add(c, b); add(c, a); add(a, c);
+    }
+    const n = new THREE.Vector3();
+    for (let i = 0; i < normal.count; i++) {
+        if (!weight[i]) continue;
+        n.fromBufferAttribute(normal, i).multiplyScalar(weight[i] * .55);
+        n.x += sum[i * 3]; n.y += sum[i * 3 + 1]; n.z += sum[i * 3 + 2];
+        n.normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+    }
+    normal.needsUpdate = true;
+}
 /** The models have no UVs: give the glass a projected set (seen from its side, front or top, whichever it faces most),
  *  so a wreck's cracked-glass texture shows on it. About 0.3 of the crack picture per world unit. */
 function glassUVs(g: THREE.BufferGeometry) {
@@ -118,19 +166,23 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
     if (!farNode) throw new Error('car model: no far node');
     const ex = parseMicar(bodyNode.userData.micar);
     const near = partsUnder(root, bodyNode, true), far = partsUnder(root, farNode, false);
+    smoothPanelNormals(near.paint);
+    smoothPanelNormals(near.glass!);
     glassUVs(near.glass!); // (the far glass is drawn dark: it needs none)
     const { front, rear } = ex.wheels;
     const tw = ex.tyre_width * S, R = front.r * S;
-    const wheelPos = ([[-1, front], [1, front], [-1, rear], [1, rear]] as const)
-        .map(([sx, w]) => new THREE.Vector3(sx * (w.x_out * S - tw / 2), w.y * S, w.z * S));
-    const rs = rear.r / front.r;
+    const wheels = [front.sides?.left ?? front, front.sides?.right ?? front,
+        rear.sides?.left ?? rear, rear.sides?.right ?? rear];
+    const wheelPos = wheels.map((w, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (w.x_out * S - tw / 2), w.y * S, w.z * S));
     const farDark = far.glass ? mergeAll([far.glass, far.dark]) : far.dark;
     const { lamps, farLamps, halos } = meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
     const bb = near.paint.boundingBox!;
+    const design = stockWheelDesign(ex.category, { tyreWidth: ex.tyre_width, radius: front.r, wheelbase: rear.z - front.z });
+    const rim = R * design.rimRatio;
     return {
         id: ex.id, paint: near.paint, glass: near.glass!, dark: near.dark, farPaint: far.paint, farDark,
-        wheel: buildWheelGeometry(R, tw, R * 0.66), wheelBlur: buildWheelGeometry(R, tw, R * 0.66, true),
-        wheelPos, wheelScale: [1, 1, rs, rs], wheelR: R, tyreW: tw, halos, lamps, farLamps,
+        wheel: buildWheelGeometry(R, tw, rim, false, 24, design), wheelBlur: buildWheelGeometry(R, tw, rim, true, 24),
+        wheelDesign: design, wheelPos, wheelScale: wheels.map(w => w.r / front.r), wheelR: R, tyreW: tw, halos, lamps, farLamps,
         smokePos: new THREE.Vector3(0, ex.belt_height * S, front.z * S - 0.6), beamZ: bb.min.z,
         length: ex.length * S, width: ex.width * S, height: ex.height * S,
     };

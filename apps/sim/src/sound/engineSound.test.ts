@@ -111,6 +111,19 @@ describe('EngineSound: load, pipes and add-ons', () => {
     const plain = render(f, {})[0], blown = render({ ...f, blowerOrder: 18.4 }, {})[0];
     expect(orderDb(blown, SR, 3000, 18.4) - orderDb(plain, SR, 3000, 18.4)).toBeGreaterThan(10);
   });
+  it('releases stored boost as a short audible tail after the pedal closes', () => {
+    const engine = new EngineSound(facts({ induction: 'turbo' }), SR);
+    // Isolate induction. With the three other buses muted the release must still be audible.
+    Object.assign(engine, { rpm: 4500, throttle: 1, load: 1, boost: 1, exhaustGain: 0, intakeGain: 0, bayGain: 0 });
+    const left = new Float32Array(SR), right = new Float32Array(SR);
+    engine.render(left, right);
+    Object.assign(engine, { throttle: 0, load: -.2, boost: 0 });
+    engine.render(left, right);
+    const release = rmsDb(left.subarray(Math.round(SR * .04), Math.round(SR * .12)));
+    const settled = rmsDb(left.subarray(Math.round(SR * .8)));
+    expect(release).toBeGreaterThan(-35);
+    expect(release - settled).toBeGreaterThan(12);
+  });
   it('a turbo softens the exhaust at the same load', () => {
     expect(rmsDb(render(facts({}), {})[0]) - rmsDb(render(facts({ induction: 'turbo' }), {})[0])).toBeGreaterThan(2);
   });

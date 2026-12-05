@@ -2,19 +2,24 @@
 // lowpass, turbo whine, tyre skid / nitrous hiss / wind noise beds, and the blip/burst sfx table.
 // The AudioContext is made lazily on resume() (call it from a user gesture); before that, and in
 // node where there is no AudioContext, every call is a no-op.
-// With ?sound=model the engine comes from the physical model in ../sound instead (an AudioWorklet); the
-// three oscillators stay as the default and as the fallback wherever the model cannot start.
+// The physical model in ../sound normally voices the engine. The oscillators cover browsers without
+// an AudioWorklet; ?sound=classic selects the original oscillator sound explicitly.
 import { clamp, type Vehicle } from './physics';
 import type { SoundFacts } from '../sound/facts';
 
 export type SoundMode = 'classic' | 'model';
-/** Which engine sound the page asked for: `?sound=model` turns the physical model on. */
+/** Which engine sound the page asked for; the physical model is the default. */
 export function soundMode(search: string): SoundMode { return /[?&]sound=classic(&|$)/.test(search) ? 'classic' : 'model'; }
 
 /** What the engine sound model is told about the engine each frame, read from today's driving model. */
-export function engineDrive(V: Vehicle): { rpm: number; throttle: number; load: number; boost: number; cut: number } {
+export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; throttle: number; load: number; boost: number; cut: number } {
   const cut = V.shift > 0 || V.blown || V.rpm > V.P.redline + 150 ? 1 : 0;
-  return { rpm: V.rpm, throttle: V.thr, load: V.thr > 0 ? V.thr : -0.3 * V.rpm / V.P.redline, boost: V.boost, cut };
+  // Factory boost is already in the stock torque curve. Only aftermarket boost has a pressure
+  // channel in the driving model. Estimate the factory sound target from load and shaft speed.
+  const boost = factoryTurbo && !V.P.turbo
+    ? (cut ? 0 : V.thr * clamp((V.rpm - 1700) / 3200, 0, 1))
+    : V.boost;
+  return { rpm: V.rpm, throttle: V.thr, load: V.thr > 0 ? V.thr : -0.3 * V.rpm / V.P.redline, boost, cut };
 }
 
 type Ctx = AudioContext;
@@ -35,6 +40,7 @@ export class Audio {
   private A: Nodes | null = null;
   private quiet = true;
   private facts: SoundFacts | null = null;
+  private electric = false;
   private node: AudioWorkletNode | null = null;
   private nodeGain: GainNode | null = null;
   /** What the Garage changed that the model was last told: a turbo fitted, and the redline (an ECU remap raises it). */
@@ -104,7 +110,20 @@ export class Audio {
   constructor(private muted = false, private mode: SoundMode = 'classic') {}
 
   /** The car being driven, for the engine sound model (null: no piston engine to model). Safe before resume(). */
-  setCar(facts: SoundFacts | null): void { this.facts = facts; this.sentTurbo = false; this.sentRedline = facts?.redline ?? 0; this.send(); }
+  setCar(voice: SoundFacts | 'electric' | null): void {
+    this.electric = this.mode === 'model' && voice === 'electric';
+    this.facts = voice === 'electric' ? null : voice;
+    this.sentTurbo = false;
+    this.sentRedline = this.facts?.redline ?? 0;
+    if (this.A) this.setOscillatorTypes(this.A);
+    this.send();
+  }
+
+  private setOscillatorTypes(a: Nodes): void {
+    a.e1.type = this.electric ? 'sine' : 'sawtooth';
+    a.e2.type = this.electric ? 'sine' : 'square';
+    a.e3.type = this.electric ? 'triangle' : 'sawtooth';
+  }
 
   /** True when the physical model is voicing the engine. */
   get modelActive(): boolean { return !!this.node && !!this.facts; }
@@ -171,8 +190,8 @@ export class Audio {
       case 'perfect': this.blip(1760, .08, 'triangle', .07); this.blip(2200, .14, 'triangle', .06, .06); break;
       case 'crash': this.burst(.35, 180, .5, 'lowpass'); break;
       case 'horn': this.blip(392, .3, 'square', .06); this.blip(494, .3, 'square', .05); break;
-      case 'shift': this.burst(.05, 3000, .06); break;
-      case 'bov': this.burst(.25, 2500, .09); break;
+      case 'shift': if (!this.electric) this.burst(.05, 3000, .06); break;
+      case 'bov': if (!this.electric) this.burst(.25, 2500, .09); break;
       case 'nosfire': this.burst(.3, 900, .08, 'bandpass'); break;
     }
   }
@@ -184,18 +203,27 @@ export class Audio {
     if (!on) { this.silence(); return; }
     this.quiet = false;
     const model = this.modelActive && this.node && this.nodeGain;
+    const d = engineDrive(V, this.facts?.engine.induction === 'turbo');
     if (model) {
       if (!!V.P.turbo !== this.sentTurbo || V.P.redline !== this.sentRedline) { this.sentTurbo = !!V.P.turbo; this.sentRedline = V.P.redline; this.send(); }
-      const d = engineDrive(V), p = this.node!.parameters;
+      const p = this.node!.parameters;
       for (const k of ['rpm', 'throttle', 'load', 'boost', 'cut'] as const) p.get(k)?.setTargetAtTime(d[k], t, .01);
       this.nodeGain!.gain.setTargetAtTime(this.muted ? 0 : .9, t, .03);
     } else if (this.nodeGain) this.nodeGain.gain.setTargetAtTime(0, t, .03);
-    const f = 28 + V.rpm / 60 * 1.6;
-    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * .5, t, .02); A.e3.frequency.setTargetAtTime(f * 1.51, t, .02);
-    A.ef.frequency.setTargetAtTime(300 + V.thr * 1800 + V.rpm * .25, t, .04);
-    A.eg.gain.setTargetAtTime(model ? 0 : (this.muted ? 0 : (.07 + V.thr * .09)) * (V.shift > 0 ? .45 : 1) * (V.blown ? .2 : 1), t, .03);
+    // While the worklet loads (or on browsers without one), keep the firing pitch of this engine.
+    // Explicit classic mode keeps the original three-oscillator patch.
+    const engine = this.mode === 'model' ? this.facts?.engine : null;
+    const f = this.electric ? 52 + Math.min(100, Math.abs(sp)) * 9
+      : engine ? Math.max(16, V.rpm * engine.cylinders / (engine.layout === 'rotary' ? 60 : 120)) : 28 + V.rpm / 60 * 1.6;
+    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * (this.electric ? 2 : .5), t, .02); A.e3.frequency.setTargetAtTime(f * (this.electric ? 3 : 1.51), t, .02);
+    A.ef.frequency.setTargetAtTime(this.electric ? f * (2 + V.thr) : 300 + V.thr * 1800 + V.rpm * .25, t, .04);
+    const driveGain = this.electric ? Math.min(1, Math.abs(sp) / 4) * (.018 + .055 * V.thr)
+      : (.07 + V.thr * .09) * (V.shift > 0 ? .45 : 1) * (V.blown ? .2 : 1);
+    A.eg.gain.setTargetAtTime(model || this.muted ? 0 : driveGain, t, .03);
     const tb = V.P.turbo;
-    A.whg.gain.setTargetAtTime(tb && !model ? V.boost * .014 * (1 + tb.gain * 4) : 0, t, .08); A.wh.frequency.setTargetAtTime(1400 + V.rpm * .5 + V.boost * 800, t, .05);
+    const fallbackBoost = !this.electric && !model && (tb || engine?.induction === 'turbo') ? d.boost : 0;
+    A.whg.gain.setTargetAtTime(fallbackBoost * .014 * (1 + (tb?.gain ?? 0) * 4), t, .08);
+    A.wh.frequency.setTargetAtTime(1400 + V.rpm * .5 + fallbackBoost * 800, t, .05);
     const skid = clamp((Math.abs(V.beta) - .14) * 3, 0, 1) * Math.min(1, sp / 12) + Math.max(V.spinF, V.spinR) * .6 * Math.min(1, sp / 4) + (V.hand ? .5 * Math.min(1, sp / 6) : 0);
     A.skg.gain.setTargetAtTime(Math.min(1, skid) * .16, t, .05);
     A.nsg.gain.setTargetAtTime(V.nosOn ? .09 : 0, t, .05); A.wdg.gain.setTargetAtTime(Math.min(.12, sp * sp * .00006), t, .1);
@@ -274,6 +302,7 @@ export class Audio {
     const ns = noiseSrc(); const nf = AC.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1800; const nsg = AC.createGain(); nsg.gain.value = 0; ns.connect(nf).connect(nsg).connect(master);
     const wd = noiseSrc(); const wf = AC.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 600; const wdg = AC.createGain(); wdg.gain.value = 0; wd.connect(wf).connect(wdg).connect(master);
     this.AC = AC; this.A = { master, noise: nb, e1, e2, e3, ef, eg, wh, whg, skg, nsg, wdg };
+    this.setOscillatorTypes(this.A);
     this.sources = [e1, e2, e3, wh, sk, ns, wd];
     this.startModel(AC, master);
     return AC;

@@ -82,22 +82,24 @@ try {
   const bars = await p.locator('div.grid.grid-cols-12').count();
   ok(bars === 5, `the Garage stat panel has 5 bars (found ${bars})`);
 
-  // 7. buy a performance part through the menu: a stat bar changes and the money drops
-  const barState = () => p.locator('div.grid.grid-cols-12').evaluateAll(els => els.map(e => e.parentElement.innerText.replace(/\s+/g, ' ').trim() + ' | ' + [...e.children].map(i => i.className.includes('bg-market') ? '#' : '.').join('')));
-  const before = await barState(), cash0 = await M(() => window.__micar.money());
-  await p.locator('[role=option]', { hasText: 'Performance' }).first().click();
-  await p.waitForTimeout(500);
-  await p.locator('[role=option]', { hasText: 'Engine' }).first().click();
-  await p.waitForTimeout(500);
-  const forSale = p.locator('[role=option]', { hasText: '$1,800' }).first(); // Engine, street tier (stage 1)
-  ok(await forSale.count() === 1, 'the Engine menu lists the $1,800 street engine');
-  await forSale.click(); // a mouse click selects the row and buys it
-  await p.waitForFunction(c => window.__micar.money() < c, cash0, { timeout: 20000 }).catch(() => {});
-  await p.waitForTimeout(1500);
-  const after = await barState(), cash1 = await M(() => window.__micar.money());
-  ok(cash1 < cash0, `buying the part took money ($${cash0} -> $${cash1})`);
-  const changed = before.filter((b, i) => b !== after[i]);
-  ok(changed.length > 0, `a stat bar changed (${changed.length}: ${before.find((b, i) => b !== after[i])} -> ${after.find((b, i) => b !== before[i])})`);
+  // 7. Buy a street nitrous kit. Its capacity increases on every starter car, including cars
+  // whose top speed is gear-limited or whose acceleration rounds to the same display value.
+  const nitrous = p.locator('div.grid.grid-cols-12').locator('..').filter({ has: p.getByText('Nitrous', { exact: true }) });
+  await nitrous.getByText('none', { exact: true }).waitFor();
+  ok(await nitrous.locator('i.bg-market').count() === 0, 'the stock car has an empty nitrous bar');
+  const cash0 = await M(() => window.__micar.money());
+  const option = label => p.getByRole('option').filter({ has: p.getByText(label, { exact: true }) });
+  await option('Performance').click();
+  await option('Nitrous').click();
+  const street = option('Street');
+  await street.getByText('$1,600', { exact: true }).waitFor();
+  await street.click();
+  await street.getByText('Equipped', { exact: true }).waitFor();
+  await p.waitForFunction(c => window.__micar.money() < c, cash0);
+  const cash1 = await M(() => window.__micar.money());
+  ok(cash1 < cash0, `buying the nitrous kit took money ($${cash0} -> $${cash1})`);
+  await nitrous.getByText('4.0 s', { exact: true }).waitFor();
+  ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows 4.0 s');
 
   // 8. the guest path: /strip -> "Race as guest" -> rent at the counter -> drag -> "Rental returned" -> no car left
   await p.close(); // one renderer at a time: swiftshader is slow

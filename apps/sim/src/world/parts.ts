@@ -7,7 +7,7 @@
    skirts the sill between the arches, wheels the axles. */
 import * as THREE from 'three';
 import { BODY_SPECS } from '../scene/car/carStyles';
-import { frontZ, halfWidthAt, lowerSection, rearZ, sideX, topY, type BodySpec } from '../scene/car/carGeometry';
+import { frontZ, halfWidthAt, lowerSection, rearZ, sideX, stockWheelDesign, topY, type BodySpec } from '../scene/car/carGeometry';
 import type { BodyStyle, VisualCfg } from './data';
 
 export type Anchors = {
@@ -243,9 +243,9 @@ export type PartsKit = {
   undo: (() => void)[];
 };
 type ModelParts = {
-  tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
+  style?: BodyStyle; kitMount?: THREE.Group; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
   /** a car drawn from its own 3D model (carModel's mesh body): its front tyre, and each wheel's scale to it */
-  mesh?: string | null; meshWheel?: { r: number; w: number } | null; wheelScale?: THREE.Vector3[];
+  mesh?: string | null; meshWheel?: { r: number; w: number; design?: ReturnType<typeof stockWheelDesign> } | null; wheelScale?: THREE.Vector3[];
 };
 const modelOf = (car: THREE.Object3D) => car.userData.car as ModelParts | undefined;
 
@@ -256,13 +256,14 @@ const modelOf = (car: THREE.Object3D) => car.userData.car as ModelParts | undefi
 export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, perfBrakes: number): PartsKit {
   const prev = car.userData.ntParts as PartsKit | undefined;
   if (prev) disposeParts(prev);
-  const F = fitFor(style), { s, a, k, kx } = F;
   const model = modelOf(car);
+  style = model?.style ?? style;
+  const F = fitFor(style), { s, a, k, kx } = F;
   const own: THREE.Material[] = [];
   const m = mats(cfg, own, model ? model.body.material as THREE.Material : null);
   const root = new THREE.Group(); root.name = 'ntParts';
   if (model) root.position.copy(model.body.position); // the model is lifted onto the paving
-  (model?.tilt ?? car).add(root);
+  (model?.kitMount ?? model?.tilt ?? car).add(root);
   const undo: (() => void)[] = [];
   if (model) {
     // paint finish on the model's own (per-car) paint; clearcoat only where the material has one
@@ -276,7 +277,10 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     if (glass) {
       const orig = glass.material as THREE.Material, mine = orig.clone();
       mine.onBeforeCompile = orig.onBeforeCompile; mine.customProgramCacheKey = orig.customProgramCacheKey; // clone() drops the reflective-glass shader hook
-      mine.transparent = true; mine.opacity = TINT[cfg.tint] ?? TINT[0];
+      // Imported shells have no cabin behind their glazing. Reduce transmission through both
+      // sides so a clear window still reads as glass over a dark interior.
+      const tint = TINT[cfg.tint] ?? TINT[0];
+      mine.transparent = true; mine.opacity = model.mesh ? 1 - (1 - tint) * .30 : tint;
       glass.material = mine;
       undo.push(() => { if (glass.material === mine) glass.material = orig; mine.dispose(); });
     }
@@ -464,7 +468,7 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     root.add(neonLight);
   }
 
-  const wheels = replaceWheels(car, cfg, a, perfBrakes);
+  const wheels = replaceWheels(car, cfg, a, perfBrakes, style);
   const kit: PartsKit = { neonLight, glows, mats: own, wheels, root, car, undo };
   car.userData.ntParts = kit;
   syncKitLod(car);
@@ -501,7 +505,7 @@ type WheelState = { added: THREE.Object3D[]; holder: THREE.Object3D | null; pivo
  * steering and rolling keep working) and its instanced wheels are hidden; on a bare group four pivots
  * are made from the anchors. Returns the four spin nodes (FL, FR, RL, RR; rotation.x rolls them).
  */
-export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors, perfBrakes: number): THREE.Object3D[] {
+export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors, perfBrakes: number, style: BodyStyle = 'sedan'): THREE.Object3D[] {
   removeWheels(car);
   const st: WheelState = { added: [], holder: null, pivots: [], mats: [] };
   const model = modelOf(car);
@@ -521,7 +525,9 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
   }
 
   const M = <T extends THREE.Material>(m: T) => { st.mats.push(m); return m; };
-  const rr = RIMR[cfg.rimSize] ?? .205;
+  const mw = model?.meshWheel;
+  const size = RIMR[cfg.rimSize] ?? .205;
+  const rr = cfg.rim === 'stock' && mw?.design ? NT_TIRE_R * mw.design.rimRatio * size / RIMR[17] : size;
   const rimCol = cfg.rimColor === 'body' ? cfg.color : cfg.rimColor === 'chrome' ? '#eef3ff' : cfg.rimColor;
   const rimM = M(new THREE.MeshStandardMaterial({ color: rimCol, metalness: cfg.rimColor === '#141518' ? .4 : .95, roughness: cfg.rimColor === 'chrome' ? .05 : .28, envMapIntensity: 1.4 }));
   const tire = M(new THREE.MeshStandardMaterial({ color: 0x111214, roughness: .85, side: THREE.DoubleSide }));
@@ -530,9 +536,8 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
   const dark = M(new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: .7, metalness: .2 }));
   // Night Tuner builds a 0.34 m x 0.26 m wheel; scale it to this body's tyre (radius on y/z, width on x)
   // (a mesh body's tyres: its own size, front and rear)
-  const mw = model?.meshWheel;
-  const kw = (mw ? mw.w : wheelWidth(anchors)) / NT_TIRE_W;
-  const krOf = (i: number) => mw ? mw.r * (model!.wheelScale?.[i].x ?? 1) / NT_TIRE_R : anchors.wheelR / NT_TIRE_R;
+  const kw = (mw ? mw.w : wheelWidth(anchors) * (model?.wheelScale?.[0].x ?? 1)) / NT_TIRE_W;
+  const krOf = (i: number) => (mw?.r ?? anchors.wheelR) * (model?.wheelScale?.[i].y ?? 1) / NT_TIRE_R;
 
   pivots.forEach((pivot, i) => {
     const side = Math.sign(pivot.position.x) || 1;
@@ -555,7 +560,13 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
       const o = add(box(.03, len, w), rimM, face, dx * side, (y1 + y2) / 2, (z1 + z2) / 2); o.rotation.x = Math.atan2(z2 - z1, y2 - y1); return o;
     };
     add(cyl(rr * .2, .05, 16), rimM, face, side * .01, 0, 0, 0, 0, Math.PI / 2);
-    if (cfg.rim === 'stock') for (let q = 0; q < 6; q++) { const t = q * TAU / 6; chord(t, rr * .18, t, rr * .97, .06); }
+    if (cfg.rim === 'stock') {
+      const { spokes, sweep, width } = mw?.design ?? stockWheelDesign(style);
+      for (let q = 0; q < spokes; q++) {
+        const t = q * TAU / spokes;
+        chord(t, rr * .18, t + sweep, rr * .97, rr * 2 * width);
+      }
+    }
     if (cfg.rim === 'spoke5') for (let q = 0; q < 5; q++) { const t = q * TAU / 5; chord(t, rr * .18, t, rr * .97, .1); chord(t + .12, rr * .5, t + .2, rr * .97, .025); }
     if (cfg.rim === 'mesh') for (let q = 0; q < 14; q++) { const t = q * TAU / 14; chord(t, rr * .2, t + .42, rr * .97, .018); chord(t, rr * .2, t - .42, rr * .97, .018); }
     if (cfg.rim === 'dish') {

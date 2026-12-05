@@ -29,6 +29,16 @@ describe('engine sound model wiring', () => {
     const V = car(); V.rpm = 4200; V.thr = 0.6; V.boost = 0.4;
     expect(engineDrive(V)).toEqual({ rpm: 4200, throttle: 0.6, load: 0.6, boost: 0.4, cut: 0 });
   });
+  it('spools a stock turbo under load and vents on lift; installed kits use their own pressure', () => {
+    const v = car(); v.rpm = 5000; v.thr = 1;
+    expect(engineDrive(v, true).boost).toBe(1);
+    expect(engineDrive(v, false).boost).toBe(0);
+    v.thr = 0; expect(engineDrive(v, true).boost).toBe(0);
+    v.rpm = 1000; v.thr = 1; expect(engineDrive(v, true).boost).toBe(0);
+    const tuned = makeVehicle(carParams(ARCHETYPES.sedan, { ...STOCK_CFG.perf, turbo: 1 }, TUNE_DEF));
+    tuned.boost = .35;
+    expect(engineDrive(tuned, true).boost).toBe(.35);
+  });
   it('reports engine braking as negative load on a closed throttle', () => {
     const V = car(); V.rpm = V.P.redline; V.thr = 0;
     expect(engineDrive(V).load).toBeLessThan(0);
@@ -183,6 +193,21 @@ describe('one audio output, and waking it', () => {
     a.dispose();
   });
   // ?audiodebug, for a phone with no console: where does the sound stop?
+  it('stops the combustion processor for an EV and restores it on changing cars', async () => {
+    withFake(); withWorklet();
+    const a = new Audio(false, 'model');
+    const petrol = soundFactsFor({ engine: '5.0L V8', bodyStyle: 'sports', redline: 7000 });
+    try {
+      a.setCar(petrol); a.resume(); await modelStarted();
+      expect(a.modelActive).toBe(true);
+      a.setCar('electric');
+      expect(a.modelActive).toBe(false);
+      expect(told[told.length - 1]).toBeNull();
+      a.setCar(petrol);
+      expect(a.modelActive).toBe(true);
+      expect(told[told.length - 1]?.engine.cylinders).toBe(8);
+    } finally { a.dispose(); }
+  });
   it('the debug line counts the engine model starting afresh after a sample that was not a number', async () => {
     withFake(); withWorklet();
     const a = new Audio(false, 'model'); a.setCar(soundFactsFor({ engine: '2.0L I4 Turbo', bodyStyle: 'coupe', redline: 7000 })); a.resume();

@@ -176,7 +176,8 @@ describe('a challenge: the other cars are people', () => {
   }
 
   it('a challenge spawns only the people', () => {
-    const r = runner(circuit), fx = r.fx as StubFx; r.start(circuit, { net: field() });
+    const r = runner(circuit), fx = r.fx as StubFx; r.start(circuit, { net: field({ meshId: 'nissan-370z' }) });
+    for (const car of fx.spawned) expect(car).toMatchObject({ who: { meshId: 'nissan-370z' } });
     expect(fx.spawned.map(m => { const s = m as { cfg: { color: string }; who: { name: string; style: string } }; return [s.who.name, s.who.style, s.cfg.color]; }))
       .toEqual([['Ana', 'coupe', '#ffd23f'], ['Bo', 'coupe', '#2a9df4']]);
     expect(people(r).map(p => [p.name, p.remote, p.pid, p.kind])).toEqual([['Ana', true, 'p2', 'racer'], ['Bo', true, 'p3', 'racer']]);

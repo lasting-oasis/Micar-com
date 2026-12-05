@@ -52,6 +52,19 @@ beforeAll(async () => { loaded = makeCarMeshCache(async () => fakeGltf(), () => 
 beforeEach(() => { urls = []; setCarMeshCache(loaded); });
 
 describe('a car with its own model', () => {
+    it('fits a local body profile, wheels and kit mount without requesting a mesh file', () => {
+        setCarMeshCache(deferred());
+        const { group } = buildCarModel('sports', '#aaaaaa', 100, 100, 'chevrolet-corvette');
+        try {
+            const c = group.userData.car;
+            expect(urls).toEqual([]);
+            expect(c.kitMount.parent).toBe(c.tilt);
+            expect(c.body.parent).toBe(c.kitMount);
+            expect(c.farBody.parent).toBe(c.kitMount);
+            expect(c.pivots[0].position).toEqual(c.loft.wheelPos[0].clone().applyMatrix4(c.kitMount.matrix));
+            expect(c.wheelScale[0].y).toBe(c.wheelScale[0].z);
+        } finally { disposeCarModel(group); }
+    });
     it('shows the lofted body while its model loads, then its own body, glass, dark trim, wheels and far version', async () => {
         setCarMeshCache(deferred());
         const { group } = buildCarModel('sedan', '#ff0000', 100, 100, 'toyota-camry');

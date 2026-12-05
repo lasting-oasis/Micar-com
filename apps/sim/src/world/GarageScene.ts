@@ -101,7 +101,8 @@ export class GarageScene {
     const tyreG = k(new THREE.CylinderGeometry(.35 * W, .35 * W, .28 * W, 20)), tyreM = k(new THREE.MeshStandardMaterial({ color: 0x101114, roughness: .9 }));
     for (const x of [-11, 11]) for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(tyreG, tyreM); t.position.set(x * W, (.14 + i * .29) * W, -9.8 * W); g.add(t); }
     // lights
-    g.add(new THREE.HemisphereLight(0x8aa0c8, 0x080808, .25 * Math.PI));
+    // Broad fill reveals the sill and wheel arches on dark paint between the spotlights.
+    g.add(new THREE.HemisphereLight(0xe5edff, 0x514b45, .53 * Math.PI));
     const spot = (col: number, i: number, x: number, y: number, z: number, ang: number, pen: number) => { const s = new THREE.SpotLight(col, i * Math.PI * Math.pow(W, 1.2), 30 * W, ang, pen, 1.2); s.position.set(x * W, y * W, z * W); g.add(s, s.target); return s; };
     spot(0xffffff, 1.3, 3, 9, 5, .5, .6);
     spot(PAINT, 1.1, -7, 4, -6, .6, .7);
@@ -197,7 +198,8 @@ function garageEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const g = new THREE.BoxGeometry(1, 1, 1); const ms: THREE.Material[] = [];
   const P = (c: THREE.ColorRepresentation, i: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => { const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) }); ms.push(mat); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); s.add(m); };
   for (let i = -2; i <= 2; i++) P(0xffffff, 2.2, i * 3.2, 10, 0, .5, .1, 16);
-  P(PAINT, 1.4, -13, 3, 0, .3, 5, 24); P(0xf3f6fb, 1.2, 13, 3, 0, .3, 5, 24);
+  P(0xe5edff, 1.5, -12, 4, 0, .3, 4, 24); P(0xfff2db, 1.3, 13, 3, 0, .3, 5, 24);
+  P(PAINT, .9, -13, 1, 0, .3, .35, 24);
   P(0x8fa3c8, .5, 0, 1.5, -15, 30, 3, .3); P(0x8fa3c8, .35, 0, 1.5, 15, 30, 3, .3);
   P(0x05070c, 1, 0, -4, 0, 60, .2, 60);
   const pm = new THREE.PMREMGenerator(renderer); const t = pm.fromScene(s, .035); pm.dispose();
