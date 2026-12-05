@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RENTAL_FLEET } from '../../world/rental';
 import { CAR_CATALOG } from '../../carCatalog';
 import {
-    MESH_MODELS, carMeshId, carMeshUrl, parseMicar, meshGeometryFrom, makeCarMeshCache, type MicarExtras,
+    MESH_MODELS, carBodyId, carMeshId, carMeshUrl, parseMicar, meshGeometryFrom, makeCarMeshCache, type MicarExtras,
 } from './carMeshes';
 
 // a sample of finished models (every one is checked below): the pilot's that stayed finished
@@ -219,4 +219,21 @@ describe('loading on demand, once', () => {
         expect(freed).toBe(3);
         expect(cache.request('toyota-rav4')).toBe(mg);
     });
+});
+
+it('resolves every selectable car to a mesh or a distinct built-in body profile', () => {
+    const bodies = Object.entries(CAR_CATALOG).flatMap(([make, cars]) => cars.map(c => carBodyId(make, c.model)));
+    expect(bodies).not.toContain(null);
+    expect(new Set(bodies).size).toBe(bodies.length);
+    expect(RENTAL_FLEET.every(c => carBodyId(c.make, c.model))).toBe(true);
+    expect(carBodyId('Missing', 'Car')).toBeNull();
+});
+
+it('places staggered wheels at their individual measured centres and radii', () => {
+    const extras = structuredClone(EXTRAS);
+    extras.wheels.front.sides = { left: { z: -1.35, r: .34, y: .34, x_out: .96 } };
+    const mesh = meshGeometryFrom(fakeGltf(extras));
+    expect(mesh.wheelPos[0].toArray()).toEqual([expect.closeTo(-1.7), .68, -2.7]);
+    expect(mesh.wheelPos[1].z).toBe(-2.8);
+    expect(mesh.wheelScale[0]).toBeCloseTo(.34 / .35);
 });

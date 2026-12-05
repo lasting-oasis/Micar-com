@@ -10,7 +10,7 @@ const CROSS_V8 = [0, 1, 0, 1, 1, 0, 1, 0];
 
 function usualBanks(e: EngineFacts): number[] {
   const n = e.cylinders;
-  if (e.layout === 'inline') return new Array<number>(n).fill(0);
+  if (e.layout === 'inline' || e.layout === 'rotary') return new Array<number>(n).fill(0);
   if (e.layout === 'flat' && n === 4) return [0, 0, 1, 1];
   if (e.layout === 'v' && n === 8 && e.crank !== 'flat') return CROSS_V8;
   return Array.from({ length: n }, (_, i) => i % 2);

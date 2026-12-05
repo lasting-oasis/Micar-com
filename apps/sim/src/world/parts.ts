@@ -243,9 +243,9 @@ export type PartsKit = {
   undo: (() => void)[];
 };
 type ModelParts = {
-  tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
+  style?: BodyStyle; kitMount?: THREE.Group; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
   /** a car drawn from its own 3D model (carModel's mesh body): its front tyre, and each wheel's scale to it */
-  mesh?: string | null; meshWheel?: { r: number; w: number } | null; wheelScale?: THREE.Vector3[];
+  mesh?: string | null; meshWheel?: { r: number; w: number; design?: ReturnType<typeof stockWheelDesign> } | null; wheelScale?: THREE.Vector3[];
 };
 const modelOf = (car: THREE.Object3D) => car.userData.car as ModelParts | undefined;
 
@@ -256,13 +256,14 @@ const modelOf = (car: THREE.Object3D) => car.userData.car as ModelParts | undefi
 export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, perfBrakes: number): PartsKit {
   const prev = car.userData.ntParts as PartsKit | undefined;
   if (prev) disposeParts(prev);
-  const F = fitFor(style), { s, a, k, kx } = F;
   const model = modelOf(car);
+  style = model?.style ?? style;
+  const F = fitFor(style), { s, a, k, kx } = F;
   const own: THREE.Material[] = [];
   const m = mats(cfg, own, model ? model.body.material as THREE.Material : null);
   const root = new THREE.Group(); root.name = 'ntParts';
   if (model) root.position.copy(model.body.position); // the model is lifted onto the paving
-  (model?.tilt ?? car).add(root);
+  (model?.kitMount ?? model?.tilt ?? car).add(root);
   const undo: (() => void)[] = [];
   if (model) {
     // paint finish on the model's own (per-car) paint; clearcoat only where the material has one
@@ -524,7 +525,9 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
   }
 
   const M = <T extends THREE.Material>(m: T) => { st.mats.push(m); return m; };
-  const rr = RIMR[cfg.rimSize] ?? .205;
+  const mw = model?.meshWheel;
+  const size = RIMR[cfg.rimSize] ?? .205;
+  const rr = cfg.rim === 'stock' && mw?.design ? NT_TIRE_R * mw.design.rimRatio * size / RIMR[17] : size;
   const rimCol = cfg.rimColor === 'body' ? cfg.color : cfg.rimColor === 'chrome' ? '#eef3ff' : cfg.rimColor;
   const rimM = M(new THREE.MeshStandardMaterial({ color: rimCol, metalness: cfg.rimColor === '#141518' ? .4 : .95, roughness: cfg.rimColor === 'chrome' ? .05 : .28, envMapIntensity: 1.4 }));
   const tire = M(new THREE.MeshStandardMaterial({ color: 0x111214, roughness: .85, side: THREE.DoubleSide }));
@@ -533,9 +536,8 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
   const dark = M(new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: .7, metalness: .2 }));
   // Night Tuner builds a 0.34 m x 0.26 m wheel; scale it to this body's tyre (radius on y/z, width on x)
   // (a mesh body's tyres: its own size, front and rear)
-  const mw = model?.meshWheel;
-  const kw = (mw ? mw.w : wheelWidth(anchors)) / NT_TIRE_W;
-  const krOf = (i: number) => mw ? mw.r * (model!.wheelScale?.[i].x ?? 1) / NT_TIRE_R : anchors.wheelR / NT_TIRE_R;
+  const kw = (mw ? mw.w : wheelWidth(anchors) * (model?.wheelScale?.[0].x ?? 1)) / NT_TIRE_W;
+  const krOf = (i: number) => (mw?.r ?? anchors.wheelR) * (model?.wheelScale?.[i].y ?? 1) / NT_TIRE_R;
 
   pivots.forEach((pivot, i) => {
     const side = Math.sign(pivot.position.x) || 1;
@@ -559,7 +561,7 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
     };
     add(cyl(rr * .2, .05, 16), rimM, face, side * .01, 0, 0, 0, 0, Math.PI / 2);
     if (cfg.rim === 'stock') {
-      const { spokes, sweep, width } = stockWheelDesign(style);
+      const { spokes, sweep, width } = mw?.design ?? stockWheelDesign(style);
       for (let q = 0; q < spokes; q++) {
         const t = q * TAU / spokes;
         chord(t, rr * .18, t + sweep, rr * .97, rr * 2 * width);

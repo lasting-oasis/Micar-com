@@ -40,6 +40,7 @@ export class Audio {
   private A: Nodes | null = null;
   private quiet = true;
   private facts: SoundFacts | null = null;
+  private electric = false;
   private node: AudioWorkletNode | null = null;
   private nodeGain: GainNode | null = null;
   /** What the Garage changed that the model was last told: a turbo fitted, and the redline (an ECU remap raises it). */
@@ -109,7 +110,20 @@ export class Audio {
   constructor(private muted = false, private mode: SoundMode = 'classic') {}
 
   /** The car being driven, for the engine sound model (null: no piston engine to model). Safe before resume(). */
-  setCar(facts: SoundFacts | null): void { this.facts = facts; this.sentTurbo = false; this.sentRedline = facts?.redline ?? 0; this.send(); }
+  setCar(voice: SoundFacts | 'electric' | null): void {
+    this.electric = this.mode === 'model' && voice === 'electric';
+    this.facts = voice === 'electric' ? null : voice;
+    this.sentTurbo = false;
+    this.sentRedline = this.facts?.redline ?? 0;
+    if (this.A) this.setOscillatorTypes(this.A);
+    this.send();
+  }
+
+  private setOscillatorTypes(a: Nodes): void {
+    a.e1.type = this.electric ? 'sine' : 'sawtooth';
+    a.e2.type = this.electric ? 'sine' : 'square';
+    a.e3.type = this.electric ? 'triangle' : 'sawtooth';
+  }
 
   /** True when the physical model is voicing the engine. */
   get modelActive(): boolean { return !!this.node && !!this.facts; }
@@ -176,8 +190,8 @@ export class Audio {
       case 'perfect': this.blip(1760, .08, 'triangle', .07); this.blip(2200, .14, 'triangle', .06, .06); break;
       case 'crash': this.burst(.35, 180, .5, 'lowpass'); break;
       case 'horn': this.blip(392, .3, 'square', .06); this.blip(494, .3, 'square', .05); break;
-      case 'shift': this.burst(.05, 3000, .06); break;
-      case 'bov': this.burst(.25, 2500, .09); break;
+      case 'shift': if (!this.electric) this.burst(.05, 3000, .06); break;
+      case 'bov': if (!this.electric) this.burst(.25, 2500, .09); break;
       case 'nosfire': this.burst(.3, 900, .08, 'bandpass'); break;
     }
   }
@@ -199,12 +213,15 @@ export class Audio {
     // While the worklet loads (or on browsers without one), keep the firing pitch of this engine.
     // Explicit classic mode keeps the original three-oscillator patch.
     const engine = this.mode === 'model' ? this.facts?.engine : null;
-    const f = engine ? Math.max(16, V.rpm * engine.cylinders / 120) : 28 + V.rpm / 60 * 1.6;
-    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * .5, t, .02); A.e3.frequency.setTargetAtTime(f * 1.51, t, .02);
-    A.ef.frequency.setTargetAtTime(300 + V.thr * 1800 + V.rpm * .25, t, .04);
-    A.eg.gain.setTargetAtTime(model ? 0 : (this.muted ? 0 : (.07 + V.thr * .09)) * (V.shift > 0 ? .45 : 1) * (V.blown ? .2 : 1), t, .03);
+    const f = this.electric ? 52 + Math.min(100, Math.abs(sp)) * 9
+      : engine ? Math.max(16, V.rpm * engine.cylinders / (engine.layout === 'rotary' ? 60 : 120)) : 28 + V.rpm / 60 * 1.6;
+    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * (this.electric ? 2 : .5), t, .02); A.e3.frequency.setTargetAtTime(f * (this.electric ? 3 : 1.51), t, .02);
+    A.ef.frequency.setTargetAtTime(this.electric ? f * (2 + V.thr) : 300 + V.thr * 1800 + V.rpm * .25, t, .04);
+    const driveGain = this.electric ? Math.min(1, Math.abs(sp) / 4) * (.018 + .055 * V.thr)
+      : (.07 + V.thr * .09) * (V.shift > 0 ? .45 : 1) * (V.blown ? .2 : 1);
+    A.eg.gain.setTargetAtTime(model || this.muted ? 0 : driveGain, t, .03);
     const tb = V.P.turbo;
-    const fallbackBoost = !model && (tb || engine?.induction === 'turbo') ? d.boost : 0;
+    const fallbackBoost = !this.electric && !model && (tb || engine?.induction === 'turbo') ? d.boost : 0;
     A.whg.gain.setTargetAtTime(fallbackBoost * .014 * (1 + (tb?.gain ?? 0) * 4), t, .08);
     A.wh.frequency.setTargetAtTime(1400 + V.rpm * .5 + fallbackBoost * 800, t, .05);
     const skid = clamp((Math.abs(V.beta) - .14) * 3, 0, 1) * Math.min(1, sp / 12) + Math.max(V.spinF, V.spinR) * .6 * Math.min(1, sp / 4) + (V.hand ? .5 * Math.min(1, sp / 6) : 0);
@@ -285,6 +302,7 @@ export class Audio {
     const ns = noiseSrc(); const nf = AC.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1800; const nsg = AC.createGain(); nsg.gain.value = 0; ns.connect(nf).connect(nsg).connect(master);
     const wd = noiseSrc(); const wf = AC.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 600; const wdg = AC.createGain(); wdg.gain.value = 0; wd.connect(wf).connect(wdg).connect(master);
     this.AC = AC; this.A = { master, noise: nb, e1, e2, e3, ef, eg, wh, whg, skg, nsg, wdg };
+    this.setOscillatorTypes(this.A);
     this.sources = [e1, e2, e3, wh, sk, ns, wd];
     this.startModel(AC, master);
     return AC;

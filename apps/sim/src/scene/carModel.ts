@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { disposeCarAtlas, getCarAtlas, stepCarAtlas } from './car/carAtlas';
+import { BODY_PROFILES } from './car/bodyProfiles';
 import { disposeStyleGeometries, getStyleGeometry, isStyleBuilt, stepStyle } from './car/carStyles';
 import { HALO_HEAD, HALO_TAIL, type StyleGeometry } from './car/carGeometry';
-import { carMeshes, disposeMeshDarkMaterial, meshDarkMaterial, type MeshGeometry } from './car/carMeshes';
+import { MESH_MODELS, carMeshes, disposeMeshDarkMaterial, meshDarkMaterial, type MeshGeometry } from './car/carMeshes';
 
 // Car models and paint (colour names, rust, mud, smoke), lamps and the per-frame car
 // upkeep (far versions, contact shadows, headlight beam).
@@ -199,7 +200,8 @@ const STEP_BUDGET_MS = 3;
 export const carFrameTick = () => { frameNo++; frameStart = performance.now(); stepsThisFrame = 0; };
 const mayStep = () => stepsThisFrame === 0 || performance.now() - frameStart < STEP_BUDGET_MS;
 /** True if cars of this style can be created now; otherwise builds a little more of it (call again next frame). */
-export const carStyleReady = (style: string) => {
+export const carStyleReady = (style: string, bodyId?: string | null) => {
+    if (bodyId) style = BODY_PROFILES[bodyId]?.style ?? style;
     if (shared && isStyleBuilt(style)) return true;
     while (mayStep()) {
         stepsThisFrame++;
@@ -294,8 +296,9 @@ type CarParts = {
     want: string | null;  // the model asked for (buildCarModel's meshId)
     hold: boolean | (() => boolean); // buildCarModel's afterPrecompile
     wheelGeo: { wheel: THREE.BufferGeometry; wheelBlur: THREE.BufferGeometry }; wheelScale: THREE.Vector3[];
-    meshWheel: { r: number; w: number } | null; // a mesh body's front tyre (radius, width); the rear ones are scaled by wheelScale
+    meshWheel: { r: number; w: number; design?: MeshGeometry['wheelDesign'] } | null; // a mesh body's front tyre (radius, width); the rear ones are scaled by wheelScale
     beamZ: number;
+    kitMount?: THREE.Group;
     tilt: THREE.Group; // carries everything but the wheels; the driving code pitches/rolls it
     body: THREE.Mesh; trim: THREE.Mesh; glass: THREE.Mesh; wheelMesh: THREE.InstancedMesh;
     farBody: THREE.Mesh; farTrim: THREE.Mesh; halos: THREE.Points;
@@ -325,7 +328,8 @@ const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0),
  */
 export const buildCarModel = (style: string, rawColor: string, bodyCond: number = 100, mechCond: number = 100, meshId?: string | null, afterPrecompile: boolean | (() => boolean) = false) => {
     const S = getShared();
-    const geo = getStyleGeometry(style);
+    const profile = meshId && !MESH_MODELS.has(meshId) ? BODY_PROFILES[meshId] : undefined;
+    const geo = getStyleGeometry(profile?.style ?? style);
     const group = new THREE.Group();
     group.userData.dynamic = true;
 
@@ -391,6 +395,24 @@ export const buildCarModel = (style: string, rawColor: string, bodyCond: number 
         lamps: 'off', far: false, blur: false, lastRoll: new THREE.Quaternion(), syncFrame: 0,
         sx: NaN, sz: NaN, sqy: NaN, sqw: NaN, ss: NaN, sv: false,
     };
+    if (profile) {
+        const { width, height, length, rake } = profile;
+        const shell = new THREE.Group();
+        shell.matrix.set(width, 0, 0, 0, 0, height, 0, 0, 0, rake, length, 0, 0, 0, 0, 1);
+        shell.matrixAutoUpdate = false;
+        shell.add(...tilt.children);
+        tilt.add(shell);
+        parts.kitMount = shell;
+        parts.style = profile.style;
+        parts.want = null;
+        parts.width *= width;
+        parts.length *= length;
+        parts.beamZ *= length;
+        parts.pivots.forEach((pivot, i) => {
+            pivot.position.applyMatrix4(shell.matrix);
+            parts.wheelScale[i].set(width, height, height);
+        });
+    }
     group.userData.car = parts;
     syncCarWheels(group);
     wheelMesh.computeBoundingSphere();
@@ -449,7 +471,7 @@ const setBody = (group: THREE.Object3D, mg: MeshGeometry | null) => {
     c.smoke.position.set(b.smokePos.x, b.smokePos.y + CAR_LIFT, b.smokePos.z);
     c.wheelGeo = b; c.wheelMesh.geometry = c.blur ? b.wheelBlur : b.wheel;
     b.wheelPos.forEach((p, i) => { c.pivots[i].position.copy(p); c.wheelScale[i].setScalar(mg ? mg.wheelScale[i] : 1); });
-    c.meshWheel = mg ? { r: mg.wheelR, w: mg.tyreW } : null;
+    c.meshWheel = mg ? { r: mg.wheelR, w: mg.tyreW, design: mg.wheelDesign } : null;
     c.length = b.length; c.width = b.width; c.beamZ = b.beamZ;
     if (beam && beam.parent === c.tilt) beam.position.z = c.beamZ - 16.4;
     syncCarWheels(group);

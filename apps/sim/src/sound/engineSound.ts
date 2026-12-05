@@ -48,6 +48,7 @@ export class EngineSound {
 
   private readonly sr: number;
   private readonly redline: number;
+  private readonly rotary: boolean;
   private readonly spread: number;
   // firing
   private readonly evPhase: Float32Array; private readonly evGroup: Uint8Array; private readonly evDelay: Float32Array;
@@ -76,6 +77,7 @@ export class EngineSound {
 
   constructor(facts: SoundFacts, sampleRate: number, opts: EngineSoundOptions = {}) {
     const sr = this.sr = sampleRate, e = facts.engine, x = facts.exhaust;
+    this.rotary = e.layout === 'rotary';
     this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1;
     this.kS = 1 - Math.exp(-1 / (0.015 * sr));
     this.spoolUp = 1 - Math.exp(-1 / (0.20 * sr));
@@ -165,7 +167,7 @@ export class EngineSound {
     // The intake draws once per cylinder too, as far as the throttle lets the sound out.
     const open = this.thrS * this.thrS;
     if (open > 0.001) this.pulse(this.intake, 0, -this.a0 * 0.5 * open * (1 + 0.6 * this.boostS), 0.0016, half * 0.6);
-    this.bayClick += amp * 0.6;
+    if (!this.rotary) this.bayClick += amp * 0.6;
     // Unburnt fuel lighting in a hot pipe after lift-off.
     if (this.pops && !firing && this.cutIn < 0.5 && rpm > 0.4 * this.redline && this.rand() < 0.3 * this.heat) {
       this.pulse(ring, at + this.rand() * 0.006 * this.sr, this.a0 * (1.2 + 1.6 * this.rand()), 0.00016, 0);
@@ -193,7 +195,7 @@ export class EngineSound {
 
       // the crank clock
       if (rpm > 60) {
-        const d = rpm / 120 / sr;
+        const d = rpm / (this.rotary ? 60 : 120) / sr; // one exhaust pulse per rotor per shaft revolution
         let p = this.phase + d;
         while (p >= this.nextAbs) {
           this.fire(this.next, (p - this.nextAbs) / d);

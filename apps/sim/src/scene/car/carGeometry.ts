@@ -609,10 +609,20 @@ function exhaust(soup: Soup, x: number, y: number, z0: number, z1: number, rx: n
 const roadWheel = { spokes: 7, width: 0.095, sweep: 0.12, rimRatio: 0.67 };
 const sportWheel = { spokes: 5, width: 0.13, sweep: 0.22, rimRatio: 0.73 };
 const utilityWheel = { spokes: 6, width: 0.17, sweep: 0.0, rimRatio: 0.60 };
-export function stockWheelDesign(style: string) {
-    if (style === 'sports' || style === 'coupe') return sportWheel;
-    if (style === 'suv' || style === 'truck' || style === 'van') return utilityWheel;
-    return roadWheel;
+export type StockWheelDesign = typeof roadWheel;
+export function stockWheelDesign(style: string, fit?: { tyreWidth: number; radius: number; wheelbase: number }): StockWheelDesign {
+    const base = style === 'sports' || style === 'coupe' ? sportWheel
+        : style === 'suv' || style === 'truck' || style === 'van' ? utilityWheel : roadWheel;
+    if (!fit) return base;
+    // Style the stock alloy to the actual tyre and stance of the mesh. These are game wheels.
+    const section = Math.max(-1, Math.min(1, (fit.tyreWidth / fit.radius - .66) * 5));
+    const long = fit.wheelbase > 2.85;
+    return {
+        spokes: base.spokes + (long ? 2 : 0) + (section > .45 ? 1 : 0),
+        sweep: base.sweep + .13 * section,
+        width: base.width * (long ? .85 : 1),
+        rimRatio: Math.max(.54, Math.min(.81, base.rimRatio + .055 * section)),
+    };
 }
 
 // The outer face points along +X. Detailed wheels have a recessed barrel and highlighted spoke ridges.
@@ -651,6 +661,13 @@ export function buildWheelGeometry(R: number, w: number, rimR: number, blur = fa
             const a = k * 2 * Math.PI / seg, b = (k + 1) * 2 * Math.PI / seg;
             soup.triF([back, 0, 0], V(rf, xf, a), V(rf, xf, b), outward, barrel);
             soup.triF([hubX, 0, 0], V(hubR, hubX, a), V(hubR, hubX, b), outward, alloy);
+        }
+        // Five raised lug heads on the centre pad, baked into the existing wheel draw.
+        for (let k = 0; k < 5; k++) {
+            const angle = k * 2 * Math.PI / 5;
+            const cy = Math.cos(angle) * hubR * .67, cz = Math.sin(angle) * hubR * .67;
+            const bolt = (i: number): V3 => [hubX + .004, cy + hubR * .20 * Math.cos(i * Math.PI / 3), cz + hubR * .20 * Math.sin(i * Math.PI / 3)];
+            for (let i = 0; i < 6; i++) soup.triF([hubX + .014, cy, cz], bolt(i), bolt(i + 1), outward, edge);
         }
         for (let k = 0; k < design.spokes; k++) {
             const a = k * 2 * Math.PI / design.spokes, b = a + design.sweep;

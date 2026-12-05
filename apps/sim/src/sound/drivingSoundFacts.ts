@@ -1,18 +1,28 @@
-import { realNameOf } from '../carModels';
-import { getCarSpec } from '../carSpecs';
+import { modelIdOf, realNameOf } from '../carModels';
+import { getCarSpec, hasModelSpec } from '../carSpecs';
 import { soundFactsFor } from './carSound';
+import catalogData from './catalogVoices.json';
 
-// These model lines have an identified engine even though their performance cards still use class figures.
-// https://pressroom.toyota.com/toyota-announces-pricing-on-all-new-2022-gr86/
-// https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit
-const modelEngines = new Map([
-  ['Toyota GR86', '2.4L Flat-4'],
-  ['Nissan GT-R', '3.8L Twin-Turbo V6'],
-]);
+// Each change gives the first model year, its representative engine and its fueleconomy.gov
+// vehicle ID. The wheelbase is measured on the game's model, in metres.
+type CatalogVoice = [number, [number, string, number][]];
+const catalog = catalogData as unknown as Record<string, CatalogVoice | undefined>;
 
-/** Look up the engine under the model's real name, including when the garage displays its game name. */
-export function drivingSoundFacts(car: { make?: string; model?: string }, bodyStyle: string, redline: number) {
+export function drivingSoundFacts(car: { make?: string; model?: string; year?: number }, bodyStyle: string, redline: number) {
   const name = realNameOf(car.make ?? '', car.model ?? '') ?? car;
-  const engine = modelEngines.get(name.make + ' ' + name.model) ?? getCarSpec(name, bodyStyle).engine;
-  return soundFactsFor({ engine, bodyStyle, redline });
+  const spec = getCarSpec(name, bodyStyle);
+  const entry = catalog[modelIdOf(name.make ?? '', name.model ?? '')];
+  // Keep hand-specified trims (including the five rentals) consistent with their performance cards.
+  let engine = spec.engine;
+  if (entry && !hasModelSpec(name)) {
+    const year = car.year ?? 2024;
+    let selected = entry[1][0];
+    for (const change of entry[1]) {
+      if (change[0] > year) break;
+      selected = change;
+    }
+    engine = selected[1];
+  }
+  if (engine === 'electric') return 'electric' as const;
+  return soundFactsFor({ engine, bodyStyle, redline, wheelbaseM: entry?.[0] });
 }

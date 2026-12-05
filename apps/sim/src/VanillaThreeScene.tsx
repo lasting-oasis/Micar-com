@@ -5,7 +5,7 @@ import { LightPool } from './scene/lightPool';
 import { batchStatic } from './scene/staticBatcher';
 import { damp, groundLastOpaqueSort } from './scene/utils';
 import { Atmosphere } from './scene/atmosphere';
-import { carMeshId } from './scene/car/carMeshes';
+import { carBodyId } from './scene/car/carMeshes';
 import { CAR_BODY_CHANGE, releaseHeldCarBodies, setCarModels, applyCarPaint, attachCarShadows, buildCarModel, carColorHex, carFrameTick, carStyleReady, deriveStyle, precompileCarsTick, disposeCarModel, disposeSharedCarAssets, setCarLights, syncCarWheels, updateCarLights, updateCars } from './scene/carModel';
 import { BlobShadows, Character, customerLook, dealerLook, disposeCharacterAssets } from './scene/characterModel';
 import { createGroundHeight } from './scene/groundHeight';
@@ -676,12 +676,12 @@ export function VanillaThreeScene() {
         const isDrag = () => district === 'strip' && strip?.runner.active?.type === 'drag';
         const manualNow = () => getOptions().manual || isDrag();
         const im = new InputMap({ manual: manualNow, hydraulics: () => !!(localDrivingCarId && buildOf(localDrivingCarId).cfg.hydraulics) });
-        type InvCar = { id: string; make?: string; model: string; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean };
+        type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean };
         const styleOf = (car: InvCar) => (car.bodyStyle || deriveStyle(car.model)) as BodyStyle;
         const meNow = () => { const st = stateRef.current; return st.gameState?.players[st.playerId || '']; };
         const drivenCar = (): InvCar | undefined => meNow()?.inventory.find(c => c.id === localDrivingCarId);
         const specOf = (car: InvCar): VehicleSpec => {
-            const key = `${car.id}|${car.make}|${car.model}|${styleOf(car)}|${!!car.rental}|${!!car.testCar}`;
+            const key = `${car.id}|${car.make}|${car.model}|${car.year}|${styleOf(car)}|${!!car.rental}|${!!car.testCar}`;
             if (!driveSpec || driveSpec.key !== key) {
                 driveSpec = { key, spec: specFor({ make: car.make, model: car.model, bodyStyle: styleOf(car), rental: car.rental, testCar: car.testCar }) };
                 audio.setCar(drivingSoundFacts(car, styleOf(car), driveSpec.spec.redline));
@@ -791,7 +791,7 @@ export function VanillaThreeScene() {
             if (!room || !mine || !ev || !strip || room.phase === 'open' || mine.state === 'waiting' || mine.state === 'finished' || mine.state === 'dnf') return;
             const fleetCar = RENTAL_FLEET.find(f => f.key === room.car);
             const style = fleetCar?.bodyStyle ?? 'coupe';
-            const meshId = carMeshId(fleetCar?.make, fleetCar?.model);
+            const meshId = carBodyId(fleetCar?.make, fleetCar?.model);
             const { code, raceNo } = room;
             challenge = { code, raceNo, told: new Set() };
             fieldRoom = cardRoom = null; poseAccum = 0;
@@ -1509,8 +1509,9 @@ export function VanillaThreeScene() {
                     if (!carMeshes[car.id]) {
                         const carStyle = (car as any).bodyStyle || deriveStyle(car.model);
                         // body styles are built a few milliseconds per frame; the car appears once its style is ready
-                        if (!carStyleReady(carStyle)) return;
-                        const assets = buildCarModel(carStyle, carColorHex(car.color), car.bodyCondition, car.mechanicCondition, carMeshId(car.make, car.model), () => district === 'town'); // (asked when the model arrives)
+                        const bodyId = carBodyId(car.make, car.model);
+                        if (!carStyleReady(carStyle, bodyId)) return;
+                        const assets = buildCarModel(carStyle, carColorHex(car.color), car.bodyCondition, car.mechanicCondition, bodyId, () => district === 'town'); // (asked when the model arrives)
                         
                         const mesh = assets.group;
                         // its own model arrived: the driven car's kit is fitted again, to the new body

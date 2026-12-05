@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWheelGeometry, stockWheelDesign } from './carGeometry';
+import { BODY_PROFILES } from './bodyProfiles';
 import { meshLamps } from './meshLamps';
 import { WORLD_PER_M } from '../../world/units';
 import { gltfLoader, type Loader } from '../../world/strip/park';
@@ -33,13 +34,21 @@ export function carMeshId(make?: string | null, model?: string | null): string |
     const id = modelIdOf(make.trim().toLowerCase() === 'chevy' ? 'Chevy' : make, model);
     return MESH_MODELS.has(id) ? id : rowByGameName(make, model)?.id ?? null;
 }
+// A detailed mesh takes precedence when a new asset replaces a built-in profile.
+export function carBodyId(make?: string | null, model?: string | null): string | null {
+    const mesh = carMeshId(make, model);
+    if (mesh || !make || !model) return mesh;
+    const id = modelIdOf(make, model);
+    return BODY_PROFILES[id] ? id : null;
+}
 export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb';
 
 // ---------------------------------------------------------------------------------
 export type MicarWheel = { z: number; r: number; y: number; x_out: number };
+type MicarAxle = MicarWheel & { sides?: Partial<Record<'left' | 'right', MicarWheel>> };
 export type MicarExtras = {
     id: string; category: string; length: number; width: number; height: number; belt_height: number; tyre_width: number;
-    wheels: { front: MicarWheel; rear: MicarWheel };
+    wheels: { front: MicarAxle; rear: MicarAxle };
 };
 const num = (v: unknown, what: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('micar extras: bad ' + what); return v; };
 /** The extras.micar of a model's body node (the JSON string, or already parsed). Throws when a size or wheel is missing. */
@@ -62,6 +71,7 @@ export type MeshGeometry = {
     wheel: THREE.BufferGeometry; wheelBlur: THREE.BufferGeometry;
     wheelPos: THREE.Vector3[];      // FL, FR, RL, RR wheel centres
     wheelScale: number[];           // per wheel: its radius over the wheel geometry's (front and rear tyres differ)
+    wheelDesign?: ReturnType<typeof stockWheelDesign>;
     wheelR: number; tyreW: number;  // the wheel geometry's radius (the front tyre's) and width
     halos: THREE.BufferGeometry;    // the night glow in front of each lamp (meshLamps), as the lofted bodies' halos
     lamps: THREE.BufferGeometry | null; // the lamp lenses fitted to the model (meshLamps; null: none could be fitted)
@@ -129,17 +139,18 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
     glassUVs(near.glass!); // (the far glass is drawn dark: it needs none)
     const { front, rear } = ex.wheels;
     const tw = ex.tyre_width * S, R = front.r * S;
-    const wheelPos = ([[-1, front], [1, front], [-1, rear], [1, rear]] as const)
-        .map(([sx, w]) => new THREE.Vector3(sx * (w.x_out * S - tw / 2), w.y * S, w.z * S));
-    const rs = rear.r / front.r;
+    const wheels = [front.sides?.left ?? front, front.sides?.right ?? front,
+        rear.sides?.left ?? rear, rear.sides?.right ?? rear];
+    const wheelPos = wheels.map((w, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (w.x_out * S - tw / 2), w.y * S, w.z * S));
     const farDark = far.glass ? mergeAll([far.glass, far.dark]) : far.dark;
     const { lamps, farLamps, halos } = meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
     const bb = near.paint.boundingBox!;
-    const design = stockWheelDesign(ex.category), rim = R * design.rimRatio;
+    const design = stockWheelDesign(ex.category, { tyreWidth: ex.tyre_width, radius: front.r, wheelbase: rear.z - front.z });
+    const rim = R * design.rimRatio;
     return {
         id: ex.id, paint: near.paint, glass: near.glass!, dark: near.dark, farPaint: far.paint, farDark,
         wheel: buildWheelGeometry(R, tw, rim, false, 24, design), wheelBlur: buildWheelGeometry(R, tw, rim, true, 24),
-        wheelPos, wheelScale: [1, 1, rs, rs], wheelR: R, tyreW: tw, halos, lamps, farLamps,
+        wheelDesign: design, wheelPos, wheelScale: wheels.map(w => w.r / front.r), wheelR: R, tyreW: tw, halos, lamps, farLamps,
         smokePos: new THREE.Vector3(0, ex.belt_height * S, front.z * S - 0.6), beamZ: bb.min.z,
         length: ex.length * S, width: ex.width * S, height: ex.height * S,
     };

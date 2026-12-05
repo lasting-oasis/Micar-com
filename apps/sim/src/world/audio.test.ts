@@ -193,6 +193,21 @@ describe('one audio output, and waking it', () => {
     a.dispose();
   });
   // ?audiodebug, for a phone with no console: where does the sound stop?
+  it('stops the combustion processor for an EV and restores it on changing cars', async () => {
+    withFake(); withWorklet();
+    const a = new Audio(false, 'model');
+    const petrol = soundFactsFor({ engine: '5.0L V8', bodyStyle: 'sports', redline: 7000 });
+    try {
+      a.setCar(petrol); a.resume(); await modelStarted();
+      expect(a.modelActive).toBe(true);
+      a.setCar('electric');
+      expect(a.modelActive).toBe(false);
+      expect(told[told.length - 1]).toBeNull();
+      a.setCar(petrol);
+      expect(a.modelActive).toBe(true);
+      expect(told[told.length - 1]?.engine.cylinders).toBe(8);
+    } finally { a.dispose(); }
+  });
   it('the debug line counts the engine model starting afresh after a sample that was not a number', async () => {
     withFake(); withWorklet();
     const a = new Audio(false, 'model'); a.setCar(soundFactsFor({ engine: '2.0L I4 Turbo', bodyStyle: 'coupe', redline: 7000 })); a.resume();

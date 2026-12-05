@@ -24,6 +24,7 @@ function boreMm(e: EngineFacts, redline: number, pipes: number): number {
 function readEngine(text: string): EngineFacts | null {
   if (/electric|motor/i.test(text) && !/\d\s*L\b/i.test(text)) return null;
   const disp = /(\d+(?:\.\d+)?)\s*L\b/i.exec(text);
+  if (disp && /rotary/i.test(text)) return { layout: 'rotary', cylinders: 2, displacementL: Number(disp[1]), crank: null, induction: 'na' };
   const shape = /\b(I|L|V|H|F|W)-?(\d{1,2})\b/i.exec(text) || /\b(flat|boxer|inline|straight)[\s-]?(\d{1,2})\b/i.exec(text);
   if (!disp || !shape) return null;
   const key = shape[1].toLowerCase(), cylinders = Number(shape[2]);
@@ -31,11 +32,11 @@ function readEngine(text: string): EngineFacts | null {
   const layout: Layout = key === 'v' || key === 'w' ? 'v' : key === 'h' || key === 'f' || key === 'flat' || key === 'boxer' ? 'flat' : 'inline';
   const induction = /supercharg/i.test(text) ? 'super' : /turbo|ecoboost/i.test(text) ? 'turbo' : 'na';
   // Road-car V8s are cross-plane unless a source says otherwise.
-  return { cylinders, layout, crank: layout === 'v' && cylinders === 8 ? 'cross' : null, displacementL: Number(disp[1]), induction };
+  return { cylinders, layout, crank: layout === 'v' && cylinders === 8 ? (/flat-plane/i.test(text) ? 'flat' : 'cross') : null, displacementL: Number(disp[1]), induction };
 }
 
 function exhaustFor(e: EngineFacts, style: string, redline: number, wheelbaseM?: number): ExhaustFacts {
-  const twoBanks = e.layout !== 'inline';
+  const twoBanks = e.layout === 'v' || e.layout === 'flat';
   let layout: ExhaustLayout = 'single', crossover = 0;
   let branchM: [number, number] = [0.6, 0.6];
   if (twoBanks && !(e.layout === 'flat' && e.cylinders === 4)) {
