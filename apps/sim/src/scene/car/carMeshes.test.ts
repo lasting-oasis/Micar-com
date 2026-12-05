@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RENTAL_FLEET } from '../../world/rental';
 import { CAR_CATALOG } from '../../carCatalog';
 import {
-    MESH_MODELS, carBodyId, carMeshId, carMeshUrl, parseMicar, meshGeometryFrom, makeCarMeshCache, type MicarExtras,
+    MESH_MODELS, carBodyId, carMeshId, carMeshUrl, parseMicar, smoothPanelNormals, meshGeometryFrom, makeCarMeshCache, type MicarExtras,
 } from './carMeshes';
 
 // a sample of finished models (every one is checked below): the pilot's that stayed finished
@@ -236,4 +236,18 @@ it('places staggered wheels at their individual measured centres and radii', () 
     expect(mesh.wheelPos[0].toArray()).toEqual([expect.closeTo(-1.7), .68, -2.7]);
     expect(mesh.wheelPos[1].z).toBe(-2.8);
     expect(mesh.wheelScale[0]).toBeCloseTo(.34 / .35);
+});
+
+it('softens a small shading ripple without moving vertices or blending across a sharp edge', () => {
+    const g = new THREE.BufferGeometry();
+    const pos = new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0, 0,0,1], 3);
+    const normals = new THREE.Float32BufferAttribute([0,0,1, .2,0,.98, 0,0,1, 1,0,0], 3);
+    g.setAttribute('position', pos); g.setAttribute('normal', normals);
+    g.setIndex([0,1,2, 0,2,3]);
+    const before = [...pos.array];
+    smoothPanelNormals(g);
+    expect(normals.getX(1)).toBeLessThan(.15);
+    expect(normals.getX(0)).toBeGreaterThan(0);
+    expect(normals.getX(3)).toBe(1);
+    expect([...pos.array]).toEqual(before);
 });

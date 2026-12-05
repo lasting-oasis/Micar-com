@@ -106,6 +106,36 @@ function partsUnder(root: THREE.Object3D, node: THREE.Object3D, needGlass: boole
     };
     return { paint: one('paint', true)!, glass: one('glass', needGlass), dark: one('dark', true)! };
 }
+/** Calm the rippled reflections on scanned panels. Average within one triangle ring, fading the
+ * contribution to zero across a crease. Only shading changes; edges, panel gaps and stance stay put. */
+export function smoothPanelNormals(g: THREE.BufferGeometry): void {
+    const indices = g.index;
+    if (!indices) return;
+    const normal = g.getAttribute('normal');
+    const sum = new Float32Array(normal.count * 3);
+    const weight = new Float32Array(normal.count);
+    const add = (a: number, b: number) => {
+        const dot = normal.getX(a) * normal.getX(b) + normal.getY(a) * normal.getY(b) + normal.getZ(a) * normal.getZ(b);
+        const w = Math.max(0, (dot - .78) / .22); // creases of about 39 degrees or more keep separate normals
+        sum[a * 3] += normal.getX(b) * w;
+        sum[a * 3 + 1] += normal.getY(b) * w;
+        sum[a * 3 + 2] += normal.getZ(b) * w;
+        weight[a] += w;
+    };
+    for (let i = 0; i < indices.count; i += 3) {
+        const a = indices.getX(i), b = indices.getX(i + 1), c = indices.getX(i + 2);
+        add(a, b); add(b, a); add(b, c); add(c, b); add(c, a); add(a, c);
+    }
+    const n = new THREE.Vector3();
+    for (let i = 0; i < normal.count; i++) {
+        if (!weight[i]) continue;
+        n.fromBufferAttribute(normal, i).multiplyScalar(weight[i] * .55);
+        n.x += sum[i * 3]; n.y += sum[i * 3 + 1]; n.z += sum[i * 3 + 2];
+        n.normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+    }
+    normal.needsUpdate = true;
+}
 /** The models have no UVs: give the glass a projected set (seen from its side, front or top, whichever it faces most),
  *  so a wreck's cracked-glass texture shows on it. About 0.3 of the crack picture per world unit. */
 function glassUVs(g: THREE.BufferGeometry) {
@@ -136,6 +166,8 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
     if (!farNode) throw new Error('car model: no far node');
     const ex = parseMicar(bodyNode.userData.micar);
     const near = partsUnder(root, bodyNode, true), far = partsUnder(root, farNode, false);
+    smoothPanelNormals(near.paint);
+    smoothPanelNormals(near.glass!);
     glassUVs(near.glass!); // (the far glass is drawn dark: it needs none)
     const { front, rear } = ex.wheels;
     const tw = ex.tyre_width * S, R = front.r * S;
