@@ -106,16 +106,39 @@ const hidden = (g: number[]) => g.some(x => x < 0);
 const off = (g: number[]) => Number.isFinite(g[0]) && g[0] > 0.15 * S;
 const stranded = (g: number[]) => !Number.isFinite(g[0]);
 
+async function loadModel(file: string, hook: Awaited<ReturnType<typeof dracoHook>>) {
+    const buf = readFileSync(join(CARS, file)), loader = new GLTFLoader();
+    loader.setDRACOLoader(hook as never);
+    const gltf = await new Promise<{ scene: THREE.Object3D }>((res, rej) =>
+        loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res as never, rej));
+    return gltf.scene;
+}
+
+it('seats the 911 wheels in open arches and uses the authored lamps at both distances', async () => {
+    const root = await loadModel('porsche-911.glb', await dracoHook());
+    const mg = meshGeometryFrom(root);
+    expect((mg.wheelPos[2].z - mg.wheelPos[0].z) / S).toBeCloseTo(2.505, 3);
+    const panel = new THREE.Mesh(mg.paint, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (const hub of mg.wheelPos) {
+        // A painted original wheel would obstruct the ray before it reached the working wheel's hub.
+        const ray = new THREE.Raycaster(new THREE.Vector3(2 * S * Math.sign(hub.x), hub.y, hub.z),
+            new THREE.Vector3(-Math.sign(hub.x), 0, 0), 0, 2 * S - Math.abs(hub.x));
+        expect(ray.intersectObject(panel)).toHaveLength(0);
+    }
+    for (const [prefix, lenses] of [['', mg.lamps], ['far_', mg.farLamps]] as const) {
+        const head = root.getObjectByName(prefix + 'head_lenses') as THREE.Mesh;
+        expect(lenses?.groups[0].count).toBe(head.geometry.index!.count);
+        expect(lenses?.groups[1].count).toBeGreaterThan(0);
+    }
+});
+
 describe('the lamp lenses on every shipped model', () => {
     it("stand clear of the body, near and far: hidden, far-off and off-body lenses stay under ceilings set at today's counts", async () => {
         const hook = await dracoHook(), files = readdirSync(CARS).filter(f => f.endsWith('.glb')).sort();
         let tris = 0, farTris = 0, nearHidden = 0, farHidden = 0, farOff = 0, nearNone = 0, farNone = 0, both = 0;
         const headOnly: string[] = [], other: string[] = [];
         for (const f of files) {
-            const buf = readFileSync(join(CARS, f)), loader = new GLTFLoader();
-            loader.setDRACOLoader(hook as never);
-            const gltf = await new Promise<{ scene: THREE.Object3D }>((res, rej) => loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res as never, rej));
-            const mg = meshGeometryFrom(gltf.scene), dirs = Array.from(mg.halos.getAttribute('lampDir').array as Float32Array);
+            const mg = meshGeometryFrom(await loadModel(f, hook)), dirs = Array.from(mg.halos.getAttribute('lampDir').array as Float32Array);
             if (dirs.length === 4) both++; else if (dirs.length === 2 && dirs.every(d => d < 0)) headOnly.push(f); else other.push(f);
             if (!mg.lamps) continue;
             const near = gaps(mg.lamps, [mg.paint, mg.dark]), far = gaps(mg.farLamps ?? mg.lamps, [mg.farPaint, mg.farDark]);

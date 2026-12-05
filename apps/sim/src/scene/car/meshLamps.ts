@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALO_HEAD, HALO_TAIL, type V3 } from './carGeometry';
 import { swatchUV, type Swatch } from './carAtlas';
 import { WORLD_PER_M } from '../../world/units';
@@ -117,6 +118,54 @@ function bodyOf(paint: THREE.BufferGeometry, dark: THREE.BufferGeometry): Body |
     };
     const ends = new Map<number, EndSurface>();
     return { minZ, maxZ, end: (dir) => { let s = ends.get(dir); if (!s) ends.set(dir, s = build(dir)); return s; } };
+}
+
+/** Optional GLB meshes for a model's own headlamps, taillights and reversing lights.
+ *  Each LOD has the same three named meshes. Both use the standard on/brake/reverse swatches. */
+export function authoredLamps(root: THREE.Object3D): Pick<MeshLamps, 'lamps' | 'farLamps' | 'halos'> | null {
+    const names = ['head_lenses', 'tail_lenses', 'reverse_lenses'];
+    const swatches: Swatch[] = ['lampHead', 'lampTail', 'lampRev'];
+    if (!root.getObjectByName(names[0])) return null;
+    root.updateMatrixWorld(true);
+    const toCar = new THREE.Matrix4().makeScale(S, S, S).multiply(root.matrixWorld.clone().invert());
+    const glow: [V3, V3, number][] = [];
+    const lod = (prefix: string) => {
+        const parts: THREE.BufferGeometry[] = [];
+        for (const [i, name] of names.entries()) {
+            const mesh = root.getObjectByName(prefix + name) as THREE.Mesh | undefined;
+            if (!mesh?.isMesh || !mesh.geometry.getAttribute('position')) return null;
+            const g = mesh.geometry.clone();
+            for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key);
+            if (!g.hasAttribute('normal')) g.computeVertexNormals();
+            g.applyMatrix4(toCar.clone().multiply(mesh.matrixWorld));
+            const p = g.getAttribute('position'), uv = new Float32Array(p.count * 2);
+            const swatch = swatchUV(swatches[i]);
+            for (let k = 0; k < p.count; k++) uv.set(swatch, k * 2);
+            g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+            if (!g.index) g.setIndex(Array.from({ length: p.count }, (_, k) => k));
+            if (!prefix && i < 2) {
+                const bounds = [new THREE.Box3(), new THREE.Box3()], v = new THREE.Vector3(), dir = i ? 1 : -1;
+                for (let k = 0; k < p.count; k++) {
+                    v.fromBufferAttribute(p, k);
+                    bounds[v.x > 0 ? 1 : 0].expandByPoint(v);
+                }
+                for (const box of bounds) if (!box.isEmpty()) {
+                    box.getCenter(v);
+                    glow.push([[v.x, v.y, (dir < 0 ? box.min.z : box.max.z) + dir * .04 * S], i ? HALO_TAIL : HALO_HEAD, dir]);
+                }
+            }
+            parts.push(g);
+        }
+        const g = mergeGeometries(parts);
+        if (!g) return null;
+        const heads = parts[0].index!.count;
+        g.addGroup(0, heads, 0);
+        g.addGroup(heads, g.index!.count - heads, 1);
+        g.computeBoundingBox(); g.computeBoundingSphere();
+        return g;
+    };
+    const lamps = lod(''), farLamps = lod('far_');
+    return lamps && farLamps ? { lamps, farLamps, halos: halos(glow) } : null;
 }
 
 /** Fit the lamps of a model from its `paint` and `dark` geometry (car space, world units, nose toward -Z), its style and
