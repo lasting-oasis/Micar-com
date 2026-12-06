@@ -6,12 +6,12 @@ Scope: 375 selectable catalog models and the five rentals that use catalog bodie
 | --- | --- |
 | Inventory at 8d9aedf | 1 rebuilt 911, 361 existing model files, 13 cars using scaled style bodies, 5 rentals with existing donors. |
 | Reference fitting | Saved the 13 former fallback modeling targets, fleet fascia families, rental donors, and the fitter for each source model’s roof, shoulders and axles in `assets/cars/exteriors`. |
-| Model production | The generator and all 13 former fallback GLBs are in the second production checkpoint. All 380 selections have been generated locally, including five distinct rental kits. Fleet validation and remaining binary uploads follow. |
-| Game integration | The game resolves all 375 catalog selections and five tuned rental variants to distinct model files. The renderer draws tyres at distance and fits the lamp glow to each lens. |
-| Quality checks | 380 bodies rendered locally in three garage views. The initial lens audit found occlusion on the Wrangler and FJ Cruiser. After moving the rear clusters, all 380 passed the lens audit at both distances. Full CI and deployment verification are pending. |
+| Model production | The 375 catalog bodies and five rental bodies each have their own GLB. PR #49 supplies the 911. The other 379 assets were rebuilt, including the 13 models that previously used generic bodies. |
+| Game integration | The garage and driving scene share the model lookup. Both detail levels carry fitted working lenses and tyres. A revised model URL refreshes the previous cached body. |
+| Exterior detail | 35 sports cars have front-wing light clusters. The low front intakes follow the bumper shape. The garage shows rounded tyres, dished stock spokes, brake hardware and reflections across the body. |
+| Garage validation | Each of the 380 selections loaded under its own mesh ID for front, side and rear captures. The 414 geometry, routing and parts checks passed, including wheel clearance and lamp placement on both detail levels. |
 
-Resume from the latest commit on `improve/full-garage-exteriors`. Compare with `8d9aedf` to see which deliverables have been committed.
-
+The commits on `improve/full-garage-exteriors` preserve the production batches. The starting inventory is at `8d9aedf`. See the checks on PR #50 for the complete build and driving smoke tests.
 
 ## Reproducing an asset
 

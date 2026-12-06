@@ -135,7 +135,7 @@ function getShared(): Shared {
     };
     // Tinted glass: you see the dark cabin and headrests, not the world behind the car
     const glassParams: THREE.MeshStandardMaterialParameters = {
-        color: '#0b1218', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.72,
+        color: '#24343f', roughness: 0.11, metalness: 0.12, transparent: true, opacity: 0.72,
         side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
     };
     // (a plain white map, so the clean and the cracked glass share one shader program)

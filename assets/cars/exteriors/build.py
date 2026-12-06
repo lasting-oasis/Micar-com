@@ -8,6 +8,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from body import Body
 from fascia import Fascia
+from fender_lamps import add_fender_lamps, has_fender_lamps
 from mesh import Asset
 from profiles import profile
 from references import DESIGNS, RENTALS
@@ -40,7 +41,12 @@ def build_one(job):
         for far in (False,True):
             body=Body(spec,far);body.make_shell();body.glazing();body.details()
             head,grille,tail=spec['face']
-            nose=Fascia(body,-1);nose.grille(grille);nose.head(head);Fascia(body,1).tail(tail)
+            nose=Fascia(body,-1);nose.grille(grille)
+            if has_fender_lamps(spec):
+                add_fender_lamps(body)
+            else:
+                nose.head(head)
+            Fascia(body,1).tail(tail)
             wheels={}
             for name,(t,r) in zip(('front','rear'),body.axles):
                 wheels[name]={'z':round((t-.5)*body.L,5),'r':round(r,5),'y':round(r,5),'x_out':round(body.wheel_x((t,r)),5)}

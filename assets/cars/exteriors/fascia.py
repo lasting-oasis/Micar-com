@@ -106,6 +106,24 @@ class Fascia:
             aperture(sd,[(.61,.157),(.837,.169),(.885,.351),(.68,.314)])
             if not self.far:
                 self.strip('paint',sd,[(.67,.224),(.817,.239)],.009,.011)
+        if style=='intakes':
+            # Broad openings above the splitter wrap around the cheeks of the low front bumper.
+            # The painted horizontal blades on the 458 and central bridge on the RX-8 remain separate.
+            donor=self.body.spec['donor']
+            for sd in (-1,1):
+                if donor.startswith('ferrari-458'):
+                    outline=[(.035,.17),(.54,.16),(.88,.31),(.86,.61),(.70,.65),(.44,.51),(.035,.49)]
+                    blade=[(.13,.35),(.46,.36),(.75,.49)]
+                elif donor.startswith(('lamborghini','mclaren','ford-gt')):
+                    outline=[(.19,.16),(.74,.17),(.895,.34),(.83,.68),(.65,.56),(.52,.48),(.27,.40)]
+                    blade=[(.34,.29),(.58,.335),(.77,.49)]
+                else:
+                    outline=[(.015,.20),(.45,.20),(.60,.32),(.51,.57),(.34,.61),(.018,.60)]
+                    blade=[(.075,.31),(.41,.31),(.50,.37)]
+                    aperture(sd,[(.65,.24),(.86,.26),(.91,.53),(.77,.52)])
+                aperture(sd,outline)
+                self.strip('paint',sd,blade,.020,.014)
+            return
         if style=='blank':return
         if style=='slots':
             for cx in np.linspace(-.36,.36,7):

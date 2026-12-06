@@ -86,9 +86,9 @@ function gaps(lamps: THREE.BufferGeometry, body: THREE.BufferGeometry[]): number
     };
     // the sample points, as barycentric weights: the centre; near each corner and each edge's middle (5% in from the edge)
     const W = [[1 / 3, 1 / 3, 1 / 3], [.9, .05, .05], [.05, .9, .05], [.05, .05, .9], [.475, .475, .05], [.05, .475, .475], [.475, .05, .475]];
-    const p = lamps.getAttribute('position'), n = lamps.getAttribute('normal'), idx = lamps.getIndex()!, out: number[][] = [];
+    const p = lamps.getAttribute('position'), idx = lamps.getIndex()!, out: number[][] = [];
     for (let t = 0; t < idx.count; t += 3) {
-        const v = [0, 1, 2].map(k => idx.getX(t + k)), dir = Math.sign(n.getZ(v[0]));
+        const v = [0, 1, 2].map(k => idx.getX(t + k)), dir = t < lamps.groups[0].count ? -1 : 1; // semantic lamp group, including upward-facing front wings
         out.push(W.map(w => gapAt(
             w[0] * p.getX(v[0]) + w[1] * p.getX(v[1]) + w[2] * p.getX(v[2]),
             w[0] * p.getY(v[0]) + w[1] * p.getY(v[1]) + w[2] * p.getY(v[2]),

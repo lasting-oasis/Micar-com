@@ -71,8 +71,8 @@ describe('which cars have their own model', () => {
         for (const id of SAMPLE) expect(ids).toContain(id);
     });
     it('serves the files from the sim\'s static assets', () => {
-        expect(carMeshUrl('toyota-camry', '/')).toBe('/cars/toyota-camry.glb');
-        expect(carMeshUrl('honda-fit', '/base/')).toBe('/base/cars/honda-fit.glb');
+        expect(carMeshUrl('toyota-camry', '/')).toBe('/cars/toyota-camry.glb?v=exteriors2');
+        expect(carMeshUrl('honda-fit', '/base/')).toBe('/base/cars/honda-fit.glb?v=exteriors2');
     });
 });
 
@@ -189,9 +189,9 @@ describe('loading on demand, once', () => {
         const a = await cache.when('toyota-camry');
         const b = cache.request('toyota-camry');
         expect(a).toBeTruthy(); expect(b).toBe(a);
-        expect(urls).toEqual(['/cars/toyota-camry.glb']);
+        expect(urls).toEqual(['/cars/toyota-camry.glb?v=exteriors2']);
         cache.request('honda-fit'); await flush();
-        expect(urls).toEqual(['/cars/toyota-camry.glb', '/cars/honda-fit.glb']);
+        expect(urls).toEqual(['/cars/toyota-camry.glb?v=exteriors2', '/cars/honda-fit.glb?v=exteriors2']);
     });
     it('a model that fails to load leaves the car lofted and is not fetched again', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

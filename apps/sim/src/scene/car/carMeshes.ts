@@ -37,7 +37,8 @@ export function carMeshId(make?: string | null, model?: string | null): string |
     return MESH_MODELS.has(id) ? id : rowByGameName(make, model)?.id ?? null;
 }
 export const carBodyId = carMeshId;
-export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb';
+// The rebuilt fleet reuses the catalog filenames. Give existing garages a fresh cache key.
+export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb?v=exteriors2';
 
 // ---------------------------------------------------------------------------------
 export type MicarWheel = { z: number; r: number; y: number; x_out: number };

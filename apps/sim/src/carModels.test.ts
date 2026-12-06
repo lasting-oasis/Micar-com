@@ -5,12 +5,13 @@ import { CAR_MODELS, gameNameOf, realNameOf } from './carModels';
 import { CAR_CATALOG, ORIGINAL_MAKES } from './carCatalog';
 import { getCarSpec, STYLE_SPECS } from './carSpecs';
 import { STYLES, specFor } from './world/data';
+import { RENTAL_FLEET } from './world/rental';
 import { MESH_MODELS, carMeshId } from './scene/car/carMeshes';
 
 const carsDir = fileURLToPath(new URL('../public/cars/', import.meta.url));
 const key = (make: string, model: string) => `${make}|${model}`;
 
-describe('the car model list (src/carModels.json): one row per finished 3D model', () => {
+describe('the reference model list (src/carModels.json)', () => {
     it('every row has an id, real and game names, and a body style the sim draws', () => {
         expect(CAR_MODELS.length).toBeGreaterThan(300);
         for (const r of CAR_MODELS) {
@@ -27,10 +28,15 @@ describe('the car model list (src/carModels.json): one row per finished 3D model
     it('covers all 7 body styles', () => {
         expect(new Set(CAR_MODELS.map(r => r.style))).toEqual(new Set(STYLES));
     });
-    it('every row has its model file in public/cars, and every file there has its row (drop a file in with its row)', () => {
+    it('ships exactly one file for every catalog car and rental, including every reference row', () => {
         const files = readdirSync(carsDir).filter(f => f.endsWith('.glb')).map(f => f.slice(0, -4)).sort();
-        expect(files).toEqual(CAR_MODELS.map(r => r.id).sort());
+        const selections = Object.entries(CAR_CATALOG).flatMap(([make, models]) => models.map(m => carMeshId(make, m.model)));
+        selections.push(...RENTAL_FLEET.map(rental => carMeshId(rental.make, rental.model)));
+        expect(selections).not.toContain(null);
+        expect(new Set(selections).size).toBe(380);
+        expect(files).toEqual(selections.sort());
         expect([...MESH_MODELS].sort()).toEqual(files);
+        for (const row of CAR_MODELS) expect(MESH_MODELS.has(row.id)).toBe(true);
     });
     it('maps game names to real names and back (the value app shows the real ones)', () => {
         const r = CAR_MODELS.find(x => x.id === 'acura-adx')!;
@@ -56,13 +62,13 @@ describe("the world's catalog", () => {
         expect(entries.length).toBe(36 + added.length);
         expect(new Set(entries.map(e => key(e.make, e.model))).size).toBe(entries.length);
     });
-    it('every added model is drawn from its own model; the original ones where theirs is finished', () => {
-        for (const e of entries.filter(x => !ORIGINAL_MAKES.includes(x.make))) expect(carMeshId(e.make, e.model)).not.toBeNull();
+    it('resolves original selections and game aliases to their own model files', () => {
+        for (const e of entries) expect(carMeshId(e.make, e.model)).not.toBeNull();
         expect(carMeshId('Toyota', 'Camry')).toBe('toyota-camry');
         expect(carMeshId('Chevy', 'Tahoe')).toBe('chevrolet-tahoe');
-        // no finished model yet (no mesh, a bad mesh, or flawed and back in Blender): the lofted body
-        for (const [make, model] of [['Toyota', 'Supra'], ['Ford', 'Ranger'], ['Chevy', 'Silverado'], ['BMW', 'M4'], ['Ford', 'Mustang'], ['Toyota', 'RAV4']])
-            expect(carMeshId(make, model)).toBeNull();
+        expect(carMeshId('Toyota', 'Supra')).toBe('toyota-supra');
+        expect(carMeshId('Ford', 'Mustang')).toBe('ford-mustang');
+        expect(carMeshId('Nobody', 'Nothing')).toBeNull();
     });
     it("an added model is named by its game name in the Garage, on its body style's figures", () => {
         const r = CAR_MODELS.find(x => x.id === 'ferrari-296-gtb')!;
