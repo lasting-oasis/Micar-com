@@ -151,7 +151,7 @@ export function authoredLamps(root: THREE.Object3D): Pick<MeshLamps, 'lamps' | '
                 }
                 for (const box of bounds) if (!box.isEmpty()) {
                     box.getCenter(v);
-                    glow.push([[v.x, v.y, (dir < 0 ? box.min.z : box.max.z) + dir * .04 * S], i ? HALO_TAIL : HALO_HEAD, dir]);
+                    glow.push([[v.x, v.y, v.z + dir * .01 * S], i ? HALO_TAIL : HALO_HEAD, dir]);
                 }
             }
             parts.push(g);

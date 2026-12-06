@@ -10,6 +10,12 @@ class Fascia:
         self.far=body.far
         self.lens='head_lenses' if direction<0 else 'tail_lenses'
 
+    def point(self,x,y,offset):
+        if self.dir==1 and self.body.spec['donor'] in ('jeep-wrangler','ford-bronco','toyota-fj-cruiser'):
+            # Their tailgate-mounted spare occupies the centre. Fit the clusters to the rear corners.
+            x=np.sign(x)*(.53+.43*abs(x))
+        return self.body.fascia(self.dir,x,y,offset)
+
     def patch(self, material, points, offset=.007):
         pts=np.asarray(points,float)
         centre=pts.mean(axis=0)
@@ -21,7 +27,7 @@ class Fascia:
         loop=np.vstack([loop,loop[0]])
         def at(k,r):
             p=centre+(loop[k.astype(int)]-centre)*r[...,None]
-            return self.body.fascia(self.dir,p[...,0],p[...,1],offset)
+            return self.point(p[...,0],p[...,1],offset)
         self.body.g[material].grid(np.arange(len(loop)),steps(5 if self.far else 7),at,self.normal)
 
     def strip(self, material, sd, path, thick, offset=.015):
@@ -38,7 +44,7 @@ class Fascia:
     def oval(self, material, sd, cx, cy, rx, ry, inner=0, offset=.015):
         def at(theta,r):
             rad=inner+(1-inner)*r
-            return self.body.fascia(self.dir,sd*(cx+rx*rad*np.cos(theta)),cy+ry*rad*np.sin(theta),offset)
+            return self.point(sd*(cx+rx*rad*np.cos(theta)),cy+ry*rad*np.sin(theta),offset)
         self.body.g[material].grid(np.linspace(0,2*np.pi,17 if self.far else 25),steps(3),at,self.normal)
 
     def head(self,style):

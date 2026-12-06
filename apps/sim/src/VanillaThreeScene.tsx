@@ -1510,7 +1510,7 @@ export function VanillaThreeScene() {
                         const carStyle = (car as any).bodyStyle || deriveStyle(car.model);
                         // body styles are built a few milliseconds per frame; the car appears once its style is ready
                         const bodyId = carBodyId(car.make, car.model);
-                        if (!carStyleReady(carStyle, bodyId)) return;
+                        if (!carStyleReady(carStyle)) return;
                         const assets = buildCarModel(carStyle, carColorHex(car.color), car.bodyCondition, car.mechanicCondition, bodyId, () => district === 'town'); // (asked when the model arrives)
                         
                         const mesh = assets.group;

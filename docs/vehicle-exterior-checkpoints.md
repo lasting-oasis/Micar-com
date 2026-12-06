@@ -7,8 +7,8 @@ Scope: 375 selectable catalog models and the five rentals that use catalog bodie
 | Inventory at 8d9aedf | 1 rebuilt 911, 361 existing model files, 13 cars using scaled style bodies, 5 rentals with existing donors. |
 | Reference fitting | Saved the 13 former fallback modeling targets, fleet fascia families, rental donors, and the fitter for each source model’s roof, shoulders and axles in `assets/cars/exteriors`. |
 | Model production | The generator and all 13 former fallback GLBs are in the second production checkpoint. All 380 selections have been generated locally, including five distinct rental kits. Fleet validation and remaining binary uploads follow. |
-| Game integration | Pending. Verify all catalog selections and the five rental selections resolve to their rebuilt bodies. |
-| Quality checks | Pending. Check model geometry, render the garage catalog, run the simulator build and tests, and record exceptions. |
+| Game integration | The game resolves all 375 catalog selections and five tuned rental variants to distinct model files. The renderer draws tyres at distance and fits the lamp glow to each lens. |
+| Quality checks | 380 bodies rendered locally in three garage views. The initial lens audit found occlusion on the Wrangler and FJ Cruiser. After moving the rear clusters, all 380 passed the lens audit at both distances. Full CI and deployment verification are pending. |
 
 Resume from the latest commit on `improve/full-garage-exteriors`. Compare with `8d9aedf` to see which deliverables have been committed.
 

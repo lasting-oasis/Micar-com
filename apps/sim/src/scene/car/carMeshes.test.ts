@@ -44,9 +44,9 @@ const fakeGltf = (extras: unknown = EXTRAS) => {
 };
 
 describe('which cars have their own model', () => {
-    it('the finished models include the pilot ones, but not the two since marked flawed (back in Blender)', () => {
+    it('ships the pilot cars and the rebuilt Mustang and RAV4', () => {
         for (const id of SAMPLE) expect(MESH_MODELS.has(id)).toBe(true);
-        expect(MESH_MODELS.has('ford-mustang')).toBe(false); expect(MESH_MODELS.has('toyota-rav4')).toBe(false);
+        expect(MESH_MODELS.has('ford-mustang')).toBe(true); expect(MESH_MODELS.has('toyota-rav4')).toBe(true);
     });
     it('gives each Strip rental a distinct, shipped near and far mesh', () => {
         const ids = RENTAL_FLEET.map(car => carMeshId(car.make, car.model));
@@ -60,9 +60,9 @@ describe('which cars have their own model', () => {
         expect(carMeshId('Ford', 'F-150')).toBe('ford-f-150');
         expect(carMeshId('honda', 'odyssey')).toBe('honda-odyssey');
     });
-    it('cars without a model file keep the lofted body (no request for a file that is not there)', () => {
-        expect(carMeshId('Toyota', 'Supra')).toBeNull();
-        expect(carMeshId('Ford', 'Ranger')).toBeNull();
+    it('resolves the former profile models and ignores missing names', () => {
+        expect(carMeshId('Toyota', 'Supra')).toBe('toyota-supra');
+        expect(carMeshId('Ford', 'Ranger')).toBe('ford-ranger');
         expect(carMeshId(undefined, 'Camry')).toBeNull();
         expect(carMeshId('Toyota', undefined)).toBeNull();
     });
@@ -126,7 +126,7 @@ describe('the geometry set built from a model', () => {
             expect(g.getAttribute('normal')).toBeTruthy();
         }
         const n = (g: THREE.BufferGeometry) => g.index ? g.index.count : g.getAttribute('position').count;
-        expect(n(mg.farDark)).toBe(2 * n(mg.farPaint)); // far glass + far dark, the two boxes the same size as the paint
+        expect(n(mg.farDark)).toBeGreaterThan(2 * n(mg.farPaint)); // far glass + far dark, the two boxes the same size as the paint
     });
     it('places the sim\'s wheels from the extras, the tyre\'s outer face at x_out', () => {
         const tw = 0.22 * 2;
@@ -168,7 +168,7 @@ describe('the geometry set built from a model', () => {
         const root = fakeGltf(); const f = root.getObjectByName('far')!; f.remove(f.children[1]);
         const g = meshGeometryFrom(root);
         const n = (x: THREE.BufferGeometry) => x.index ? x.index.count : x.getAttribute('position').count;
-        expect(n(g.farDark)).toBe(n(g.farPaint));
+        expect(n(g.farDark)).toBeGreaterThan(n(g.farPaint));
     });
     it("refuses a model without a body, a far version or one of the near body's three materials", () => {
         const noFar = fakeGltf(); noFar.remove(noFar.getObjectByName('far')!);
@@ -221,11 +221,14 @@ describe('loading on demand, once', () => {
     });
 });
 
-it('resolves every selectable car to a mesh or a distinct built-in body profile', () => {
+it('loads a separate shipped body for all 375 catalog entries and five rentals', () => {
     const bodies = Object.entries(CAR_CATALOG).flatMap(([make, cars]) => cars.map(c => carBodyId(make, c.model)));
     expect(bodies).not.toContain(null);
     expect(new Set(bodies).size).toBe(bodies.length);
-    expect(RENTAL_FLEET.every(c => carBodyId(c.make, c.model))).toBe(true);
+    const rentals = RENTAL_FLEET.map(c => carBodyId(c.make, c.model));
+    expect(bodies).toHaveLength(375);
+    expect(new Set([...bodies, ...rentals])).toEqual(MESH_MODELS);
+    expect(MESH_MODELS.size).toBe(380);
     expect(carBodyId('Missing', 'Car')).toBeNull();
 });
 

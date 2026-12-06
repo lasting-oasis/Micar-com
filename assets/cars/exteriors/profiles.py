@@ -109,6 +109,8 @@ def measured(path, spec):
         deck=panel
         roof=deck+(H-deck)*np.interp(STATIONS,[0,f0,f1,.48,.82,r1,r0,1],[0,0,.985,1,1,.985,0,0])
         roofwidth=np.full_like(STATIONS,.90)
+        # The scan ends on the spare rather than the bumper. The tailgate spans the full body.
+        width=np.maximum(width,np.median(width)*np.interp(STATIONS,[.0,.75,.90,1.],[.75,.90,.975,.94]))
     axles = []
     for i,k in enumerate(('front','rear')):
         w = meta['wheels'][k]; default = (.20,.80)[i]

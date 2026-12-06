@@ -243,7 +243,7 @@ export type PartsKit = {
   undo: (() => void)[];
 };
 type ModelParts = {
-  style?: BodyStyle; kitMount?: THREE.Group; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
+  style?: BodyStyle; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
   /** a car drawn from its own 3D model (carModel's mesh body): its front tyre, and each wheel's scale to it */
   mesh?: string | null; meshWheel?: { r: number; w: number; design?: ReturnType<typeof stockWheelDesign> } | null; wheelScale?: THREE.Vector3[];
 };
@@ -263,7 +263,7 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
   const m = mats(cfg, own, model ? model.body.material as THREE.Material : null);
   const root = new THREE.Group(); root.name = 'ntParts';
   if (model) root.position.copy(model.body.position); // the model is lifted onto the paving
-  (model?.kitMount ?? model?.tilt ?? car).add(root);
+  (model?.tilt ?? car).add(root);
   const undo: (() => void)[] = [];
   if (model) {
     // paint finish on the model's own (per-car) paint; clearcoat only where the material has one
@@ -450,7 +450,11 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     const yt = F.yR + (.74 - NT_SILL) / (NT_DECK - NT_SILL) * (topY(s, s.tailZ - .3) - F.yR);
     lampPts.push({ kind: 'head', p: new THREE.Vector3(xh, yh, fz(s, Math.abs(xh), yh) - .12) }, { kind: 'tail', p: new THREE.Vector3(xh, yt, rz(s, Math.abs(xh), yt) + .12) });
   });
-  for (const l of lampPts) spr(l.kind === 'head' ? m.head : m.tail, l.kind, l.p.x, l.p.y, l.p.z, (l.kind === 'head' ? .5 : .38) * k);
+  for (const l of lampPts) {
+    // Authored lenses already emit through their own shapes. Keep the soft glow inside their housings.
+    const size = model?.mesh ? (l.kind === 'head' ? .17 : .13) : (l.kind === 'head' ? .5 : .38);
+    spr(l.kind === 'head' ? m.head : m.tail, l.kind, l.p.x, l.p.y, l.p.z, size * k);
+  }
 
   // ---- underglow: a soft pool on the ground, two tubes under the sills, a point light
   let neonLight: THREE.PointLight | null = null;
