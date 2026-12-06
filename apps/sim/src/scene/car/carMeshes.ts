@@ -1,28 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWheelGeometry, stockWheelDesign } from './carGeometry';
-import { BODY_PROFILES } from './bodyProfiles';
+import { CAR_CATALOG } from '../../carCatalog';
 import { authoredLamps, meshLamps } from './meshLamps';
 import { WORLD_PER_M } from '../../world/units';
 import { gltfLoader, type Loader } from '../../world/strip/park';
 import { getAssetBase } from '../../world/strip/district';
-import { CAR_MODELS, modelIdOf, rowByGameName } from '../../carModels';
+import { modelIdOf, rowByGameName } from '../../carModels';
 
 // Car models drawn from their own 3D model (a mesh body) instead of the lofted body of their style.
 //
 // Each model is a Draco .glb in public/cars/<id>.glb: metres, glTF axes (X right, Y up, nose toward -Z), tyres on
 // y = 0. Its node `body` (~24k triangles) and `far` (~600) each hold three primitives, in materials `paint`, `glass`
-// and `dark`; `body`'s extras.micar (a JSON string) holds the sizes and the wheels. The model's own wheels are fused
-// to the body and painted dark: the sim's wheels are drawn over them, at the positions in the extras.
+// and `dark`; `body`'s extras.micar (a JSON string) holds the sizes and the wheels. The shell has open arches. The sim fits its working wheels at the positions in the extras.
 // A model is fetched the first time a car of it is built, once, and cached; until it arrives (and if it never does)
 // the car shows its lofted body.
 
-/** The models that have a file in public/cars (the finished ones: carModels.json). */
-export const MESH_MODELS: ReadonlySet<string> = new Set(CAR_MODELS.map(r => r.id));
-// The fictional Strip rentals use distinct silhouettes from the finished model library.
+// Fictional rentals have tuned variants of their donor bodies, shipped under their own ids.
 const rentalBodies = new Map([
-    ['Civet R', 'volkswagen-golf-gti'], ['Kanjo S', 'honda-fit'],
-    ['Ronin GT', 'nissan-370z'], ['Tsubasa R4', 'mitsubishi-lancer'], ['Brute 440', 'chevrolet-camaro'],
+    ['Civet R', 'rental-civet-r'], ['Kanjo S', 'rental-kanjo-s'],
+    ['Ronin GT', 'rental-ronin-gt'], ['Tsubasa R4', 'rental-tsubasa-r4'], ['Brute 440', 'rental-brute-440'],
+]);
+export const MESH_MODELS: ReadonlySet<string> = new Set([
+    ...Object.entries(CAR_CATALOG).flatMap(([make, cars]) =>
+        cars.map(car => rowByGameName(make, car.model)?.id ?? modelIdOf(make, car.model))),
+    ...rentalBodies.values(),
 ]);
 
 /** The model file id of a car, by its real name (Chevy Tahoe → chevrolet-tahoe) or its game name (Akura ABX →
@@ -34,14 +36,9 @@ export function carMeshId(make?: string | null, model?: string | null): string |
     const id = modelIdOf(make.trim().toLowerCase() === 'chevy' ? 'Chevy' : make, model);
     return MESH_MODELS.has(id) ? id : rowByGameName(make, model)?.id ?? null;
 }
-// A detailed mesh takes precedence when a new asset replaces a built-in profile.
-export function carBodyId(make?: string | null, model?: string | null): string | null {
-    const mesh = carMeshId(make, model);
-    if (mesh || !make || !model) return mesh;
-    const id = modelIdOf(make, model);
-    return BODY_PROFILES[id] ? id : null;
-}
-export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb';
+export const carBodyId = carMeshId;
+// The rebuilt fleet reuses the catalog filenames. Give existing garages a fresh cache key.
+export const carMeshUrl = (id: string, base: string) => base + 'cars/' + id + '.glb?v=exteriors2';
 
 // ---------------------------------------------------------------------------------
 export type MicarWheel = { z: number; r: number; y: number; x_out: number };
@@ -174,7 +171,15 @@ export function meshGeometryFrom(root: THREE.Object3D): MeshGeometry {
     const wheels = [front.sides?.left ?? front, front.sides?.right ?? front,
         rear.sides?.left ?? rear, rear.sides?.right ?? rear];
     const wheelPos = wheels.map((w, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (w.x_out * S - tw / 2), w.y * S, w.z * S));
-    const farDark = far.glass ? mergeAll([far.glass, far.dark]) : far.dark;
+    // The animated wheels are hidden at distance. Keep four low-poly tyres in the far trim.
+    const farTyres = wheels.map((w, i) => {
+        const tyre = new THREE.CylinderGeometry(w.r * S, w.r * S, tw, 14);
+        tyre.rotateZ(Math.PI / 2);
+        tyre.translate(wheelPos[i].x, wheelPos[i].y, wheelPos[i].z);
+        tyre.deleteAttribute('uv');
+        return tyre;
+    });
+    const farDark = mergeAll([far.dark, ...(far.glass ? [far.glass] : []), ...farTyres]);
     const { lamps, farLamps, halos } = authoredLamps(root) ?? meshLamps(near.paint, near.dark, ex.category, ex.belt_height * S, { paint: far.paint, dark: farDark });
     const bb = near.paint.boundingBox!;
     const design = stockWheelDesign(ex.category, { tyreWidth: ex.tyre_width, radius: front.r, wheelbase: rear.z - front.z });

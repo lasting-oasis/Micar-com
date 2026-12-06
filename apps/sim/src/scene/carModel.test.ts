@@ -26,12 +26,12 @@ const EXTRAS: MicarExtras = {
     id: 'toyota-camry', category: 'sedan', length: 4.8, width: 2.0, height: 1.5, belt_height: 1.0, tyre_width: 0.22,
     wheels: { front: { z: -1.4, r: 0.35, y: 0.35, x_out: 0.98 }, rear: { z: 1.3, r: 0.42, y: 0.42, x_out: 0.96 } },
 };
-const fakeGltf = () => {
+const fakeGltf = (id = EXTRAS.id) => {
     const root = new THREE.Group();
     for (const name of ['body', 'far']) {
         const g = new THREE.Group(); g.name = name;
         for (const mat of ['paint', 'glass', 'dark']) { const geo = new THREE.BoxGeometry(2, 1.5, 4.8); geo.translate(0, 0.75, 0); g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ name: mat }))); }
-        if (name === 'body') g.userData = { micar: JSON.stringify(EXTRAS) };
+        if (name === 'body') g.userData = { micar: JSON.stringify({ ...EXTRAS, id }) };
         root.add(g);
     }
     return root;
@@ -45,24 +45,27 @@ const wheelAt = (p: Parts, i: number) => { const m = new THREE.Matrix4(); p.whee
 let urls: string[] = [];
 let release: () => void = () => {};
 /** A loader that waits until the test lets it finish, so the lofted fallback can be seen first. */
-const deferred = () => makeCarMeshCache(url => { urls.push(url); return new Promise(res => { release = () => res(fakeGltf()); }); }, () => '/');
+const deferred = (id = EXTRAS.id) => makeCarMeshCache(url => { urls.push(url); return new Promise(res => { release = () => res(fakeGltf(id)); }); }, () => '/');
 // every test starts with the Camry already loaded (each one runs alone too); a test that needs a load installs its own cache
 let loaded: ReturnType<typeof makeCarMeshCache>;
 beforeAll(async () => { loaded = makeCarMeshCache(async () => fakeGltf(), () => '/'); await loaded.when('toyota-camry'); });
 beforeEach(() => { urls = []; setCarMeshCache(loaded); });
 
 describe('a car with its own model', () => {
-    it('fits a local body profile, wheels and kit mount without requesting a mesh file', () => {
-        setCarMeshCache(deferred());
-        const { group } = buildCarModel('sports', '#aaaaaa', 100, 100, 'chevrolet-corvette');
+    it('loads the Corvette exterior and fits its wheels after selection', async () => {
+        const id = 'chevrolet-corvette';
+        setCarMeshCache(deferred(id));
+        const { group } = buildCarModel('sports', '#aaaaaa', 100, 100, id);
         try {
             const c = group.userData.car;
-            expect(urls).toEqual([]);
-            expect(c.kitMount.parent).toBe(c.tilt);
-            expect(c.body.parent).toBe(c.kitMount);
-            expect(c.farBody.parent).toBe(c.kitMount);
-            expect(c.pivots[0].position).toEqual(c.loft.wheelPos[0].clone().applyMatrix4(c.kitMount.matrix));
-            expect(c.wheelScale[0].y).toBe(c.wheelScale[0].z);
+            expect(c.mesh).toBeNull();
+            expect(urls).toEqual(['/cars/chevrolet-corvette.glb?v=exteriors2']);
+            release(); await new Promise(r => setTimeout(r, 0));
+            expect(c.mesh).toBe(id);
+            expect(c.body.parent).toBe(c.tilt);
+            expect(c.farBody.parent).toBe(c.tilt);
+            expect(c.pivots[0].position.y).toBeCloseTo(EXTRAS.wheels.front.y * 2);
+            expect(c.wheelScale[2].y).toBeCloseTo(EXTRAS.wheels.rear.r / EXTRAS.wheels.front.r);
         } finally { disposeCarModel(group); }
     });
     it('shows the lofted body while its model loads, then its own body, glass, dark trim, wheels and far version', async () => {
@@ -72,7 +75,7 @@ describe('a car with its own model', () => {
         let changed = 0; group.addEventListener(CAR_BODY_CHANGE as never, () => { changed++; });
         expect(c.mesh).toBeNull();
         expect(zLen(c.body.geometry)).toBeCloseTo(1); // the stand-in lofted sedan
-        expect(urls).toEqual(['/cars/toyota-camry.glb']);
+        expect(urls).toEqual(['/cars/toyota-camry.glb?v=exteriors2']);
         release(); await new Promise(r => setTimeout(r, 0));
         expect(c.mesh).toBe('toyota-camry');
         expect(changed).toBe(1); // so the Garage and the driven car fit their kit again

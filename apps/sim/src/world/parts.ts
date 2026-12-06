@@ -136,6 +136,42 @@ const box = (w: number, h: number, d: number) => cached(`b${r4(w)},${r4(h)},${r4
 const cyl = (r: number, h: number, seg = 20, open = false) => cached(`c${r4(r)},${r4(h)},${seg},${open}`, () => new THREE.CylinderGeometry(r, r, h, seg, 1, open));
 const torus = (R: number, r: number) => cached(`t${r4(R)},${r4(r)}`, () => new THREE.TorusGeometry(R, r, 8, 40));
 const ringG = (r0: number, r1: number) => cached(`r${r4(r0)},${r4(r1)}`, () => new THREE.RingGeometry(r0, r1, 40));
+// Revolve the whole casing so the tread rolls over into the sidewall and rim bead.
+const tyreCasing = (rim: number) => cached(`tyre:${r4(rim)}`, () => {
+  const bead = rim * 1.035, sidewall = NT_TIRE_R - bead;
+  const halfWidth = NT_TIRE_W / 2;
+  const shoulder = [[bead, .91], [bead + sidewall * .24, .99], [bead + sidewall * .55, 1],
+    [bead + sidewall * .82, .955], [bead + sidewall * .97, .85], [NT_TIRE_R, .69]];
+  const profile = [...shoulder.map(([r, w]) => new THREE.Vector2(r, -w * halfWidth)),
+    ...shoulder.slice().reverse().map(([r, w]) => new THREE.Vector2(r, w * halfWidth))];
+  return new THREE.LatheGeometry(profile, 48).rotateZ(Math.PI / 2);
+});
+
+// Each tapered spoke has its own forged lip; the centre is dished behind the outer rim.
+function stockSpokes(radius: number, count: number, sweep: number, width: number) {
+  return cached(`spokes:${r4(radius)}:${count}:${r4(sweep)}:${r4(width)}`, () => {
+    const shapes = Array.from({ length: count }, (_, i) => {
+      const angle = i * TAU / count;
+      const point = (r: number, bend: number, offset: number) => {
+        const a = angle + sweep * bend;
+        return new THREE.Vector2(radius * (-r * Math.sin(a) - offset * Math.cos(a)),
+          radius * (r * Math.cos(a) - offset * Math.sin(a)));
+      };
+      return new THREE.Shape([point(.14, 0, -width), point(.54, .38, -width * .88),
+        point(.98, 1, -width * .48), point(.98, 1, width * .48),
+        point(.54, .38, width * .6), point(.14, 0, width)]);
+    });
+    const g = new THREE.ExtrudeGeometry(shapes, { depth: .012, bevelEnabled: true,
+      bevelThickness: .0035, bevelSize: .0035, bevelSegments: 1, steps: 1 });
+    const a = g.getAttribute('position');
+    for (let i = 0; i < a.count; i++) {
+      const radial = Math.hypot(a.getX(i), a.getY(i)) / radius;
+      a.setZ(i, a.getZ(i) - .021 * (1 - Math.min(1, radial)));
+    }
+    g.rotateY(Math.PI / 2); g.computeVertexNormals();
+    return g;
+  });
+}
 const PLANE = new THREE.PlaneGeometry(1, 1);
 const DISC = new THREE.CircleGeometry(0.5, 40);
 
@@ -243,7 +279,7 @@ export type PartsKit = {
   undo: (() => void)[];
 };
 type ModelParts = {
-  style?: BodyStyle; kitMount?: THREE.Group; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
+  style?: BodyStyle; tilt?: THREE.Group; body: THREE.Mesh; wheelMesh: THREE.InstancedMesh; pivots: THREE.Object3D[]; wheels: THREE.Object3D[]; halos: THREE.Points; far: boolean; glass?: THREE.Mesh;
   /** a car drawn from its own 3D model (carModel's mesh body): its front tyre, and each wheel's scale to it */
   mesh?: string | null; meshWheel?: { r: number; w: number; design?: ReturnType<typeof stockWheelDesign> } | null; wheelScale?: THREE.Vector3[];
 };
@@ -263,7 +299,7 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
   const m = mats(cfg, own, model ? model.body.material as THREE.Material : null);
   const root = new THREE.Group(); root.name = 'ntParts';
   if (model) root.position.copy(model.body.position); // the model is lifted onto the paving
-  (model?.kitMount ?? model?.tilt ?? car).add(root);
+  (model?.tilt ?? car).add(root);
   const undo: (() => void)[] = [];
   if (model) {
     // paint finish on the model's own (per-car) paint; clearcoat only where the material has one
@@ -450,7 +486,11 @@ export function attachParts(car: THREE.Group, cfg: VisualCfg, style: BodyStyle, 
     const yt = F.yR + (.74 - NT_SILL) / (NT_DECK - NT_SILL) * (topY(s, s.tailZ - .3) - F.yR);
     lampPts.push({ kind: 'head', p: new THREE.Vector3(xh, yh, fz(s, Math.abs(xh), yh) - .12) }, { kind: 'tail', p: new THREE.Vector3(xh, yt, rz(s, Math.abs(xh), yt) + .12) });
   });
-  for (const l of lampPts) spr(l.kind === 'head' ? m.head : m.tail, l.kind, l.p.x, l.p.y, l.p.z, (l.kind === 'head' ? .5 : .38) * k);
+  for (const l of lampPts) {
+    // Authored lenses already emit through their own shapes. Keep the soft glow inside their housings.
+    const size = model?.mesh ? (l.kind === 'head' ? .17 : .13) : (l.kind === 'head' ? .5 : .38);
+    spr(l.kind === 'head' ? m.head : m.tail, l.kind, l.p.x, l.p.y, l.p.z, size * k);
+  }
 
   // ---- underglow: a soft pool on the ground, two tubes under the sills, a point light
   let neonLight: THREE.PointLight | null = null;
@@ -547,13 +587,12 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
     const kr = krOf(i);
     const wheel = new THREE.Group(); wheel.name = 'ntWheel'; wheel.scale.set(kw, kr, kr); spins[i].add(wheel); st.added.push(wheel);
     const fixed = new THREE.Group(); fixed.name = 'ntBrake'; fixed.scale.set(kw, kr, kr); pivot.add(fixed); st.added.push(fixed);
-    add(cyl(NT_TIRE_R, NT_TIRE_W, 32, true), tire, wheel, 0, 0, 0, 0, 0, Math.PI / 2);
-    for (const sxx of [-1, 1]) add(ringG(rr * 1.04, NT_TIRE_R), tire, wheel, sxx * .13, 0, 0, 0, sxx * Math.PI / 2);
+    add(tyreCasing(rr), tire, wheel);
     const face = new THREE.Group(); face.position.x = side * .112; wheel.add(face);
     add(cyl(rr * 1.04, .22, 24, true), dark, face, -side * .11, 0, 0, 0, 0, Math.PI / 2);
     add(torus(rr, .018), rimM, face, 0, 0, 0, 0, Math.PI / 2);
-    add(cyl(rr * .82, .025, 24), disc, fixed, -side * .07, 0, 0, 0, 0, Math.PI / 2);
-    add(box(.07, .12, .16), cal, fixed, side * .03, rr * .62, .06); // behind the axle (the car faces -Z)
+    add(cyl(rr * .82, .018, 40), disc, fixed, side * .065, 0, 0, 0, 0, Math.PI / 2);
+    add(box(.033, .11, .13), cal, fixed, side * .079, rr * .62, .06); // behind the axle (the car faces -Z)
     const chord = (a1: number, r1: number, a2: number, r2: number, w: number, dx = 0) => {
       const y1 = Math.cos(a1) * r1, z1 = Math.sin(a1) * r1, y2 = Math.cos(a2) * r2, z2 = Math.sin(a2) * r2;
       const len = Math.hypot(y2 - y1, z2 - z1);
@@ -562,10 +601,7 @@ export function replaceWheels(car: THREE.Group, cfg: VisualCfg, anchors: Anchors
     add(cyl(rr * .2, .05, 16), rimM, face, side * .01, 0, 0, 0, 0, Math.PI / 2);
     if (cfg.rim === 'stock') {
       const { spokes, sweep, width } = mw?.design ?? stockWheelDesign(style);
-      for (let q = 0; q < spokes; q++) {
-        const t = q * TAU / spokes;
-        chord(t, rr * .18, t + sweep, rr * .97, rr * 2 * width);
-      }
+      add(stockSpokes(rr, spokes, sweep, width), rimM, face).scale.x = side;
     }
     if (cfg.rim === 'spoke5') for (let q = 0; q < 5; q++) { const t = q * TAU / 5; chord(t, rr * .18, t, rr * .97, .1); chord(t + .12, rr * .5, t + .2, rr * .97, .025); }
     if (cfg.rim === 'mesh') for (let q = 0; q < 14; q++) { const t = q * TAU / 14; chord(t, rr * .2, t + .42, rr * .97, .018); chord(t, rr * .2, t - .42, rr * .97, .018); }

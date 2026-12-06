@@ -105,6 +105,8 @@ export class GarageScene {
     g.add(new THREE.HemisphereLight(0xe5edff, 0x514b45, .53 * Math.PI));
     const spot = (col: number, i: number, x: number, y: number, z: number, ang: number, pen: number) => { const s = new THREE.SpotLight(col, i * Math.PI * Math.pow(W, 1.2), 30 * W, ang, pen, 1.2); s.position.set(x * W, y * W, z * W); g.add(s, s.target); return s; };
     spot(0xffffff, 1.3, 3, 9, 5, .5, .6);
+    const frontFill = new THREE.DirectionalLight(0xf3f4f1, .62);
+    frontFill.position.set(-3, 2.8, 5); g.add(frontFill);
     spot(PAINT, 1.1, -7, 4, -6, .6, .7);
     spot(0xf3f6fb, .9, 7, 3, -5, .6, .7);
   }
@@ -200,7 +202,10 @@ function garageEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   for (let i = -2; i <= 2; i++) P(0xffffff, 2.2, i * 3.2, 10, 0, .5, .1, 16);
   P(0xe5edff, 1.5, -12, 4, 0, .3, 4, 24); P(0xfff2db, 1.3, 13, 3, 0, .3, 5, 24);
   P(PAINT, .9, -13, 1, 0, .3, .35, 24);
-  P(0x8fa3c8, .5, 0, 1.5, -15, 30, 3, .3); P(0x8fa3c8, .35, 0, 1.5, 15, 30, 3, .3);
+  // Wide, neutral softboxes reflect across the bonnet, door shoulders and wheel faces as the car turns.
+  P(0xc9d5df, 1.6, 0, 2.8, -15, 21, 3.0, .3);
+  P(0xfff5e9, 2.2, -3.5, 3.2, 15, 15, 3.4, .3);
+  P(0xe7eff4, 1.9, 11.8, 1.1, 0, .22, .8, 18);
   P(0x05070c, 1, 0, -4, 0, 60, .2, 60);
   const pm = new THREE.PMREMGenerator(renderer); const t = pm.fromScene(s, .035); pm.dispose();
   g.dispose(); ms.forEach(m => m.dispose());

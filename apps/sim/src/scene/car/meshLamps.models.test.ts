@@ -15,10 +15,6 @@ import { meshGeometryFrom } from './carMeshes';
 
 const CARS = join(dirname(fileURLToPath(import.meta.url)), '../../../public/cars');
 const S = 2; // world units per metre
-// The ceilings, in lens triangles of ~34,700 (today's counts at c9f6fac, then a margin): hidden in places (24 near, 30
-// far), far off the far body (17) and stranded (3 near, 6 far)
-const NEAR_HIDDEN = 36, FAR_HIDDEN = 45, FAR_OFF = 30, NEAR_NONE = 6, FAR_NONE = 10;
-
 /** three's own Draco decoder (the one the game's DRACOLoader runs in a worker), in node: GLTFLoader's draco hook. */
 async function dracoHook() {
     const req = createRequire(import.meta.url), dir = dirname(req.resolve('three/examples/jsm/libs/draco/draco_wasm_wrapper.js'));
@@ -90,9 +86,9 @@ function gaps(lamps: THREE.BufferGeometry, body: THREE.BufferGeometry[]): number
     };
     // the sample points, as barycentric weights: the centre; near each corner and each edge's middle (5% in from the edge)
     const W = [[1 / 3, 1 / 3, 1 / 3], [.9, .05, .05], [.05, .9, .05], [.05, .05, .9], [.475, .475, .05], [.05, .475, .475], [.475, .05, .475]];
-    const p = lamps.getAttribute('position'), n = lamps.getAttribute('normal'), idx = lamps.getIndex()!, out: number[][] = [];
+    const p = lamps.getAttribute('position'), idx = lamps.getIndex()!, out: number[][] = [];
     for (let t = 0; t < idx.count; t += 3) {
-        const v = [0, 1, 2].map(k => idx.getX(t + k)), dir = Math.sign(n.getZ(v[0]));
+        const v = [0, 1, 2].map(k => idx.getX(t + k)), dir = t < lamps.groups[0].count ? -1 : 1; // semantic lamp group, including upward-facing front wings
         out.push(W.map(w => gapAt(
             w[0] * p.getX(v[0]) + w[1] * p.getX(v[1]) + w[2] * p.getX(v[2]),
             w[0] * p.getY(v[0]) + w[1] * p.getY(v[1]) + w[2] * p.getY(v[2]),
@@ -132,32 +128,38 @@ it('seats the 911 wheels in open arches and uses the authored lamps at both dist
     }
 });
 
-describe('the lamp lenses on every shipped model', () => {
-    it("stand clear of the body, near and far: hidden, far-off and off-body lenses stay under ceilings set at today's counts", async () => {
-        const hook = await dracoHook(), files = readdirSync(CARS).filter(f => f.endsWith('.glb')).sort();
-        let tris = 0, farTris = 0, nearHidden = 0, farHidden = 0, farOff = 0, nearNone = 0, farNone = 0, both = 0;
-        const headOnly: string[] = [], other: string[] = [];
-        for (const f of files) {
-            const mg = meshGeometryFrom(await loadModel(f, hook)), dirs = Array.from(mg.halos.getAttribute('lampDir').array as Float32Array);
-            if (dirs.length === 4) both++; else if (dirs.length === 2 && dirs.every(d => d < 0)) headOnly.push(f); else other.push(f);
-            if (!mg.lamps) continue;
-            const near = gaps(mg.lamps, [mg.paint, mg.dark]), far = gaps(mg.farLamps ?? mg.lamps, [mg.farPaint, mg.farDark]);
-            tris += near.length; farTris += far.length;
-            nearHidden += near.filter(hidden).length; farHidden += far.filter(hidden).length;
-            farOff += far.filter(off).length;
-            nearNone += near.filter(stranded).length; farNone += far.filter(stranded).length;
+describe('the full garage', () => {
+    it('fits four working wheels and both lamp LODs to every selectable body', async () => {
+        const hook = await dracoHook();
+        const files = readdirSync(CARS).filter(f => f.endsWith('.glb')).sort();
+        expect(files).toHaveLength(380);
+        const failures: string[] = [];
+        for (const file of files) {
+            const root = await loadModel(file, hook), mg = meshGeometryFrom(root);
+            const problem = (message: string) => failures.push(file + ' ' + message);
+            if (!mg.lamps || !mg.farLamps || mg.halos.getAttribute('lampDir').count !== 4) {
+                problem('missing head or tail lamps'); continue;
+            }
+            const panel = new THREE.Mesh(mg.paint, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+            for (const hub of mg.wheelPos) {
+                const side = Math.sign(hub.x), from = mg.width;
+                const ray = new THREE.Raycaster(new THREE.Vector3(from * side, hub.y, hub.z),
+                    new THREE.Vector3(-side, 0, 0), 0, from - Math.abs(hub.x));
+                if (ray.intersectObject(panel).length) problem('paint obstructs the wheel at ' + hub.toArray().join(','));
+            }
+            panel.material.dispose();
+            for (const [prefix, lenses, panels] of [
+                ['', mg.lamps, [mg.paint, mg.dark]],
+                ['far_', mg.farLamps, [mg.farPaint, mg.farDark]],
+            ] as const) {
+                const authored = root.getObjectByName(prefix + 'head_lenses') as THREE.Mesh | undefined;
+                if (lenses.groups[0].count !== authored?.geometry.index?.count) problem(prefix + 'procedural lamp fallback');
+                const samples = gaps(lenses, [...panels]);
+                if (samples.some(hidden)) problem(prefix + 'occluded lens');
+                if (samples.some(off)) problem(prefix + 'lens more than 15 cm from body');
+                if (samples.some(stranded)) problem(prefix + 'lens outside body');
+            }
         }
-        console.log(`lens audit: ${files.length} models (${both} both lamps, head only: ${headOnly.join(' ') || 'none'}), lens triangles near ${tris}, far ${farTris}; `
-            + `hidden in places near ${nearHidden}, far ${farHidden}; far, centre over 15 cm off ${farOff}; centre with no body within 1 m near ${nearNone}, far ${farNone}`);
-        expect(files.length).toBeGreaterThanOrEqual(362);
-        expect(other).toEqual([]); // (no model without lamps, nor with tail lamps only)
-        expect(headOnly).toEqual(['cadillac-xt6.glb']); // (a hole in its left rear: the Blender session's)
-        expect(tris).toBeGreaterThan(34000); // today 34,704
-        expect(farTris).toBeGreaterThan(34000); // today 34,516: the far version keeps (nearly) all its lenses
-        expect(nearHidden).toBeLessThanOrEqual(NEAR_HIDDEN);
-        expect(farHidden).toBeLessThanOrEqual(FAR_HIDDEN);
-        expect(farOff).toBeLessThanOrEqual(FAR_OFF);
-        expect(nearNone).toBeLessThanOrEqual(NEAR_NONE);
-        expect(farNone).toBeLessThanOrEqual(FAR_NONE);
+        expect(failures).toEqual([]);
     }, 300000);
 });
