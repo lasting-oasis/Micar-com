@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { loadChunk } from './loadChunk';
 import { ChunkBoundary } from './ChunkBoundary'
 import { Strip } from './Strip'
+import { StudioFeature } from './studio/StudioFeature'
 import { Footer } from './Footer'
 import { StripEntry } from './strip/StripEntry'
 import { isVisitor } from './world/rental'
@@ -1992,7 +1993,10 @@ function App() {
     useGameStore.getState().setMenuCoversWorld(isMobile && showUI);
   }, [isMobile, showUI]);
 
+  const inWorld = Boolean(playerId && gameState);
   useEffect(() => {
+    // On the entry screen Tab belongs to the setup form and Studio dialog.
+    if (!inWorld) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Tab') {
         // Let Tab move between fields while typing (chat, gate code, offers)
@@ -2005,7 +2009,7 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [inWorld]);
 
   useEffect(() => {
     const handleOpenAuction = () => {
@@ -2061,14 +2065,15 @@ function App() {
     return (
       <div className="h-[100dvh] overflow-y-auto overscroll-contain bg-night text-ink font-sans" style={{ backgroundImage: 'radial-gradient(ellipse 60% 50% at 50% 20%, #121a2a 0%, #0e1217 70%)' }}>
         <Strip current="world" />
-        <div className="mx-auto max-w-6xl px-4 py-10 md:py-16 grid gap-10 md:grid-cols-[1.2fr_1fr] items-start">
-          <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.5 }} className="flex flex-col gap-6">
+        <div className="mx-auto max-w-6xl px-4 py-7 md:py-16 grid gap-6 md:gap-10 md:grid-cols-[1.2fr_1fr] items-start">
+          <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.5 }} className="contents md:flex md:flex-col md:gap-6">
             <div className="font-marker text-market text-xl -rotate-2 origin-left">{t(lang, 'setup.eyebrow')}</div>
             <h1 className="font-cond italic font-black uppercase leading-[0.86] tracking-tight text-[clamp(56px,9vw,120px)]">
               <span className="text-market normal-case">Mi</span><span className="normal-case">Car</span> {t(lang, 'setup.world')}
             </h1>
             <p className="text-lg md:text-xl text-[#c3cad8] max-w-[44ch]">{t(lang, 'setup.subtitle')}.</p>
-            <ul className="grid gap-3 sm:grid-cols-3 mt-2">
+            <StudioFeature lang={lang} />
+            <ul className="order-last md:order-none grid gap-3 sm:grid-cols-3 md:grid-cols-1 lg:grid-cols-3">
               {([['setup.placeGarage', 'setup.placeGarageDesc'], ['setup.placeDealership', 'setup.placeDealershipDesc'], ['setup.placeStrip', 'setup.placeStripDesc']] as const).map(([k, d]) => (
                 <li key={k} className="rounded-xl border border-line bg-night-2 p-4 flex flex-col gap-1.5">
                   <span className="font-cond italic font-extrabold uppercase text-xl">{t(lang, k)}</span>
@@ -2083,7 +2088,7 @@ function App() {
             className="rounded-2xl border border-white/10 bg-night-2/90 backdrop-blur-xl shadow-2xl p-6 md:p-7 flex flex-col gap-5 w-full max-w-md md:justify-self-end">
             <label className="flex flex-col gap-2">
               <span className="font-cond font-semibold uppercase tracking-[0.14em] text-xs text-haze">{t(lang, 'setup.nameLabel')}</span>
-              <input type="text" autoFocus className="w-full bg-[#0a0d12] border border-[#3a4458] rounded-lg px-4 py-3 font-cond text-lg tracking-wide text-ink placeholder:text-[#4a5468] focus:outline-none focus:border-market focus:ring-4 focus:ring-market/20 transition-all"
+              <input type="text" autoFocus={window.matchMedia('(min-width: 768px) and (pointer: fine)').matches} className="w-full bg-[#0a0d12] border border-[#3a4458] rounded-lg px-4 py-3 font-cond text-lg tracking-wide text-ink placeholder:text-[#4a5468] focus:outline-none focus:border-market focus:ring-4 focus:ring-market/20 transition-all"
                 placeholder={t(lang, 'setup.namePlaceholder')} value={nameInput} onChange={(e) => setNameInput(e.target.value)} />
             </label>
             <div className="flex flex-col gap-2">

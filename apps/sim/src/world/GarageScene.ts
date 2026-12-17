@@ -20,6 +20,8 @@ const m2 = (c: Cam): Cam => ({ az: c.az, pol: c.pol, r: c.r * W, t: [c.t[0] * W,
 /** Night Tuner's garage cameras, in world units. */
 export const CAMS: Record<string, Cam> = Object.fromEntries(Object.entries({
   orbit: { az: .7, pol: 1.22, r: 8.6, t: [0, .65, 0] }, front34: { az: .7, pol: 1.22, r: 8, t: [0, .65, 0] }, top34: { az: .85, pol: .95, r: 8, t: [0, .7, 0] },
+  studioFront: { az: .91, pol: 1.33, r: 8, t: [0, .56, 0] },
+  rear34: { az: 2.35, pol: 1.28, r: 8, t: [0, .65, 0] },
   wheel: { az: 1.25, pol: 1.42, r: 3.4, t: [.75, .38, 1.1] }, front: { az: .32, pol: 1.36, r: 6.2, t: [0, .55, 1.4] }, rear: { az: 2.65, pol: 1.2, r: 6.6, t: [0, .8, -1.2] },
   side: { az: Math.PI / 2, pol: 1.36, r: 7.2, t: [0, .45, 0] }, side34: { az: 1.15, pol: 1.26, r: 6.8, t: [0, .95, 0] }, hood: { az: .42, pol: .88, r: 5.6, t: [0, .8, 1.2] }, low: { az: .95, pol: 1.5, r: 7, t: [0, .3, 0] },
 } satisfies Record<string, Cam>).map(([k, c]) => [k, m2(c)]));
@@ -52,7 +54,7 @@ export class GarageScene {
   private envRT: THREE.WebGLRenderTarget;
   private off: (() => void)[] = [];
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, private readonly studio = false) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
@@ -61,7 +63,7 @@ export class GarageScene {
     this.bindInput();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas); this.resize();
     const loop = (t: number) => { this.raf = requestAnimationFrame(loop); const dt = Math.min(.1, this.last ? (t - this.last) / 1000 : 0); this.last = t; this.frame(dt); };
-    this.raf = requestAnimationFrame(loop);
+    if (!studio) this.raf = requestAnimationFrame(loop);
   }
 
   private keep<T extends { dispose(): void }>(o: T): T { this.owned.push(o); return o; }
@@ -145,20 +147,70 @@ export class GarageScene {
     let d = this.tgt.az - this.cur.az; d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; this.tgt.az = this.cur.az + d;
   }
 
+  // Studio uses the same scene in a bounded viewport. Draw on input only, avoiding
+  // a permanent animation loop, trapping scroll, or a camera moving during a photo.
+  private studioView = 'studioFront';
+
+  pose(view = this.studioView): void {
+    this.studioView = view;
+    this.setCam(view);
+    this.autoRot = false;
+    this.cur.az = this.tgt.az;
+    this.cur.pol = this.tgt.pol;
+    this.cur.r = this.tgt.r;
+    this.cur.t.set(...this.tgt.t);
+    this.frame(0);
+  }
+
+  turn(dx: number, dy = 0): void {
+    this.tgt.az += dx;
+    this.tgt.pol = clamp(this.cur.pol + dy, .5, 1.52);
+    this.cur.az = this.tgt.az;
+    this.cur.pol = this.tgt.pol;
+    this.frame(0);
+  }
+
+  /** Clean 16:9 export of the scene. No menu, player details or persistent drawing buffer. */
+  photo(): Promise<Blob> {
+    if (this.renderer.getContext().isContextLost()) return Promise.reject(new Error('WebGL lost'));
+    const aspect = this.cam.aspect;
+    try {
+      this.renderer.setDrawingBufferSize(1920, 1080, 1);
+      this.cam.aspect = 16 / 9;
+      this.cam.updateProjectionMatrix();
+      this.frame(0);
+      return new Promise((resolve, reject) => this.canvas.toBlob(
+        blob => blob ? resolve(blob) : reject(new Error('PNG unavailable')), 'image/png',
+      ));
+    } finally {
+      this.cam.aspect = aspect;
+      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      this.resize();
+    }
+  }
+
   private bindInput(): void {
     const c = this.canvas;
     const down = (e: PointerEvent) => { this.drag = { x: e.clientX, y: e.clientY }; try { c.setPointerCapture(e.pointerId); } catch { /* gone */ } };
-    const move = (e: PointerEvent) => { if (!this.drag) return; this.tgt.az -= (e.clientX - this.drag.x) * .006; this.tgt.pol = clamp(this.tgt.pol - (e.clientY - this.drag.y) * .004, .5, 1.52); this.drag = { x: e.clientX, y: e.clientY }; };
+    const move = (e: PointerEvent) => {
+      if (!this.drag) return;
+      if (this.studio) {
+        this.turn((this.drag.x - e.clientX) * .009, (this.drag.y - e.clientY) * .005);
+        this.drag = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      this.tgt.az -= (e.clientX - this.drag.x) * .006; this.tgt.pol = clamp(this.tgt.pol - (e.clientY - this.drag.y) * .004, .5, 1.52); this.drag = { x: e.clientX, y: e.clientY }; };
     const up = () => { this.drag = null; };
     const wheel = (e: WheelEvent) => { e.preventDefault(); this.tgt.r = clamp(this.tgt.r * (1 + Math.sign(e.deltaY) * .08), 3 * W, 13 * W); };
     c.addEventListener('pointerdown', down); c.addEventListener('pointermove', move); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', wheel, { passive: false });
+    if (!this.studio) c.addEventListener('wheel', wheel, { passive: false });
     this.off.push(() => { c.removeEventListener('pointerdown', down); c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); c.removeEventListener('wheel', wheel); });
   }
 
   private resize(): void {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    if (this.studio) this.frame(0);
   }
 
   /** The world's LOD pass judges every car by the world camera: the garage car always shows near. */
@@ -176,6 +228,11 @@ export class GarageScene {
     cur.t.lerp(new THREE.Vector3(...tgt.t), k);
     const s = Math.sin(cur.pol);
     this.cam.position.set(cur.t.x + cur.r * s * Math.sin(cur.az), cur.t.y + cur.r * Math.cos(cur.pol), cur.t.z + cur.r * s * Math.cos(cur.az));
+    if (this.studio) {
+      // Maintain framing on phones, desktops and wide exports.
+      this.cam.zoom = Math.min(this.cam.aspect, 1.95) * (this.studioView === 'wheel' ? .72 : .88);
+      this.cam.updateProjectionMatrix();
+    }
     this.cam.lookAt(cur.t);
     this.keepNear();
     this.renderer.render(this.scene, this.cam);

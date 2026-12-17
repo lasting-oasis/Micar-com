@@ -1,0 +1,86 @@
+* { box-sizing: border-box; }
+:root { color-scheme: dark; background: var(--mc-night); color: var(--mc-ink); font: 17px/1.5 var(--mc-body); }
+body, h1, h2, p, fieldset, legend { margin: 0; padding: 0; border: 0; }
+button, select, a { font: inherit; color: inherit; cursor: pointer; }
+button, select { background: none; border: none; }
+:focus-visible { outline: 3px solid var(--mc-tube-2); outline-offset: 3px; }
+main { width: min(1280px, 91%); margin: 0 auto; padding: clamp(24px, 4vw, 60px) 0 64px; }
+.intro { display: flex; align-items: end; gap: 1rem; justify-content: space-between; margin-bottom: 28px; }
+small, label, legend, .badge { color: var(--mc-paint); font: 700 14px/1.25 var(--mc-cond); letter-spacing: .16em; text-transform: uppercase; }
+h1, h2 { font: italic 900 clamp(46px, 6.7vw, 94px)/.96 var(--mc-cond); text-transform: uppercase; letter-spacing: -.015em; }
+h1 { margin: 6px 0 0 -2px; }
+h1 i, section a { color: var(--mc-paint); }
+.intro p { max-width: 33ch; padding-bottom: 4px; color: #c5cdd8; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 372px); border: 1px solid #34404f; background: var(--mc-night-2); }
+.viewport { display: flex; flex-direction: column; min-width: 0; background: #05080c; }
+.stage { flex: 1; position: relative; min-height: clamp(380px, 34vw, 538px); }
+.stage canvas, .still { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage canvas { cursor: grab; touch-action: pan-y; outline-offset: -4px; }
+.stage canvas:active { cursor: grabbing; }
+.badge { pointer-events: none; display: flex; gap: 9px; align-items: center; position: absolute; top: 14px; left: 14px; background: #070b11db; color: #fff; padding: 8px 12px; letter-spacing: .1em; font-size: 12px; }
+.badge::before { content: ''; width: 6px; height: 6px; background: var(--mc-paint); border-radius: 50%; }
+.camera, .failed { display: flex; align-items: center; padding: 6px 16px; gap: 6px; border-top: 1px solid var(--mc-line); min-height: 60px; }
+.camera span { margin-right: auto; font-size: 14px; color: #bbc5d2; }
+.camera button, .failed button, .switch button { min-height: 44px; padding: 0 15px; font: 600 16px var(--mc-cond); text-transform: uppercase; letter-spacing: .06em; }
+.camera button[aria-pressed=true], .failed button { background: var(--mc-line); color: var(--mc-paint); }
+button:hover { color: var(--mc-paint); }
+aside { padding: clamp(20px, 2.1vw, 34px); display: flex; flex-direction: column; justify-content: center; border-left: 1px solid #34404f; }
+label, legend { display: block; color: #b8c1ce; width: 100%; }
+select { display: block; width: 100%; border-radius: 0; text-transform: uppercase; font: italic 900 clamp(34px, 3.2vw, 48px)/1.15 var(--mc-cond); margin: 5px 0 0 -4px; padding: 0 0 10px; border-bottom: 1px solid #43505f; }
+option { background: var(--mc-night); font: 20px var(--mc-cond); }
+.credit { color: #bfc9d5; font-size: 14px; line-height: 1.35; margin-top: 10px; }
+fieldset { margin-top: 20px; min-width: 0; }
+legend span { float: right; color: var(--mc-ink); letter-spacing: .04em; }
+.switch { display: flex; margin-top: 10px; padding: 4px; background: #0b0f14; border: 1px solid #35404e; }
+.switch button { flex: 1; }
+.switch [aria-pressed=true] { background: #35404e; color: white; box-shadow: inset 0 -2px var(--mc-paint); }
+.colors { display: flex; justify-content: space-between; margin-top: 9px; }
+.colors button { display: grid; place-items: center; padding: 0; min-height: 44px; width: 16.5%; }
+.colors span { border-radius: 50%; width: 28px; height: 28px; border: 1px solid #ffffff40; }
+.colors [aria-pressed=true] span, .colors button:hover span { outline: 2px solid white; outline-offset: 3px; }
+.save { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 28px; background: var(--mc-paint); color: var(--mc-night); font: 700 18px var(--mc-cond); letter-spacing: .035em; text-transform: uppercase; padding: 16px 8px; }
+.save span { font-size: 13px; letter-spacing: .06em; }
+.save:hover { background: #ffe788; color: var(--mc-night); }
+.save:disabled { opacity: .55; cursor: default; }
+section { margin-top: 48px; padding-top: 32px; border-top: 1px solid #34404f; display: grid; grid-template-columns: 1fr 1.32fr; gap: 5%; }
+h2 { font-size: clamp(32px, 3.5vw, 50px); margin-top: 12px; max-width: 18ch; }
+section p { max-width: 60ch; color: #c5cdd8; margin-bottom: 16px; }
+section a { text-underline-offset: 5px; font-weight: 600; }
+@media (max-width: 995px) {
+  .workspace { grid-template-columns: 1fr; }
+  .stage { min-height: 0; flex: auto; aspect-ratio: 1.72; }
+  aside { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto auto; gap: 0 26px; border: none; }
+  .credit { grid-column: 1 / -1; grid-row: 4; }
+  select { grid-column: 1; }
+  aside fieldset:first-of-type { grid-area: 1 / 2 / 3; margin: 0; }
+  .save { align-self: end; }
+  .intro p { max-width: 29ch; font-size: 16px; }
+}
+@media (max-width: 680px) {
+  main { width: 94%; }
+  .intro, aside, section { display: block; }
+  .intro { margin: 0 5px 18px; }
+  .intro p { max-width: 45ch; padding: 0; margin-top: 12px; line-height: 1.35; }
+  .stage { aspect-ratio: 1.3; }
+  .badge { left: 8px; top: 8px; font-size: 10px; padding: 6px 9px; }
+  .camera { justify-content: space-around; min-height: 0; padding: 4px; gap: 0; }
+  .camera span { display: none; }
+  .camera button { padding: 0 10px; font-size: 15px; flex: 1; }
+  aside { padding: 18px; }
+  aside fieldset:first-of-type, fieldset, .save { margin-top: 16px; }
+  .save { width: 100%; }
+  section { margin: 28px 6px 0; padding-top: 22px; }
+  h2 { margin: 9px 0 16px; }
+  .still { object-fit: contain; }
+}
+.languages { display: flex; gap: 4px; margin-bottom: 8px; }
+.languages button {
+  min-width: 44px; height: 36px; color: #c5cdd8; border-radius: 4px;
+  font: 700 14px/1 var(--mc-cond); letter-spacing: .08em;
+}
+.languages button[aria-pressed=true] { background: var(--mc-paint); color: var(--mc-night); }
+@media (max-width: 680px) {
+  .intro { position: relative; }
+  .languages { position: absolute; top: -5px; right: 0; }
+  .intro h1 { margin-top: 14px; }
+}

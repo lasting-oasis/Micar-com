@@ -7,6 +7,12 @@ import { GARAGE_ES } from './garage/es';
 export const ES: Record<string, string> = {
   // ---- The Garage (garage/es.ts). Spread first, so a phrase the rest of the site already translates keeps that translation.
   ...GARAGE_ES,
+  'Explore the 3D studio': 'Explorar el estudio 3D',
+  'Open Studio': 'Abrir Studio',
+  'Studio sponsor': 'Patrocinador de Studio',
+  'Paint and compare five cars in 3D.': 'Pinte y compare cinco autos en 3D.',
+  'Ronin GT · MiCar World': 'Ronin GT · MiCar World',
+  'Keep the record for your {car} in the Garage. In MiCar Studio, try five cars from the Strip. Turn them, change the paint and save a photo.': 'Guarde el historial de su {car} en el Garaje. En MiCar Studio, pruebe cinco autos del Strip. Gírelos, cambie la pintura y guarde una foto.',
   // ---- Navigation -------------------------------------------------------------------------
   'Site': 'Sitio',
   'Value a car': 'Calcular el valor',

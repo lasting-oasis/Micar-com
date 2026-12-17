@@ -1,0 +1,87 @@
+.studio-feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #465268;
+  border-radius: 16px;
+  background: #101928;
+  container-type: inline-size;
+}
+.studio-feature img {
+  position: absolute;
+  right: -8%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 83%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.studio-feature::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, #101928 0%, #101928 26%, #101928c9 39%, #10192800 61%);
+  z-index: -1;
+}
+.studio-feature > div { padding: 8px clamp(16px, 4cqw, 24px) 20px; }
+.studio-feature h2 {
+  margin: 0 0 6px;
+  font: italic 900 clamp(32px, 8cqw, 50px)/1 var(--mc-cond);
+  letter-spacing: -.015em;
+  text-transform: uppercase;
+}
+.studio-feature i { color: var(--mc-paint); }
+.studio-feature p { max-width: 24ch; color: #d3dbe6; font-size: 15px; line-height: 1.35; }
+.studio-feature button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--mc-paint);
+  font: 700 16px/1.1 var(--mc-cond);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+.studio-feature button {
+  margin-top: 16px;
+  padding: 0 18px;
+  background: var(--mc-paint);
+  color: #0b0d12;
+  border-radius: 8px;
+}
+.studio-feature button span { font: 22px/1 sans-serif; }
+.studio-feature button:hover { background: #ffe480; }
+.studio-feature :focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.studio-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: #0e1217;
+  color: var(--mc-ink);
+}
+.studio-dialog[open] { display: flex; flex-direction: column; }
+.studio-dialog iframe { width: 100%; flex: 1; min-height: 0; border: none; }
+@container (max-width: 460px) {
+  .studio-feature > div { padding: 6px 14px 16px; }
+  .studio-feature p { max-width: min(17ch, 42%); font-size: 14px; }
+  .studio-feature img {
+    right: -13%;
+    width: 86%;
+    height: auto;
+    mask-image: linear-gradient(transparent, black 20%, black 80%, transparent);
+  }
+  .studio-feature button { margin-top: 12px; padding: 0 12px; font-size: 14px; gap: 6px; }
+}
+@container (max-width: 340px) {
+  .studio-feature img { width: 91%; right: -17%; }
+  .studio-feature h2 { font-size: 29px; }
+}

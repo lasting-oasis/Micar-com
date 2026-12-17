@@ -126,6 +126,22 @@ export default function Door() {
     <div className={rootClass}>
       <div className="grain" aria-hidden="true" />
       <Strip current="home" />
+      <aside className="studio-banner gutter" aria-label="MiCar Studio">
+        <div className="inner">
+          <a className="studio-link" href={`${import.meta.env.BASE_URL}studio/?lang=${lang}`}>
+            <img src={`${import.meta.env.BASE_URL}studio/ronin.jpg`} width="1920" height="1080" alt="" />
+            <strong>MiCar <i>Studio</i></strong>
+            <span className="studio-summary">{t('Paint and compare five cars in 3D.')}</span>
+            <span className="studio-open">{t('Open Studio')} <Arrow /></span>
+          </a>
+          <a className="studio-credit" href="https://www.tripo3d.ai/" target="_blank" rel="sponsored noopener noreferrer">
+            {t('Studio sponsor')} <b>Tripo</b>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 13 13 3M4 3h9v9" />
+            </svg>
+          </a>
+        </div>
+      </aside>
 
       <header className="hero gutter" id="top">
         <div className="inner">
@@ -237,20 +253,19 @@ function CardSection({ card, g }: { card: Card; g: GradeInputs }) {
 
 /** The garage is a place: the same car, in the world. */
 function World({ card }: { card: Card }) {
+  const lang = useLang();
   const BASE = import.meta.env.BASE_URL;
-  const cat = card.r.body;
-  const render = ({ 'Sedan': 'sedan', 'SUV / Crossover': 'suv', 'Pickup Truck': 'truck', 'Coupe / Sports': 'coupe', 'Hatchback / Wagon': 'hatchback', 'Minivan': 'van' } as Record<string, string>)[cat] ?? 'sedan';
   return (
     <section className="sec gutter world" id="world"><div className="inner">
       <div className="ghost" style={{ left: '-2%', top: 30 }}>{t('world')}</div>
       <div className="eyebrow marker"><Key />{t('the world')}</div>
       <h2 className="painted big">{t('Your garage is a place')}</h2>
-      <p className="lede">{t('The card lives in a garage, and the garage is a real place: MiCar World, a 3D town you drive in. It opens on your door. {car} is parked inside, in its colour, and it drives the way it is: a car that needs work drives like one.', { car: carName(card.r) })}</p>
+      <p className="lede">{t('Keep the record for your {car} in the Garage. In MiCar Studio, try five cars from the Strip. Turn them, change the paint and save a photo.', { car: carName(card.r) })}</p>
       <div className="world-grid">
-        <a className="world-shot" href={WORLD_URL}>
-          <img src={`${BASE}cars/${render}.webp`} alt="" loading="lazy" />
-          <span className="world-tag marker">{t('the same car, in three dimensions')}</span>
-          <span className="drip">{t('Walk in')} <Arrow /></span>
+        <a className="world-shot" href={`${BASE}studio/?lang=${lang}`}>
+          <img src={`${BASE}studio/ronin.jpg`} alt="" loading="lazy" />
+          <span className="world-tag marker">{t('Ronin GT · MiCar World')}</span>
+          <span className="drip">{t('Explore the 3D studio')} <Arrow /></span>
         </a>
         <div className="doors">
           <div className="place"><small>{t('home')}</small><h3>{t('The Garage')}</h3><p>{t('Your cards as cars. The bay where you repair and modify them: every part you add is a part on the card.')}</p></div>

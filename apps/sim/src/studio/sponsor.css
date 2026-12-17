@@ -1,0 +1,51 @@
+.studio-sponsor {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: #c5cedc;
+  text-transform: uppercase;
+  font: 600 13px/1.1 var(--mc-cond);
+  letter-spacing: .12em;
+  text-decoration: none;
+}
+.studio-sponsor strong {
+  font: 700 17px/1 var(--mc-body);
+  letter-spacing: -.02em;
+  color: white;
+  text-transform: none;
+  white-space: nowrap;
+}
+.studio-sponsor strong svg { display: inline-block; color: var(--mc-paint); margin-left: 4px; vertical-align: -1px; }
+.studio-sponsor:hover strong, .studio-sponsor:focus-visible strong { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 440px) {
+  .studio-bar .studio-sponsor { font-size: 11px; letter-spacing: .06em; gap: 6px; }
+  .studio-bar .studio-sponsor strong { font-size: 15px; }
+}
+.studio-bar button, .studio-bar > a:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--mc-paint);
+  font: 700 16px/1.1 var(--mc-cond);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+.studio-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 4px max(14px, 4.5vw);
+  background: #101722;
+  border-bottom: 1px solid #34404f;
+}
+.studio-bar button:hover, .studio-bar > a:first-child:hover { color: white; }
+@media (max-width: 440px) {
+  .studio-bar { padding-inline: 10px; }
+  .studio-bar > :first-child { font-size: 14px; gap: 5px; }
+}
+.studio-bar > :first-child span { font: 22px/1 sans-serif; }
+.studio-bar :focus-visible { outline: 2px solid white; outline-offset: 3px; }

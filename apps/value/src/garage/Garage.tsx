@@ -7,7 +7,7 @@ import { foilForRarity } from '@micar/holo';
 import { garageUrl } from '../car/record';
 import { Footer } from '../Footer';
 import { Strip } from '../Strip';
-import { t, tx } from '../i18n';
+import { t, tx, useLang } from '../i18n';
 import '../door.css';
 import './garage.css';
 import './panels.css';
@@ -72,6 +72,7 @@ function CarTile({ passport, g, today }: { passport: Passport; g: GarageHandle; 
 }
 
 function Home({ g, today }: { g: GarageHandle; today: string }) {
+  const lang = useLang();
   const [parking, setParking] = useState(false);
   const [message, setMessage] = useState('');
   // A backup that was just brought in and names Garage IDs this browser does not answer to, waiting for a yes or a no.
@@ -136,6 +137,7 @@ function Home({ g, today }: { g: GarageHandle; today: string }) {
           {!parking && <button type="button" className="drip" ref={parkOpener} onClick={() => setParking(true)}>{t('Park a car')}</button>}
           {g.state.passports.length > 0 && <button type="button" className="ghostbtn" onClick={() => download(`micar-garage-${today}.json`, exportGarage(g.state, stamp()))}>{t('Download the garage file')}</button>}
           <button type="button" className="ghostbtn" ref={fileOpener} onClick={() => picker.current?.click()}>{t('Bring in a garage or passport file')}</button>
+          <a className="ghostbtn" href={`${import.meta.env.BASE_URL}studio/?lang=${lang}&from=garage`}>{t('Explore the 3D studio')}</a>
           <input ref={picker} type="file" accept="application/json,.json" hidden onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
         {message && <p className="gar-help" role="status">{message}</p>}

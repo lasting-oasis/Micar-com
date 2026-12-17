@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # One GitHub Pages site for the repo. The door (the Value app) is the site root: /Micar-com/
+# /Micar-com/studio/  the 3D car viewer, independent of the live game server
 # /Micar-com/value/  forwards to the root, hash intact, so every printed QR code and the old-repo redirect still land on the car
 # /Micar-com/tuner/  a redirect to the world (the Tuner is absorbed into the Garage; apps/tuner is no longer shipped)
 # /Micar-com/strip/  a redirect to the Strip on the sim server (race as a guest, no account)
@@ -21,10 +22,22 @@ cp tools/value-alias.html site/value/index.html
 # the tuner now lives in the world's Garage; the old link forwards there (no hash carried over)
 cp tools/tuner-redirect.html site/tuner/index.html
 cp tools/strip-redirect.html site/strip/index.html
-pnpm --filter @micar/value exec tsx ../../tools/build-garage.ts
+pnpm --filter @micar/value exec node --import tsx ../../tools/build-garage.ts
 grep -q '<footer class="mc-foot"' site/garage/index.html
 touch site/.nojekyll
 # the plain-HTML layer for search engines and AI readers: /cars/ pages, sitemap.xml, robots.txt, llms.txt (tools/build-seo.ts)
-pnpm --filter @micar/value exec tsx ../../tools/build-seo.ts
+pnpm --filter @micar/value exec node --import tsx ../../tools/build-seo.ts
 grep -q '<h1>' site/cars/index.html && grep -q 'Sitemap:' site/robots.txt && grep -q '"openapi"' site/api/v1/openapi.json
 grep -q '<html lang="es">' site/es/about/index.html && grep -q '<html lang="es">' site/es/cars/honda-civic/index.html && grep -q '<h1>' site/about/index.html && grep -q '<h1>' site/method/index.html && grep -q '"micarId"' site/api/v1/passport.schema.json
+
+# Reuse the simulator's renderer without putting Three.js or 380 models on the valuation page.
+pnpm --filter @micar/sim exec vite build --config studio/vite.config.ts --mode pages
+mkdir -p site/studio/cars
+cp apps/sim/public/cars/rental-*.glb site/studio/cars/
+cp apps/sim/public/studio/cars/*.glb site/studio/cars/
+cp -r apps/sim/public/draco site/studio/
+cp apps/sim/public/studio/ronin.jpg site/studio/
+test -s site/studio/index.html
+test -s site/studio/draco/draco_decoder.wasm
+test -s site/studio/ronin.jpg
+test "$(find site/studio/cars -name '*.glb' | wc -l)" -eq 10
