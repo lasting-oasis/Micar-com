@@ -1,7 +1,7 @@
 {
   "source": "U.S. Bureau of Labor Statistics, CPI-U: Used cars and trucks, seasonally adjusted",
   "seriesId": "CUSR0000SETA02",
-  "fetchedAt": "2026-12-14",
+  "fetchedAt": "2026-12-20",
   "latestPeriod": "2026-11",
   "latestValue": 177.127,
   "yoyPct": -4.92,
