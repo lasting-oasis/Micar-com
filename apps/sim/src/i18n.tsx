@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Entry } from './world/strings/entry';
+import { WORLD_STRINGS } from './world/strings';
 
 // Lightweight EN/ES internationalization for the landing page + pre-game setup.
 // Persisted in localStorage; components re-render on change via a window event.
@@ -24,8 +26,10 @@ export const useLang = (): Lang => {
   return lang;
 };
 
-type Entry = { en: string; es: string };
 const DICT: Record<string, Entry> = {
+  // the driving game's newer strings, a file for each part; first, so that one named like a string below shows up in its test
+  ...WORLD_STRINGS,
+
   // ---- Gateway / landing page ----
 
 
