@@ -2,6 +2,8 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
+import { EVENTS } from './data';
+import { scoreCap } from './payout';
 import {
   GO_LEAD_MS, GRID_SIZES, LOAD_TIMEOUT_MS, QUICK_CAR, QUICK_WAIT_MS, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, makeCode, markReady, mergeQuick, missedLoad,
   normalizeCode, quickEventOf, quickWaiting, quitRace, roomMaxFrom, roomSizeFor, roomView, roundPose, setRace, startRace, sweep, tick, type Room,
@@ -262,7 +264,7 @@ describe('the finish', () => {
     expect(room.last!.rows.map(r => [r.id, r.pos, r.score, r.time])).toEqual([['c', 1, 3400, 42], ['b', 2, 3400, 45], ['a', 3, 1200, 40]]);
     const junk = racing3(0, 'harbour_drift').room;
     finish(junk, 'a', 40, 40_000, -5); finish(junk, 'b', 41, 41_000, NaN); finish(junk, 'c', 42, 42_000, 1e12);
-    expect(junk.last!.rows.map(r => [r.id, r.score])).toEqual([['c', 9_999_999], ['a', 0], ['b', 0]]);
+    expect(junk.last!.rows.map(r => [r.id, r.score])).toEqual([['c', scoreCap(EVENTS.find(e => e.id === 'harbour_drift')!)], ['a', 0], ['b', 0]]);
     const frac = racing3(0, 'harbour_drift').room;
     finish(frac, 'a', 40, 40_000, 1234.6);
     expect(m(frac, 'a').score).toBe(1235);

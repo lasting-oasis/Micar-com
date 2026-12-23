@@ -6,7 +6,7 @@ import type { Touch } from '../contact';
 import type { Input, Params, Vehicle } from '../physics';
 import { STEP, type DriveOpts } from '../driver';
 import type { RoadData } from './routes';
-import { collideCar, collideWalls, parkAI, separateAIs, stepAI, type AI } from './ai';
+import { collideCar, collideWalls, parkAI, resumeWander, separateAIs, stepAI, type AI } from './ai';
 import { EventRunner, updateOutrun, type ActiveEvent, type EventFx, type EventResults, type Outrun, type Racer } from './events';
 
 export type StripSimOpts = {
@@ -22,6 +22,8 @@ export type StripSimOpts = {
   onResults?(r: EventResults): void;
   /** an outrun was decided (once per outrun) */
   onOutrun?(won: boolean, rival: AI): void;
+  /** the outrun is gone: its wind-down ended, or something ended it early */
+  onOutrunOver?(): void;
   /** a near miss with traffic above 22 m/s */
   onNearMiss?(): void;
 };
@@ -41,7 +43,7 @@ export class StripSim {
    *  the cars, then everything else moves on by the same step. */
   readonly drive: Required<Pick<DriveOpts, 'map' | 'collide' | 'after'>> = {
     map: (I: Input, dt: number) => this.runner.input(I, dt),
-    collide: (V, T) => { const hit = this.collide(V, T); this.runner.postStep(STEP); return hit; },
+    collide: (V, T) => { const hit = this.collide(V, T); this.runner.postStep(STEP, hit); return hit; },
     after: (_V, dt, behind) => this.tick(dt, behind),
   };
 
@@ -75,13 +77,13 @@ export class StripSim {
     if (this.outrun) {
       const O = this.outrun, r = updateOutrun(O, PV, dt, o.fx);
       if (r === 'won' || r === 'lost') o.onOutrun?.(r === 'won', O.A);
-      else if (r === 'done') this.outrun = null;
+      else if (r === 'done') this.endOutrun();
     }
   }
 
   /** Time for the Strip where no car of the player's is stepping it (the rental lobby): the whole steps in `dt`, the rest kept for the next call. */
   run(dt: number): void { this.acc += dt; while (this.acc >= STEP - 1e-9) { this.acc -= STEP; this.tick(STEP, this.acc); } }
 
-  /** Drop the outrun, also in its wind-down: the rival gets its pace back, and a rest. */
-  endOutrun(): void { const o = this.outrun; if (!o) return; o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; this.outrun = null; }
+  /** Drop the outrun, also in its wind-down: the rival gets its pace back and a rest, and drives on from where it is. */
+  endOutrun(): void { const o = this.outrun; if (!o) return; o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; resumeWander(o.A); this.outrun = null; this.opts.onOutrunOver?.(); }
 }

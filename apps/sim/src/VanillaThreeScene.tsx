@@ -43,6 +43,11 @@ import { SLOT_COLORS, roundPose, type RoomView } from './world/race';
 import { remotes, serverNow } from './world/raceNet';
 import { cardOf, newsOf, raceLabel } from './strip/challengeCopy';
 import { getLang, t } from './i18n';
+import { bestsFor } from './world/bests';
+import { freshStrip } from './world/data';
+import { keepRun, keptRun, withDevice, type KeptRun } from './world/ghostStore';
+import { raceFloor } from './world/payout';
+import { stampNow } from './world/rules';
 
 export function VanillaThreeScene() {
     const mountRef = useRef<HTMLDivElement>(null);
@@ -741,26 +746,36 @@ export function VanillaThreeScene() {
         const stripExit = buildStripExit();
         const stripStage = () => stageOf(useGameStore.getState().strip?.rep ?? 0);
         let strip: StripScene | null = null;
+        /** the best run the live event is driven against (this device's, under today's rules) */
+        let rival: KeptRun | null = null;
         const getStrip = () => strip ??= new StripScene({
             onBanner: (txt, bad, hold) => say(txt, !!bad, !!hold),
             onSfx: n => audio.sfx(n),
             stage: stripStage,
             styleRating: styleNow,
+            wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
+            best: ev => { rival = keptRun(meNow()?.accountId, ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: getOptions().ghost ? rival.g : undefined }; },
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else emitRun('enter_event', { eventId: ev.id }); },
+            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else emitRun('enter_event', { eventId: ev.id }); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
             onResults: r => {
                 resultsShown = true;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: !!r.failed });
+                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId;
+                // before it is kept: the card sets the run against the best it was driven against
+                const was = bestsFor(withDevice(rec ?? freshStrip(), who, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
+                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: !!r.failed, ...(run ? { rules: stamp, sec: run.sec } : {}) });
+                const car = drivenCar();
+                // practice sets no best, here or on the server
+                if (run && !r.failed && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(who, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
-                useDriveUi.setState({ results: shownResults(r, getLang(), { stage: stripStage(), style: styleNow(), practice: drivingPractice }), reward: null });
+                useDriveUi.setState({ results: shownResults(r, getLang(), { paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null });
             },
             // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
@@ -1250,7 +1265,7 @@ export function VanillaThreeScene() {
                 else {
                     const h = hudState, T = inStrip ? strip! : null, a = T ? T.runner.active : null;
                     h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
-                    h.outrun = T ? T.outrun : null; h.gps = T ? T.gpsTarget : null; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
+                    h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
                     h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
@@ -1317,7 +1332,7 @@ export function VanillaThreeScene() {
             /** the ids of the cars you hold (the smoke checks a returned rental is gone) */
             cars: (): string[] => (meNow()?.inventory ?? []).map(c => c.id),
             /** the live event, if any: its id, state ('count' | 'race' | 'done') and whether results are in */
-            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0 } : null; },
+            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
             /** the ids of the other players drawn in the Strip */
             stripPlayers: () => Object.keys(stripTags),
             /** the mounted circuit as drawn (the smoke): its id, trk_* meshes and whether the asphalt has its picture */

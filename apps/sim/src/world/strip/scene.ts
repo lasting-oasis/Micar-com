@@ -10,6 +10,7 @@
    by the same step (StripSim, sim.ts: `sim.drive` goes into the driver's options); once a frame the main
    scene places its car group and calls `draw`. */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { attachCarShadows, buildCarModel, carShadowScene, disposeCarModel, setCarLights, syncCarWheels } from '../../scene/carModel';
 import { getStyleGeometry } from '../../scene/car/carStyles';
 import { anchorsFor, attachParts, disposeParts, syncKitLod, type PartsKit } from '../parts';
@@ -24,11 +25,12 @@ import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
 import { zoneBounds, zoneRoads, zoneWalls, type Zone } from './zone';
-import { nearestRoadPoint, snapToRoad, type Pt, type RoadData, type Route } from './routes';
+import { nearestRoadPoint, routePoint, snapToRoad, type Pt, type RoadData, type Route } from './routes';
 import type { Sample } from './remote';
 import { hubPoint, shortestPath } from './roadGraph';
 import { makeAI, parkAI, setWallZone, setWander, type AI } from './ai';
-import { DRAG_LANES, nearEvent, nearRival, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun } from './events';
+import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
+import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun } from './events';
 import { StripSim } from './sim';
 
 const W = WORLD_PER_M;
@@ -60,6 +62,10 @@ export type StripSceneOpts = {
   onSfx(name: string): void;
   /** the career stage (1..5); default 1 */
   stage?: () => number;
+  /** how often the player has won an event: a drift's rivals slide the same until it is won (drift.ts); default 0 */
+  wins?: (eventId: string) => number;
+  /** the driver's best solo run of an event under today's rules (ghostStore.ts), to race against: its grid place and, when the ghost is wanted, its trace and the body it was driven in; null: none */
+  best?: (ev: EventDef) => BestRun | null;
   /** the player's style rating (visualRating of their cfg); default 0 */
   styleRating?: () => number;
   /** used once in load() to make the city's reflection map (PMREM); without it the Strip has none */
@@ -93,6 +99,7 @@ export type StripSceneOpts = {
   seed?: number;
 };
 
+export type BestRun = { slot?: number; g?: string; style?: string };
 type CarRec = { style: BodyStyle; wheelR: number };
 const recOf = (g: THREE.Object3D) => g.userData.strip as CarRec;
 type ModelNodes = { pivots: THREE.Object3D[]; wheels: THREE.Object3D[] };
@@ -104,6 +111,13 @@ type ModelNodes = { pivots: THREE.Object3D[]; wheels: THREE.Object3D[] };
 export function tagSize(dist: number): { w: number; h: number; y: number } {
   const w = clamp(dist * .19, 1.5, 5), h = w / 4;
   return { w, h, y: 1.875 + h / 2 };
+}
+/** The driver's ghost: one mesh of a car's far shape (some 330 to 410 triangles), see-through, unlit, casting nothing. */
+const GHOST_TINT = '#bfe6ff', GHOST_ALPHA = .38, GHOST_NEAR = 3, GHOST_FULL = 9, GHOST_FAR = 300; // metres: not drawn over the player's own car, and not at all past GHOST_FAR
+function ghostMesh(style: BodyStyle): THREE.Mesh {
+  const g = getStyleGeometry(style), bare = (b: THREE.BufferGeometry) => { const q = b.index ? b.toNonIndexed() : b.clone(); for (const k of Object.keys(q.attributes)) if (k !== 'position') q.deleteAttribute(k); return q; };
+  const parts = [bare(g.farPaint), bare(g.farTrim)], m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ color: GHOST_TINT, transparent: true, opacity: 0, depthWrite: false }));
+  for (const p of parts) p.dispose(); m.name = 'ghost'; m.visible = false; m.renderOrder = 2; return m;
 }
 export class StripScene {
   ready = false;
@@ -132,6 +146,10 @@ export class StripScene {
   private gpsMesh: THREE.Mesh | null = null;
   private gpsMat: THREE.MeshBasicMaterial | null = null;
   private ribbon: THREE.Mesh | null = null;
+  /** the best run, driven again beside the player: a picture, in no list of cars */
+  private ghost: { m: THREE.Mesh; g: Ghost; at: GhostPose } | null = null;
+  private outrunMesh: THREE.Mesh | null = null;
+  private offer: { r: AI; x: number; z: number; route: Route | null } | null = null;
   private gate: THREE.Group | null = null; private gateW = -1;
   private carGroup: THREE.Group | null = null;
   private prevParent: THREE.Object3D | null = null;
@@ -160,9 +178,9 @@ export class StripScene {
     };
     this.sim = new StripSim(this.PV, {
       fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered,
-      onResults: r => opts.onResults?.(r), onOutrun: (won, rival) => opts.onOutrun?.(won, rival), onNearMiss: () => opts.onNearMiss?.(),
+      onResults: r => opts.onResults?.(r), onOutrun: (won, rival) => opts.onOutrun?.(won, rival), onOutrunOver: () => this.clearOutrun(), onNearMiss: () => opts.onNearMiss?.(),
     });
-    this.runner.onCleanup = () => this.dropRibbon();
+    this.runner.onCleanup = () => { this.dropRibbon(); this.dropGhost(); };
     this.runner.onAbandon = ev => opts.onEventQuit?.(ev);
     this.runner.onFinish = a => opts.onPlayerFinish?.(a);
   }
@@ -254,8 +272,8 @@ export class StripScene {
     const m = A.m as THREE.Group | undefined; if (!m) return;
     m.visible = !A.parked;
     if (A.parked) return;
-    m.position.set(A.x * W, 0, A.z * W); m.rotation.y = A.h + Math.PI;
-    this.roll(m, A.v, dt, A.steer);
+    m.position.set(A.x * W, 0, A.z * W); m.rotation.y = A.h + (A.slip ?? 0) + Math.PI; // a drifting car hangs its tail out and steers against it
+    this.roll(m, A.v, dt, A.steer - (A.slip ?? 0));
   }
   private placeCp(p: { x: number; z: number } | null, t?: { tx: number; tz: number }): void {
     const cp = this.hub?.cpMark; if (!cp) return;
@@ -279,6 +297,20 @@ export class StripScene {
     const d = a.drag;
     const m = a.type === 'drag' && d.p0 ? laneRibbon(d.p0, d.fwd, d.right, a.route.len, DRAG_LANES) : routeRibbon(a.route, 2);
     this.ribbon = m; this.scene.add(m);
+  }
+  private addGhost(b: BestRun | null): void {
+    this.dropGhost(); const g = b?.g ? decodeGhost(b.g) : null; if (!g) return;
+    this.ghost = { m: ghostMesh((STYLES as string[]).includes(b!.style ?? '') ? b!.style as BodyStyle : 'coupe'), g, at: { x: 0, z: 0, h: 0 } }; this.scene.add(this.ghost.m);
+  }
+  /** the ghost is on the screen's list of things to draw (the smoke) */
+  get ghostShown(): boolean { return !!this.ghost?.m.visible; }
+  private dropGhost(): void { const o = this.ghost; if (!o) return; o.m.removeFromParent(); o.m.geometry.dispose(); (o.m.material as THREE.Material).dispose(); this.ghost = null; }
+  /** Where the best run was at this moment of the race: faint up close (it starts where the player does), gone once it is home. */
+  private drawGhost(): void {
+    const o = this.ghost, a = this.runner.active; if (!o) return;
+    if (!a || a.state !== 'race' || a.time > (o.g.n - 1) * GHOST_DT) { o.m.visible = false; return; }
+    const p = ghostAt(o.g, a.time, o.at), d = Math.hypot(p.x - this.PV.x, p.z - this.PV.z), f = d > GHOST_FAR ? 0 : clamp((d - GHOST_NEAR) / (GHOST_FULL - GHOST_NEAR), 0, 1);
+    o.m.visible = f > 0; (o.m.material as THREE.MeshBasicMaterial).opacity = GHOST_ALPHA * f; o.m.position.set(p.x * W, .03, p.z * W); o.m.rotation.y = p.h + Math.PI;
   }
   /** the event markers of the current zone with their events (metres: what nearEvent and the HUD use) */
   hudMarkers(): { ev: EventDef; x: number; z: number }[] {
@@ -410,7 +442,7 @@ export class StripScene {
     const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) return 'Enter · ' + EV_NAME[ev.type] + ': ' + ev.name;
     const p = this.nearMarker('portal'); if (p) return 'Enter · ' + (p.label ?? p.id);
     if (this.nearMarker('return')) return 'Enter · Back to the paddock';
-    if (this.zone.kind === 'hub') { const r = nearRival(this.PV, this.ais); if (r) return 'Enter · Outrun ' + r.name; }
+    const q = this.offered(); if (q) return 'Enter · Outrun ' + q.r.name;
     return '';
   }
   /** Enter pressed while driving: start the event, take the portal or the way back, or start an outrun with the rival alongside. */
@@ -419,8 +451,20 @@ export class StripScene {
     const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) { void this.startEvent(ev); return true; }
     const p = this.nearMarker('portal'); if (p) { void this.enterTrack(p.id); return true; }
     if (this.nearMarker('return')) { this.returnToHub(); return true; }
-    if (this.zone.kind === 'hub') { const r = nearRival(this.PV, this.ais); if (r) { this.outrun = startOutrun(r, playerTopMs(this.PV.P), playerAccel(this.PV.P), this.stage(), this.fx); return true; } }
+    const q = this.offered(); if (q) { const P = this.PV.P; this.outrun = startOutrun(q.r, playerTopMs(P), playerAccel(P), this.stage(), this.fx, { mu: P.mu, v: this.PV.u, route: q.route }); this.markOutrun(this.outrun); return true; }
     return false;
+  }
+  /** The rival alongside and the road an outrun would be run on; null without a rival, or when no road leads on from here (the paddock's own ends after 60 m). Looked up again every 25 m the rival drives. */
+  private offered(): { r: AI; route: Route } | null {
+    const r = this.zone.kind === 'hub' ? nearRival(this.PV, this.ais) : null; if (!r) { this.offer = null; return null; }
+    if (this.offer?.r !== r || Math.hypot(r.x - this.offer.x, r.z - this.offer.z) > 25) { const q = outrunRoute(r); this.offer = { r, x: r.x, z: r.z, route: openRoad(r, q) ? q : null }; }
+    return this.offer.route ? { r, route: this.offer.route } : null;
+  }
+  /** The agreed road on the ground and the gate at its end. */
+  private markOutrun(o: Outrun): void {
+    const path: Pt[] = []; for (let s = Math.max(0, o.A.s - 10); s < o.finish; s += 6) { const p = routePoint(o.route, s); path.push([p.x, p.z]); } const e = routePoint(o.route, o.finish); path.push([e.x, e.z]);
+    if (this.gpsMat) { this.outrunMesh = new THREE.Mesh(ribbon(path, 1.6, .05), this.gpsMat); this.outrunMesh.name = 'outrunRibbon'; this.outrunMesh.renderOrder = 1; this.scene.add(this.outrunMesh); }
+    this.placeCp(e, e);
   }
   /** The gantry's five lamps follow the start lights (the circuits share the lamp materials, so this sets them all). */
   private lamps = '';
@@ -449,10 +493,17 @@ export class StripScene {
       this.sim.endOutrun();
       this.sim.reported = null;
       this.opts.onBeforeStart?.(ev);
-      this.runner.start(ev, o);
-      this.addRibbon();
+      const best = o.net ? null : this.opts.best?.(ev) ?? null;
+      this.runner.start(ev, { ...o, round: this.opts.wins?.(ev.id) ?? 0, slot: best?.slot });
+      this.addRibbon(); this.addGhost(best);
       this.opts.onEventStart?.(ev, this.PV);
     } finally { this.startsPending--; }
+  }
+  /** The outrun is over, however it ended: its road and its gate go. */
+  private clearOutrun(): void {
+    this.offer = null;
+    if (this.outrunMesh) { this.outrunMesh.removeFromParent(); this.outrunMesh.geometry.dispose(); this.outrunMesh = null; }
+    if (!this.runner.active) this.placeCp(null);
   }
 
   // ------------------------------------------------------------------------------ frame
@@ -478,7 +529,8 @@ export class StripScene {
       this.roll(m, o.V.u, d, 0);
     }
     this.updateMarkers(performance.now());
-    if (this.gpsMesh) this.gpsMesh.visible = !a;
+    this.drawGhost();
+    if (this.gpsMesh) this.gpsMesh.visible = !a && !this.outrun;
     for (const g of this.kitted) syncKitLod(g);
     if (this.carGroup) syncKitLod(this.carGroup);
   }

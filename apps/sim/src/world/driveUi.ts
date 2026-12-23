@@ -9,8 +9,11 @@ export type District = 'town' | 'strip';
 /** lap races add `gap` (to the winner), `best` (lap), `fastest` (the race's fastest lap) and the car's paint `color` */
 export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string };
 /** `pending`: a challenge race the others are still driving: the rows fill in, and Continue waits for the race to close */
-/** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays */
-export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean; pays?: number; practice?: boolean };
+/** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays; `split`: the run against the driver's best */
+export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean; pays?: number; practice?: boolean; split?: SplitCard };
+/** The run against the driver's best under the same rules: a row a sector (`diff`, `good` null without a best to compare with), the whole run, what it says in a sentence, and the best of earlier rules when there is one. */
+export type SplitCard = { head: string; rows: SplitRow[]; total: SplitRow; word: string; earlier: string | null };
+export type SplitRow = { name: string; now: string; best: string | null; diff: string | null; good: boolean | null };
 export type EventReward = { cash: number; octane: number; rep: number; stamps: string[] };
 /** the Strip's stamps (payout.ts awards them), by name, for the results card */
 export const STAMP_NAME: Readonly<Record<string, string>> = { 'strip:first-win': 'First win', 'strip:drag': 'Drag winner', 'strip:drift': 'Drift winner', 'strip:outrun': 'Outrun' };

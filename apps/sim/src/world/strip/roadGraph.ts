@@ -116,6 +116,21 @@ export function extendWander(path: Pt[], length: number): Pt[] {
   return out;
 }
 
+/** The road ahead of a car at `at` facing `h`: straight on at every fork, for `length` metres or to a dead end. It starts at
+ *  the nearest point of a road that runs the car's way: at a junction the side road's end can be nearer than the car's own road. */
+export function roadAhead(at: Pt, h: number, length: number): Pt[] {
+  const g = G(); let cur = 0, prev = -1, dx = Math.sin(h), dz = Math.cos(h), near = Infinity, got = 0;
+  const along = (i: number, e: Edge) => { const vx = g.pts[e.to][0] - g.pts[i][0], vz = g.pts[e.to][1] - g.pts[i][1]; return (vx * dx + vz * dz) / (Math.hypot(vx, vz) || 1); };
+  g.pts.forEach((p, i) => { const d = Math.hypot(p[0] - at[0], p[1] - at[1]); if (d >= near) return; const c = d + 20 * (1 - Math.max(0, ...g.adj[i].map(e => Math.abs(along(i, e))))); if (c < near) { near = c; cur = i; } });
+  const out: Pt[] = [[g.pts[cur][0], g.pts[cur][1]]];
+  while (got < length) {
+    let best: Edge | null = null, most = -.5; for (const e of g.adj[cur]) { if (e.to === prev) continue; const a = along(cur, e); if (a > most) { most = a; best = e; } }
+    if (!best) break;
+    const vx = g.pts[best.to][0] - g.pts[cur][0], vz = g.pts[best.to][1] - g.pts[cur][1]; if (best.w > .01) { dx = vx / best.w; dz = vz / best.w; }
+    got += best.w; prev = cur; cur = best.to; out.push([g.pts[cur][0], g.pts[cur][1]]);
+  }
+  return out;
+}
 export function pointOnRoad(roadId: string, s: number): Pt {
   const p = routePoint(roadRoute(roadById(roadId)), s);
   return [p.x, p.z];

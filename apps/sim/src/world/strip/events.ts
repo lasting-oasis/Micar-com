@@ -8,11 +8,15 @@ import { CATS, PALETTE, STOCK_CFG, type CarCfg, type EventDef, type EventType, t
 import { cpPoint, routePoint, routeProgress, snapToRoad, type RoadData, type Route } from './routes';
 import { HUB, routeFor } from './district';
 import { hubPoint } from './roadGraph';
+import { bankDrift, DRIFT_RANK, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftPlan, type DriftState } from './drift';
+import { GhostRecorder } from './ghost';
+import { cutsOf, Splits, type Secs } from './splits';
 import { makeAI, parkAI, separateAIs, setWander, stepAI, type AI } from './ai';
 import { LIGHTS, NET_HOLD_S, lightsLit, soloCountLen, soloHold, usesLights } from './lights';
 import { RaceTiming, withTiming } from './timing';
 
 export type { EventType };
+export { openRoad, outrunRoute, startOutrun, updateOutrun, type Outrun } from './outrun';
 
 export type EventFx = {
   banner(txt: string, bad?: boolean, hold?: boolean): void;
@@ -30,7 +34,8 @@ export type EventFx = {
 /** `key`: the car in the race's timing ('me', 'r0'.., 'p:<pid>'); `best`: its best lap (s); `gap`: seconds to the leader (null: the leader, or not known) */
 export type Standing = { name: string; me?: boolean; ft?: number | null; s?: number; score?: number; estimated?: boolean; key?: string; color?: string; best?: number | null; gap?: number | null };
 /** `remote`: a person in a challenge (`pid`), whose state comes from the network: never stepped, never estimated. */
-export type Racer = AI & { estimated?: boolean; remote?: boolean; pid?: string; key?: string; color?: string };
+/** `plan`: a computer driver's slide in a drift event (drift.ts). */
+export type Racer = AI & { estimated?: boolean; remote?: boolean; pid?: string; key?: string; color?: string; plan?: DriftPlan };
 /** A challenge race: the field the room made, and the clock its racers share. */
 export type NetField = {
   /** Everyone in this challenge drives the same stock rental. */
@@ -48,7 +53,7 @@ export type ActiveEvent = {
   ev: EventDef; route: Route; laps: number; type: EventType; state: 'count' | 'race' | 'done'; t: number; time: number;
   racers: Racer[]; pS: number; pMax: number; pLap: number; pCp: number; wrong: number; pFt: number | null;
   results: Standing[] | null; quick: boolean; retT: number; fail: string | null; target: number;
-  drift: { cur: number; score: number; mult: number; dT: number; idle: number; lastBank: number };
+  drift: DriftState;
   drag: { lane: number; trafficA: DragTraffic[]; ai: DragCar[]; dir: number; fwd: [number, number]; right: [number, number]; p0: { x: number; z: number } | null; perfSeen?: number };
   startX?: number; startZ?: number; lastB?: string; wrongShown?: boolean;
   /** a challenge (the other cars are people), and its green light once the count has begun */
@@ -58,9 +63,18 @@ export type ActiveEvent = {
   lit: number | null; goIn: number; hold: number; countLen: number;
   /** lap, sector and gap timing for a lap race (null for drag and drift) */
   timing: RaceTiming | null;
+  /** the run cut into pieces, to compare with the best (splits.ts), and the race time of the last cut */
+  splits: Splits; cutAt: number;
+  /** the run's trace for the next one's ghost (a solo race on a road; null in a challenge and a drag), and its grid place */
+  trace: GhostRecorder | null; slot: number;
+  /** which rivals a drift meets (start) */
+  round: number;
 };
-export type Outrun = { A: AI; t: number; gap: number; state: 'run' | 'done'; t2?: number };
-export type EventResults = { pos: number; list: Standing[]; failed: string | null; type: EventType; ev: EventDef; time: number | null; score: number };
+/** What a finished run leaves for the next: its value at each cut, its sectors, its grid place and its trace. */
+export type RunTrace = { cuts: number[]; sec: Secs; slot: number; g?: string };
+export type EventResults = { pos: number; list: Standing[]; failed: string | null; type: EventType; ev: EventDef; time: number | null; score: number;
+  /** null for a run without a finish */
+  run?: RunTrace | null };
 
 export const DRAG_LANES = [-6, -2, 2, 6];
 /** The lane each place of a challenge takes: the middle two first, so two people race side by side and nobody starts on the tarmac's edge until a third comes. */
@@ -93,12 +107,13 @@ export class EventRunner {
   private lag = 0;
   constructor(public PV: Vehicle, public ais: AI[], public fx: EventFx, public playerParams: () => Params, public roads: () => RoadData[] = () => HUB.roads) {}
 
-  start(ev: EventDef, opts: { quick?: boolean; net?: NetField } = {}): void {
+  /** `round`: which rivals a drift meets (the same ones, sliding the same, until it changes); `slot`: the grid place of a solo race (the best run's, so that the two compare; none: any). */
+  start(ev: EventDef, opts: { quick?: boolean; net?: NetField; round?: number; slot?: number } = {}): void {
     const PV = this.PV, fx = this.fx;
     if (this.active) this.cleanup();
     const route = routeFor(ev.id);
     const a: ActiveEvent = this.active = { ev, route, laps: ev.laps || 1, type: ev.type, state: 'count', t: 3.6, time: 0, racers: [], pS: 0, pMax: 0, pLap: 0, pCp: 1, wrong: 0, pFt: null, results: null, quick: !!opts.quick, retT: 0, fail: null, target: 0,
-      drift: { cur: 0, score: 0, mult: 1, dT: 0, idle: 0, lastBank: 0 }, drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null };
+      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0 };
     const net = a.net, gridOf = (slot: number) => clamp(Math.floor(slot) || 0, 0, 3);
     a.target = route.loop ? route.len * a.laps : route.len;
     a.timing = usesLights(ev.type) ? new RaceTiming(route.len, route.loop) : null;
@@ -109,7 +124,8 @@ export class EventRunner {
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { if (ev.noTraffic || ev.type === 'drag') parkAI(A); else A.hold = false; } }
     if (ev.type === 'drag') {
       a.drag.dir = dir; a.drag.fwd = fwd; a.drag.right = right; a.drag.p0 = p0;
-      const slots = [0, 1, 2, 3]; const my = net ? NET_LANES[gridOf(net.slot)] : Math.floor(rnd() * 4); a.drag.lane = my;
+      // the place is drawn even when it is given, so that a race run again from its seed draws the same numbers after it
+      const slots = [0, 1, 2, 3], any = Math.floor(rnd() * 4), my = net ? NET_LANES[gridOf(net.slot)] : gridOf(opts.slot ?? any); a.drag.lane = a.slot = my;
       const pp = place(DRAG_LANES[my], 0); startVehicle(PV, pp.x, pp.z, dir);
       if (net) for (const o of net.others) this.addPerson(a, o, place(DRAG_LANES[NET_LANES[gridOf(o.slot)]], 0), dir);
       else for (const li of slots) {
@@ -122,7 +138,7 @@ export class EventRunner {
       const tr = ev.noTraffic ? [] : this.ais.filter(A => A.kind === 'traffic').slice(0, 6); let s = 70;
       for (const A of tr) { A.parked = false; A.hold = true; a.drag.trafficA.push({ A, s, lane: Math.floor(rnd() * 4), v: 10 + rnd() * 3 }); s += 55 + rnd() * 50; }
     } else {
-      const slots = [[-3, 0], [3, 0], [-3, -8], [3, -8]]; const my = net ? gridOf(net.slot) : Math.floor(rnd() * 4);
+      const slots = [[-3, 0], [3, 0], [-3, -8], [3, -8]], any = Math.floor(rnd() * 4), my = a.slot = gridOf(net ? net.slot : opts.slot ?? any);
       const pp = place(slots[my][0], slots[my][1]); startVehicle(PV, pp.x, pp.z, dir);
       const top = playerTopMs(PV.P), acc = playerAccel(PV.P);
       if (net) for (const o of net.others) { const sl = slots[gridOf(o.slot)]; this.addPerson(a, o, place(sl[0], sl[1]), dir); }
@@ -130,10 +146,12 @@ export class EventRunner {
         if (i === my) return; const cfg = randomCfg(), m = fx.spawnRacerMesh(cfg);
         const A: Racer = makeAI({ m, kind: 'racer', route, lane: sl[0] * .9, vmax: top * (.74 + .06 * st) * (.96 + rnd() * .08), acc: acc * 1.1, brk: 10, name: AI_NAMES[(i * 2 + rnd() * 2) | 0], hold: true });
         A.key = 'r' + i; A.color = cfg.color;
-        const q = place(sl[0], sl[1]); A.x = q.x; A.z = q.z; A.h = dir; A.s = routeProgress(route, A.x, A.z, 0, 30).s; A.ft = null; A.laps = 0; A.done = false; a.racers.push(A); this.ais.push(A);
+        const q = place(sl[0], sl[1]); A.x = q.x; A.z = q.z; A.h = dir; A.s = routeProgress(route, A.x, A.z, 0, 30).s; A.ft = null; A.laps = 0; A.done = false;
+        if (ev.type === 'drift') { const k = a.racers.length; A.plan = planDrift(route, st, driftSeed(ev.id, st, a.round, k), (k + a.round) % DRIFT_RANK.length); }
+        a.racers.push(A); this.ais.push(A);
       });
     }
-    a.pS = routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.pS;
+    a.pS = routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.pS; a.drift.far = a.pS;
     this.placeCpMark(); fx.mark?.('line', 0);
     if (usesLights(ev.type)) {
       if (net) { a.hold = NET_HOLD_S; a.countLen = LIGHTS; } // lit stays null until the server has named the green
@@ -171,13 +189,15 @@ export class EventRunner {
     if (a.type === 'drag') { const J = Object.assign({}, I, { steer: 0, hb: false, manual: true }); return J; }
     return I;
   }
-  postStep(dt: number): void {
+  /** After each physics step of the player's car; `hit`: the hardest contact in it, m/s. */
+  postStep(dt: number, hit = 0): void {
     const a = this.active, PV = this.PV; if (!a) return;
     if (a.state === 'count') { PV.u = PV.v = PV.w = PV.vx = PV.vz = 0; PV.x = a.startX != null ? a.startX : (a.startX = PV.x); PV.z = a.startZ != null ? a.startZ : (a.startZ = PV.z); return; }
     if (a.type === 'drag' && a.state === 'race') {
       const d = a.drag; PV.h = d.dir; PV.v = 0; PV.w = 0; PV.vx = d.fwd[0] * PV.u; PV.vz = d.fwd[1] * PV.u;
       const lat = this.dragLat(), tgt = DRAG_LANES[d.lane]; const nl = lat + clamp(tgt - lat, -7 * dt, 7 * dt); PV.x += d.right[0] * (nl - lat); PV.z += d.right[1] * (nl - lat);
     }
+    if (a.type === 'drift' && a.state === 'race') this.slide(dt, hit);
   }
   dragLane(dir: -1 | 1): void { const a = this.active; if (!a || a.type !== 'drag' || a.state !== 'race') return; a.drag.lane = clamp(a.drag.lane + dir, 0, 3); }
 
@@ -201,6 +221,7 @@ export class EventRunner {
     if (a.state === 'race') {
       // a challenge is timed on the wall clock from the shared green light: a pause or a slow frame costs real time
       a.time = a.net && a.go != null ? (a.net.now() - this.lag - a.go) / 1000 : a.time + dt;
+      a.trace?.step(a.time, this.PV.x, this.PV.z, this.PV.h);
       if (a.type === 'drag') this.updateDrag(dt); else this.updateRace(dt); return;
     }
     if (a.state === 'done') { a.retT += dt; if (a.retT > 1.4 && !a.results) this.results(); }
@@ -219,10 +240,10 @@ export class EventRunner {
     if (a.goIn <= 0) { a.state = 'race'; a.time = 0; a.lit = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.mark?.('go', 0); fx.sfx('go'); }
   }
   private updateRace(dt: number): void {
-    const a = this.active!, r = a.route, drift = a.type === 'drift', PV = this.PV, fx = this.fx;
+    const a = this.active!, r = a.route, PV = this.PV, fx = this.fx;
     const pr = routeProgress(r, PV.x, PV.z, a.pS + PV.u * dt, 45); a.pS = pr.s;
     if (a.pS > a.pMax) a.pMax = a.pS;
-    a.timing?.step('me', a.pS, a.time);
+    a.timing?.step('me', a.pS, a.time); if (a.splits.step(a.pS, this.worth())) a.cutAt = a.time;
     a.wrong = (a.pMax - a.pS > 14) ? a.wrong + dt : 0;
     if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner('Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
     // checkpoints / laps
@@ -239,10 +260,9 @@ export class EventRunner {
       if (R.remote) continue; // a person: placed from the network once a frame (people)
       stepAI(R, dt, a.pS, fx.stage()); const tot = R.s; if (R.key) a.timing?.step(R.key, tot, a.time);
       if (tot >= a.target - 1) { R.done = true; R.ft = a.time; R.v *= .5; if (R.key) a.timing?.step(R.key, Math.max(tot, a.target), a.time); } // home: its last lap ends on the line
-      if (drift) { R.score += dt * (90 + 55 * fx.stage()) * (.6 + .8 * rnd()) * (R.v > 8 ? 1 : 0); }
+      if (R.plan) { R.score = planAt(R.plan, a.pMax); R.slip = slipAt(R.plan, R.s); } // what its slide is worth as far as the player has come: the two are always compared at the same place
     }
     if (!a.net) separateAIs(a.racers);
-    if (drift) this.updateDrift(dt);
     if (!a.net && a.type !== 'drift' && a.time > raceCapS(a.target)) this.playerFinish(); // a challenge is closed by its room, not by a cap here
   }
   /** The people in a challenge were just placed from the network: how far they have come goes into the timing, as of now. */
@@ -259,19 +279,18 @@ export class EventRunner {
     const a = this.active!; a.pFt = a.time; a.state = 'done'; a.retT = 0; this.fx.placeCp(null); this.fx.mark?.('finish', a.time); this.fx.banner('Finish'); this.fx.sfx('finish');
     for (const R of a.racers) { if (R.remote) continue; if (R.ft == null) { R.ft = a.time + Math.max(0, a.target - R.s) / Math.max(6, R.vmax * .8); R.estimated = true; } R.hold = true; }
     for (const A of this.ais) if (A.kind === 'traffic' || A.kind === 'rival') A.hold = false;
-    if (a.type === 'drift') { this.bankDrift(true); }
+    if (a.type === 'drift') { if (bankDrift(a.drift)) this.fx.sfx('ok'); for (const R of a.racers) if (R.plan) { R.score = R.plan.total; R.slip = 0; } }
+    a.splits.home(this.worth()); a.trace?.close();
     this.onFinish?.(a);
   }
-  private updateDrift(dt: number): void {
-    const D = this.active!.drift, PV = this.PV; const spd = Math.abs(PV.u) * 3.6, ang = Math.abs(PV.beta);
-    if (PV.hit > 4) { if (D.cur > 0) { this.fx.banner('Crash: drift lost', true); this.fx.sfx('no'); } D.cur = 0; D.mult = 1; D.dT = 0; PV.hit = 0; }
-    if (spd > 25 && ang > .17) { D.cur += spd * ang * dt * 3.4; D.dT += dt; D.idle = 0; D.mult = 1 + Math.min(5, Math.floor(D.dT / 2.5)); }
-    else { D.idle += dt; if (D.idle > .7 && D.cur > 0) this.bankDrift(false); if (D.idle > 3) D.mult = 1; }
-  }
-  private bankDrift(final: boolean): void {
-    const D = this.active!.drift;
-    if (D.cur > 0) { const b = Math.round(D.cur * D.mult); D.score += b; D.lastBank = b; this.fx.sfx('ok'); if (!final) this.fx.banner('+' + b.toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : '')); }
-    D.cur = 0; D.dT = 0;
+  /** What the run is worth so far: its time, or a drift's points with the chain that is on. */
+  private worth(): number { const a = this.active!, D = a.drift; return a.type === 'drift' ? D.score + Math.round(D.cur * D.mult) : a.time; }
+  /** A drift, each physics step: what the slide gains along the route (drift.ts). Per step, so that no frame rate changes a score. */
+  private slide(dt: number, hit: number): void {
+    const a = this.active!, PV = this.PV, D = a.drift, fx = this.fx, { s } = routeProgress(a.route, PV.x, PV.z, a.pS, 6), p = routePoint(a.route, s);
+    const what = stepDrift(D, { s, u: PV.u, vs: PV.vx * p.tx + PV.vz * p.tz, beta: PV.beta, hit, moved: Math.hypot(PV.vx, PV.vz) * dt }, dt);
+    if (what === 'crash') { fx.banner('Crash: drift lost', true); fx.sfx('no'); }
+    else if (what === 'bank' && D.lastBank) { fx.sfx('ok'); fx.banner('+' + D.lastBank.toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : '')); }
   }
   private updateDrag(dt: number): void {
     const a = this.active!, d = a.drag, PV = this.PV, fx = this.fx, p0 = d.p0!;
@@ -289,10 +308,11 @@ export class EventRunner {
       if (o.s >= a.route.len) o.ft = a.time;
     }
     if (PV.perfectN !== (d.perfSeen || 0)) { d.perfSeen = PV.perfectN; fx.banner('Perfect shift'); fx.sfx('perfect'); }
+    if (a.splits.step(s, a.time)) a.cutAt = a.time;
     if (s >= a.route.len) return this.dragEnd();
   }
   private dragEnd(): void {
-    const a = this.active!; a.pFt = a.fail ? null : a.time; a.state = 'done'; a.retT = 0; this.fx.mark?.('finish', a.time, a.fail ?? undefined); this.fx.banner(a.fail ? a.fail : 'Finish', !!a.fail, true); if (!a.fail) this.fx.sfx('finish');
+    const a = this.active!; a.pFt = a.fail ? null : a.time; a.state = 'done'; a.retT = 0; this.fx.mark?.('finish', a.time, a.fail ?? undefined); this.fx.banner(a.fail ? a.fail : 'Finish', !!a.fail, true); if (!a.fail) { this.fx.sfx('finish'); a.splits.home(a.time); }
     for (const o of a.drag.ai) if (o.ft == null) { const rem = Math.max(0, a.route.len - o.s); o.ft = a.time + rem / Math.max(10, Math.abs(o.V.u)); o.estimated = true; }
     this.onFinish?.(a);
   }
@@ -310,7 +330,11 @@ export class EventRunner {
     const a = this.active; if (!a) return null;
     if (!a.results) { a.results = this.standings(); this.fx.banner(''); }
     const list = a.results; const pos = list.findIndex(p => p.me) + 1;
-    return { pos, list, failed: a.fail, type: a.type, ev: a.ev, time: a.pFt, score: list.find(p => p.me)?.score ?? 0 };
+    return { pos, list, failed: a.fail, type: a.type, ev: a.ev, time: a.pFt, score: list.find(p => p.me)?.score ?? 0, run: this.trace() };
+  }
+  private trace(): RunTrace | null {
+    const a = this.active!, sec = a.pFt === null ? null : a.splits.secs(); if (!sec) return null;
+    return { cuts: a.splits.at.slice(), sec, slot: a.slot, ...(a.trace ? { g: a.trace.encode() } : {}) };
   }
   /** Called once when the player's run ends, at the line or by failing (a blown engine): before the pause that precedes the results. */
   onFinish?: (a: ActiveEvent) => void;
@@ -348,19 +372,4 @@ export function nearEvent(PV: Vehicle, markers: { ev: EventDef; x: number; z: nu
 export function nearRival(PV: Vehicle, ais: AI[]): AI | null {
   for (const A of ais) { if (A.kind !== 'rival' || A.parked || A.cool > 0) continue; if (Math.hypot(PV.x - A.x, PV.z - A.z) < 32) return A; }
   return null;
-}
-export function startOutrun(A: AI, playerTopMs: number, playerAccel: number, stage: number, fx?: Pick<EventFx, 'banner' | 'sfx'>): Outrun {
-  const o: Outrun = { A, t: 0, gap: 0, state: 'run' }; A.vmax = playerTopMs * (.72 + .05 * stage); A.acc = playerAccel * 1.05; A.brk = 10;
-  fx?.banner('Outrun: get 300 m ahead'); fx?.sfx('go');
-  return o;
-}
-/* 'won' / 'lost' on the step the gap passes 300 m; 'done' once the 2.2 s wind-down ends (the rival is reset, drop the Outrun); 'run' otherwise */
-export function updateOutrun(o: Outrun, PV: Vehicle, dt: number, fx?: Pick<EventFx, 'banner' | 'sfx'>): 'run' | 'won' | 'lost' | 'done' {
-  const A = o.A; o.t += dt;
-  const dx = PV.x - A.x, dz = PV.z - A.z; const ahead = dx * Math.sin(A.h) + dz * Math.cos(A.h); const dist = Math.hypot(dx, dz); o.gap = ahead >= 0 ? dist : -dist;
-  if (o.state === 'run') {
-    if (o.gap > 300) { o.state = 'done'; fx?.banner('Outrun won'); fx?.sfx('finish'); return 'won'; }
-    else if (o.gap < -300) { o.state = 'done'; fx?.banner('Outrun lost', true); fx?.sfx('no'); return 'lost'; }
-  } else { o.t2 = (o.t2 || 0) + dt; if (o.t2 > 2.2) { A.vmax = 16; A.acc = 6; A.cool = 20; return 'done'; } }
-  return 'run';
 }

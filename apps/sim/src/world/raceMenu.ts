@@ -6,6 +6,8 @@ import { EVENTS, EV_COL, TRACK_NAMES, stageOf, type EventDef, type EventType, ty
 import type { TrackId } from './strip/district';
 import { awardFor, raceQuote } from './prizes';
 import { t, type Lang } from '../i18n';
+import { bestsFor } from './bests';
+import { stampNow } from './rules';
 
 /** src/world/strip/circuitMaps.json (tools/blender/circuit_maps.py): outlines in game metres, from the start line */
 export type CircuitMaps = {
@@ -53,18 +55,28 @@ export const fmtTime = (s: number): string => {
 const dist = (m: number, units: Units): string => units === 'mph' ? (m / 1609.344).toFixed(1) + ' mi' : (m / 1000).toFixed(1) + ' km';
 const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
-export type CircuitView = { id: TrackId; n: number; of: number; name: string; country: string; cc: string; blurb: string; length: string; corners: number; events: number; best: string | null; locked: boolean };
+export type CircuitView = { id: TrackId; n: number; of: number; name: string; country: string; cc: string; blurb: string; length: string; corners: number; events: number; best: string | null; bestLabel: string; locked: boolean };
 export function circuitView(id: TrackId, lang: Lang, rec: StripRecord, units: Units, maps: CircuitMaps): CircuitView {
   const i = CIRCUITS.findIndex(c => c.id === id), c = CIRCUITS[i], evs = eventsOf(id);
-  const bests = evs.filter(e => e.loop && rec.best[e.id] != null).map(e => rec.best[e.id]);
+  const all = evs.filter(e => e.loop).map(e => bestsFor(rec, e, stampNow(e))), now = all.flatMap(b => b.now?.t ?? []), bests = now.length ? now : all.flatMap(b => b.earlier.flatMap(x => x.t ?? []));
   return {
     id, n: i + 1, of: CIRCUITS.length, name: TRACK_NAMES[id as keyof typeof TRACK_NAMES][lang], country: c.country[lang], cc: c.cc, blurb: c.blurb[lang],
     length: dist(INDEX.find(x => x.id === id)!.lenM, units), corners: maps.circuits[id]?.corners.length ?? 0, events: evs.length,
-    best: bests.length ? fmtTime(Math.min(...bests)) : null, locked: evs.every(e => locked(e, rec)),
+    best: bests.length ? fmtTime(Math.min(...bests)) : null, bestLabel: t(lang, bests.length && !now.length ? 'races.oldBest' : 'races.best'), locked: evs.every(e => locked(e, rec)),
   };
 }
 
-export type EventView = { id: string; type: EventType; name: string; col: string; detail: string; prize: string; best: string | null; locked: boolean; stage: number };
+export type EventView = { id: string; type: EventType; name: string; col: string; detail: string; prize: string; best: string | null; /** whose best that is: yours, or one of earlier rules */ bestLabel: string; locked: boolean; stage: number };
+/** The best a card shows for an event: this rules' own, a drift's in points; without one, the latest of earlier rules, and it says so. */
+export function bestView(ev: EventDef, lang: Lang, rec: StripRecord): { best: string | null; bestLabel: string } {
+  const { now, earlier } = bestsFor(rec, ev, stampNow(ev)), b = now ?? earlier[0], drift = ev.type === 'drift';
+  const best = !b ? null : drift && b.p != null ? b.p.toLocaleString('en-US') : b.t != null ? fmtTime(b.t) : null;
+  return { best, bestLabel: t(lang, best != null && !now ? 'races.oldBest' : drift ? 'races.bestScore' : 'races.best') };
+}
+/** The number the Garage's quick race line shows for each event: this rules' best, a drift's in points; an old drift time is not a score and is left out. */
+export function quickBests(rec: StripRecord): Record<string, number> {
+  return Object.fromEntries(EVENTS.flatMap(e => { const { now, earlier } = bestsFor(rec, e, stampNow(e)), b = now ?? earlier.find(x => e.type !== 'drift' || x.p != null), v = e.type === 'drift' ? b?.p : b?.t; return v != null ? [[e.id, v]] : []; }));
+}
 /** The stage an event's prize is shown at: the driver's own, or for one still locked the stage that opens it. */
 const paysAt = (e: EventDef, rec: StripRecord) => Math.max(stageOf(rec.rep), e.stage);
 /** `prize`: what a win pays at the driver's stage in a car of this `style` (prizes.ts: the rule the server pays by). */
@@ -75,7 +87,7 @@ export function eventViews(id: TrackId, lang: Lang, rec: StripRecord, units: Uni
     const detail = e.type === 'drag'
       ? (units === 'mph' ? (len > 600 ? '1/2 mi' : '1/4 mi') : Math.round(len) + ' m')
       : e.loop && e.laps ? `${e.laps} ${t(lang, e.laps === 1 ? 'races.lap' : 'races.laps')} · ${dist(len, units)}` : dist(len, units);
-    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(awardFor(e, 1, paysAt(e, rec), style).cash), best: rec.best[e.id] != null ? fmtTime(rec.best[e.id]) : null, locked: locked(e, rec), stage: e.stage };
+    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(awardFor(e, 1, paysAt(e, rec), style).cash), ...bestView(e, lang, rec), locked: locked(e, rec), stage: e.stage };
   });
 }
 

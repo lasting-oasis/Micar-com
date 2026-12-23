@@ -1,3 +1,4 @@
+import { adoptRuns } from './world/ghostStore';
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
 import { GameState, ChatMessage } from './types.js';
@@ -555,6 +556,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
         // signed in (maybe by a link opened in another tab): the entry card, if held for the email, gives way to the world
         set({ account: d.account, linkPrompt: null, pendingLink: null, holdCard: false, linkSent: false, linkChoice: null });
         race.onLinked(d);
+        if (d.account?.id) adoptRuns(null, d.account.id); // what this device keeps of a guest's best runs goes with them
     });
     // the prompt shows in the world (the entry card gives way); a link clicked in another tab comes with its token, for Confirm
     socket.on('account_replace_prompt', (d: { money: number; magic?: string }) => set({ linkPrompt: { money: d?.money ?? 0 }, driveNotice: null, holdCard: false,

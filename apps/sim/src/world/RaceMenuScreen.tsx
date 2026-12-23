@@ -3,11 +3,12 @@
    start line), the ten circuits as cards along the bottom; Enter (or a second tap) shows its events, Enter again
    starts one through the Garage's quick path (useDriveUi.quick). The model is raceMenu.ts; the maps come from
    circuitMaps.json (tools/blender/circuit_maps.py), loaded on first open. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDriveUi } from './driveUi';
 import { useGameStore } from '../store';
 import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
+import { withDevice } from './ghostStore';
 import { getOptions } from './options';
 import { t, useLang, type Lang } from '../i18n';
 import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, prizeView, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState, type PrizeView } from './raceMenu';
@@ -42,7 +43,8 @@ const EMPTY: CircuitMaps = { version: 1, circuits: {}, events: {} };
 function Menu() {
   const lang = useLang();
   const stored = useGameStore(s => s.strip);
-  const rec = stored ?? freshStrip();
+  const who = useGameStore(s => s.playerId ? s.gameState?.players[s.playerId]?.accountId ?? null : null);
+  const rec = useMemo(() => withDevice(stored ?? freshStrip(), who), [stored, who]); // a guest's bests are on this device only
   const driving = useDriveUi(s => s.driving);
   const last = useDriveUi(s => s.lastEvent);
   const eventLive = useDriveUi(s => s.eventLive);
@@ -142,7 +144,7 @@ function Menu() {
               <Stat short={short} value={v.length} label={t(lang, 'races.length')} />
               <Stat short={short} value={v.corners ? String(v.corners) : '—'} label={t(lang, 'races.corners')} />
               <Stat short={short} value={String(v.events)} label={t(lang, 'races.events')} />
-              <Stat short={short} value={v.best ?? '—'} label={t(lang, 'races.best')} accent={!!v.best} />
+              <Stat short={short} value={v.best ?? '—'} label={v.bestLabel} accent={!!v.best} />
             </dl>}
           </div>
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -182,8 +184,8 @@ function Menu() {
                       {e.locked ? <span className="flex items-center gap-1"><Lock />{t(lang, 'races.stage').replace('{n}', String(e.stage))}</span> : <span className="tabular-nums">{practice ? t(lang, 'strip.free') : e.prize}</span>}
                     </div>
                     <div className={`shrink-0 mt-1 font-cond italic font-black uppercase leading-none truncate ${short ? 'text-[16px]' : 'text-[15px] md:text-[19px]'}`}>{e.name}</div>
-                    <div className={`shrink-0 mt-1 truncate text-[11px] ${short ? '' : 'md:text-[12.5px]'} ${on ? 'text-night/70' : 'text-haze'}`}>{e.detail}{short && <span className="tabular-nums"> · {t(lang, 'races.best')} {e.best ?? '—'}</span>}</div>
-                    {!short && <div className={`shrink-0 mt-auto font-cond font-bold text-[11px] md:text-xs tabular-nums uppercase tracking-[.08em] ${on ? 'text-night/70' : 'text-ink/70'}`}>{t(lang, 'races.best')} {e.best ?? '—'}</div>}
+                    <div className={`shrink-0 mt-1 truncate text-[11px] ${short ? '' : 'md:text-[12.5px]'} ${on ? 'text-night/70' : 'text-haze'}`}>{e.detail}{short && <span className="tabular-nums"> · {e.bestLabel} {e.best ?? '—'}</span>}</div>
+                    {!short && <div className={`shrink-0 mt-auto font-cond font-bold text-[11px] md:text-xs tabular-nums uppercase tracking-[.08em] ${on ? 'text-night/70' : 'text-ink/70'}`}>{e.bestLabel} {e.best ?? '—'}</div>}
                   </button>
                 );
               })}

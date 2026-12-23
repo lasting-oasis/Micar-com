@@ -2,7 +2,7 @@
    whose time stands, the result. Pure: the clock (`now`, in ms) and the random source are passed in, and nothing here
    touches a socket, a player record or a car. server.ts does the wiring; the page reads a RoomView. */
 import { EVENTS, type EventDef, type EventType } from './data';
-import { eventDistance, raceFloor } from './payout';
+import { eventDistance, raceFloor, scoreCap } from './payout';
 import { makeCode } from './raceCode';
 import { RENTAL_FLEET, type RentalKey } from './rental';
 import { raceCapS } from './strip/events';
@@ -54,7 +54,6 @@ export const SLOT_COLORS: readonly string[] = [
   '#ffd23f', '#2a9df4', '#e8463c', '#f3f6fb',
   '#117744', '#9900dd', '#00ff55', '#886600', '#ff77cc', '#00cccc', '#88aa00', '#994466', '#ee8800', '#ffaa99', '#5566aa', '#aa99ff',
 ];
-const SCORE_MAX = 9_999_999;
 /** Quick race (Part 2): every quick room races the Ronin GT, so nobody has to agree on a car. A quick room starts by
  *  itself this long after a second person is in it, or at once when a join fills it; after a race or a call-off it waits
  *  this long again, full or not, and nobody joining or coming back meanwhile ends that wait. */
@@ -244,7 +243,7 @@ export function claimFinish(room: Room, id: string, claim: { time: unknown; scor
   const stands = typeof t === 'number' && Number.isFinite(t) && t >= floor && t <= elapsed + CLAIM_LATE_S && elapsed - t <= CLAIM_TOLERANCE_S;
   m.time = Math.round((stands ? t : elapsed) * 1000) / 1000;
   const s = claim?.score;
-  m.score = ev.type === 'drift' && typeof s === 'number' && Number.isFinite(s) ? Math.round(Math.min(SCORE_MAX, Math.max(0, s))) : 0;
+  m.score = ev.type === 'drift' && typeof s === 'number' && Number.isFinite(s) ? Math.round(Math.min(scoreCap(ev), Math.max(0, s))) : 0;
   m.state = 'finished';
   if (room.closesAt === null) room.closesAt = now + FINISH_WINDOW_MS;
   settle(room, now);

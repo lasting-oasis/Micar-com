@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, ENTRY_TTL_MS } from './payout';
+import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, runOf, scoreCap, ENTRY_TTL_MS } from './payout';
+import { applyRecord, saveRecord } from './accounts';
+import { bestsFor } from './bests';
+import { rulesStamp } from './rules';
 import { EVENTS, freshStrip, carState, withV } from './data';
 import { routeFor, TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
@@ -160,4 +163,29 @@ describe('ensureStrip on a saved record', () => {
     ensureStrip(p);
     expect(p.strip!.wins).toEqual({ royal_gp: 1 }); expect(p.strip!.best).toEqual({ royal_gp: 80 });
   });
+});
+
+describe('a run and its rules', () => {
+  const drift = EVENTS.find(e => e.id === 'harbour_drift')!, gp = EVENTS.find(e => e.id === 'harbour_gp')!, stamp = (e: typeof gp) => rulesStamp(e, routeFor(e.id));
+  it('refuses a drift score no run can have, and only on a drift that was finished', () => {
+    const claim = (score: number, failed = false) => validateFinish({ eventId: drift.id, startedAt: 0 }, { ...finish(drift.id, 1, 60, failed), score }, 100_000);
+    expect(claim(scoreCap(drift))).toEqual({ ok: true, pos: 1 }); for (const s of [scoreCap(drift) + 1, 1e12, -1, NaN]) expect(claim(s)).toEqual({ ok: false, reason: 'impossible score' }); expect(claim(1e12, true).ok).toBe(true);
+    expect(validateFinish({ eventId: gp.id, startedAt: 0 }, { ...finish(gp.id, 1, 200), score: 1e12 }, 300_000).ok).toBe(true);
+  });
+  it('keeps the best points of a drift through a save and a load, not its time', () => {
+    const p = player(), go = (score: number, time: number) => applyPayout(p, drift, 1, false, { time: null, run: runOf(drift, { time, score, rules: stamp(drift), sec: [score, 0, 0] }, 'Toyota Camry') });
+    go(12000, 71.2); go(3000, 52.4); go(15000, 80.1); go(9000, 60);
+    const again = player(); applyRecord(again, JSON.parse(JSON.stringify(saveRecord(p)))); ensureStrip(again);
+    expect(bestsFor(again.strip!, drift, stamp(drift))).toEqual({ now: { r: stamp(drift), p: 15000, sec: [15000, 0, 0], car: 'Toyota Camry' }, earlier: [] }); expect(again.strip!.best).toEqual({});
+  });
+  it('never writes over a best of earlier rules', () => {
+    const p = player({ strip: { ...freshStrip(), best: { [gp.id]: 150, [drift.id]: 52.4 } } }), msg = { time: 170, score: 0, rules: stamp(gp), sec: [50, 60, 60] };
+    applyPayout(p, gp, 1, false, { run: runOf(gp, msg) }); applyPayout(p, gp, 1, false, { run: runOf(gp, { ...msg, time: 160, sec: [50, 50, 60] }) });
+    expect(p.strip!.best).toEqual({ [gp.id]: 150, [drift.id]: 52.4 }); expect(p.strip!.bests![gp.id]).toEqual([{ r: stamp(gp), t: 160, sec: [50, 50, 60] }]);
+  });
+  it('keeps nothing under a stamp that is not this server\'s: the run is paid, its result compares with nothing', () => {
+    expect(runOf(gp, { time: 170, score: 0, rules: 'classic-0-abc.x.x3' })).toBeNull(); expect(runOf(gp, { time: 170, score: 0 })).toBeNull(); const p = player(); expect(applyPayout(p, gp, 1, false, { time: null, run: null }).cash).toBeGreaterThan(0); expect(p.strip!.best).toEqual({}); expect(p.strip!.bests).toBeUndefined();
+  });
+  it('an old page\'s drift time is no best any more', () => { const p = player(); applyPayout(p, drift, 1, false, { time: 52.4 }); expect(p.strip!.best).toEqual({}); });
+  it('a save with junk under bests loads without it', () => { const p = player({ strip: { ...freshStrip(), bests: { [gp.id]: [{ r: 'a', t: 3 }, null], ci1: [{ r: 'a', t: 1 }], x: 4 } as never } }); ensureStrip(p); expect(p.strip!.bests).toEqual({ [gp.id]: [{ r: 'a', t: 3 }] }); });
 });

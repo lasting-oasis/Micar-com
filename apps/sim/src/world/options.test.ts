@@ -16,9 +16,9 @@ describe('drive options', () => {
     const s = memStore(); g.localStorage = s;
     setOption('manual', true); setOption('units', 'kmh'); setOption('cam', 2); setOption('mute', true); setOption('controls', 'buttons');
     setOption('models', false);
-    expect(JSON.parse(s.m.get(OPTIONS_KEY)!)).toEqual({ manual: true, units: 'kmh', cam: 2, mute: true, controls: 'buttons', models: false });
+    expect(JSON.parse(s.m.get(OPTIONS_KEY)!)).toEqual({ manual: true, units: 'kmh', cam: 2, mute: true, controls: 'buttons', models: false, ghost: true });
     resetOptionsCache();
-    expect(getOptions()).toEqual({ manual: true, units: 'kmh', cam: 2, mute: true, controls: 'buttons', models: false });
+    expect(getOptions()).toEqual({ manual: true, units: 'kmh', cam: 2, mute: true, controls: 'buttons', models: false, ghost: true });
   });
   it('touch controls default to the sticks, also for options saved before the setting existed', () => {
     expect(OPTION_DEFAULTS.controls).toBe('sticks');

@@ -82,6 +82,7 @@ export const OPTS: { k: string; n: string; vals: unknown[]; lab: string[]; d?: s
   { k: 'mute', n: 'Sound', vals: [false, true], lab: ['On', 'Off'] },
   { k: 'controls', n: 'Touch controls', vals: ['sticks', 'buttons'], lab: ['Sticks', 'Buttons'], d: 'On a phone: a steering stick and a gas stick, or the old buttons.' },
   { k: 'models', n: 'Car models', vals: [true, false], lab: ['Detailed', 'Simple'], d: "Detailed: each car's own 3D model where it has one. Simple: every car on its lighter built-in body, and no car model is downloaded." },
+  { k: 'ghost', n: 'Ghost', vals: [true, false], lab: ['On', 'Off'], d: 'In a race on your own you see your best run of it, driven again. It touches nothing.' },
 ];
 const OPT_DEF: Record<string, unknown> = { ...OPTION_DEFAULTS };
 

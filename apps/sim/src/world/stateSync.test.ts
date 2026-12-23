@@ -232,3 +232,7 @@ describe("the page's side", () => {
     expect(kept).toEqual(before);
   });
 });
+
+it('a driver\'s bests go to their own page and to no other', () => {
+  const p = player('a', { strip: { rep: 5, cars: { c: {} }, wins: { x: 1 }, best: {}, bests: { x: [{ r: 'r', t: 3 }] } } } as never); expect(clone(othersView(p)).strip).toEqual({ rep: 5, cars: { c: {} }, wins: { x: 1 }, best: {} }); expect(viewFor(world([p, player('b')]), 'a', nOf).players.a.strip!.bests).toEqual({ x: [{ r: 'r', t: 3 }] });
+});

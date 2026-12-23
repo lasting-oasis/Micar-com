@@ -2,13 +2,18 @@
 // The mesh `m` and `tag` are opaque handles owned by the renderer; visibility toggling lives there.
 import { clamp, syncBody, type Vehicle } from '../physics';
 import { buildRoute, routePoint, routeProgress, type Pt, type Route } from './routes';
-import { wanderFrom, extendWander } from './roadGraph';
+import { roadAhead, wanderFrom, extendWander } from './roadGraph';
+import type { Pace } from './pace';
 
 export type AI = {
   x: number; z: number; h: number; v: number; s: number; lane: number;
   route: Route | null; path: Pt[] | null;
   vmax: number; acc: number; brk: number; stun: number; nm: number; laps: number; done: boolean; ft: number | null;
   kind: 'traffic' | 'rival' | 'racer'; name: string; wander: boolean; score: number; hold: boolean; parked: boolean; steer: number; cool: number;
+  /** the speed it keeps to along its route (pace.ts); without one it slows for the bends it sees */
+  pace?: Pace;
+  /** how far the car hangs out of its way, rad (a drift racer: drawn, not driven) */
+  slip?: number;
   m?: unknown; tag?: unknown;
 };
 
@@ -19,6 +24,11 @@ export function makeAI(opts: Partial<AI> = {}): AI {
 export function setWander(A: AI, at: Pt): void {
   A.path = wanderFrom(at, 400); A.route = buildRoute(A.path, false); A.s = 0; A.wander = true; A.done = false; A.parked = false;
   const p = routePoint(A.route, 0); A.x = p.x - p.tz * A.lane; A.z = p.z + p.tx * A.lane; A.h = Math.atan2(p.tx, p.tz); A.v = 0;
+}
+
+/** Back to wandering from where it is, the way it is going (after an outrun): no jump. */
+export function resumeWander(A: AI): void {
+  A.path = roadAhead([A.x, A.z], A.h, 400); A.route = buildRoute(A.path, false); A.s = routeProgress(A.route, A.x, A.z, 0, 60).s; A.wander = true; A.pace = undefined;
 }
 
 export function parkAI(A: AI): void { A.parked = true; A.x = -1e4; A.z = -1e4; }
@@ -35,7 +45,8 @@ export function stepAI(A: AI, dt: number, playerS: number | null, _stage: number
   const want = Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
   const steer = clamp(dh * 1.8, -.6, .6); A.steer += (steer - A.steer) * Math.min(1, dt * 8); A.h += clamp(A.v * Math.tan(A.steer) / 2.6, -2.5, 2.5) * dt;
   let vT = A.vmax; let pa = Math.atan2(p.tx, p.tz);
-  for (let d = 10; d <= 150; d += 10) {
+  if (A.pace) vT = Math.min(vT, A.pace.at(A.s + A.v * dt));
+  else for (let d = 10; d <= 150; d += 10) {
     const q = routePoint(rt, A.s + la + d); const qa = Math.atan2(q.tx, q.tz); let turn = qa - pa; turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))); pa = qa;
     if (turn > .12) { const vc = Math.sqrt(150 / turn) + 1.5; vT = Math.min(vT, Math.sqrt(vc * vc + 2 * A.brk * .85 * Math.max(0, d - 8))); }
   }

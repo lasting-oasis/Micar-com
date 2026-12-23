@@ -26,6 +26,8 @@ export type WorldOpts = {
   traffic?: number;
   /** false: the player's car alone on the event's road */
   rivals?: boolean;
+  /** the player's grid place (none: any, from the seed), and which rivals a drift meets */
+  grid?: number; round?: number;
 };
 /** What drives the car: the controls for a step, given the world as that step finds it. */
 export type Hands = (w: LabWorld) => Input;
@@ -60,7 +62,7 @@ export class LabWorld {
       onResults: r => { this.results.push(r); this.doneAt = this.D.ticks; this.rec?.note('race', 'results', r.pos, r.failed ?? undefined); },
     });
     this.opts = { drift: !!o.drift, fuel: () => 100, burn: () => {}, ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, !!o.drift); return this.S.drive.map(I, dt); } };
-    if (ev) { this.S.runner.start(ev); if (o.rivals === false) for (const A of this.S.runner.active!.racers) { A.parked = true; A.x = A.z = -1e4; } }
+    if (ev) { this.S.runner.start(ev, { slot: o.grid, round: o.round }); if (o.rivals === false) for (const A of this.S.runner.active!.racers) { A.parked = true; A.x = A.z = -1e4; } }
     else for (let i = 0; i < (o.traffic ?? 14); i++) { const A = makeAI({ kind: 'traffic', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); setWander(A, hubPoint()); this.S.ais.push(A); }
   }
 
@@ -75,7 +77,7 @@ export class LabWorld {
   /** Record from here on (`test`: what the run is called). A race recorded from its start can be run again from the recording. */
   record(test: string, seconds?: number): Recorder {
     const o = this.o, a = this.S.runner.active, D = this.D;
-    this.rec = new Recorder(headerOf({ test, car: D.V.P.spec, perf: (o.cfg ?? STOCK_CFG).perf, tune: o.tune ?? TUNE_DEF, drift: !!o.drift, stage: o.stage ?? 1, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: o.seed ?? 1 }), D.V, seconds);
+    this.rec = new Recorder(headerOf({ test, car: D.V.P.spec, perf: (o.cfg ?? STOCK_CFG).perf, tune: o.tune ?? TUNE_DEF, drift: !!o.drift, stage: o.stage ?? 1, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: o.seed ?? 1, ...(a ? { grid: a.slot, round: a.round } : {}) }), D.V, seconds);
     this.rec.hold(a?.state === 'count'); return D.trace = this.rec;
   }
   /** The test driver at the wheel, on the event's route. */

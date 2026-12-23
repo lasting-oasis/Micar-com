@@ -7,6 +7,7 @@ import table from './vehicles.json';
 import { getCarSpec, hasModelSpec, modelKey, type CarSpec } from '../carSpecs';
 import { rowByGameName } from '../carModels';
 import type { TrackId } from './strip/district';
+import type { EventBest } from './bests';
 
 type Tier = PerfCfg['engine'];
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
@@ -158,13 +159,15 @@ export function prizeFor(ev: EventDef, pos: number, stage: number, style: number
 }
 
 /* ---- strip record (replaces Night Tuner's save) ---- */
-export type StripRecord = { rep: number; cars: Record<string, { cfg: CarCfg; tune: Tune; owned: string[] }>; wins: Record<string, number>; best: Record<string, number> };
+export type StripRecord = { rep: number; cars: Record<string, { cfg: CarCfg; tune: Tune; owned: string[] }>; wins: Record<string, number>; best: Record<string, number>;
+  /** the bests by the rules they were set under (bests.ts). `best` is what the first saves had: the lowest time of each event, a drift's too, no longer written by a page that sends its rules */
+  bests?: Record<string, EventBest[]> };
 export const freshStrip = (): StripRecord => ({ rep: 0, cars: {}, wins: {}, best: {} });
 /** A copy of the record without wins and bests of events that are not in the library (old grid events). */
 export function pruneStrip(rec: StripRecord): StripRecord {
   const ids = new Set(EVENTS.map(e => e.id));
-  const keep = (m: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)));
-  return { ...rec, wins: keep(rec.wins), best: keep(rec.best) };
+  const keep = <T>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)));
+  return { ...rec, wins: keep(rec.wins), best: keep(rec.best), ...(rec.bests ? { bests: keep(rec.bests) } : {}) };
 }
 export function carState(rec: StripRecord, carId: string): StripRecord['cars'][string] {
   return rec.cars[carId] ??= { cfg: clone(STOCK_CFG), tune: clone(TUNE_DEF), owned: [] };

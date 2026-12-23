@@ -227,10 +227,15 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {results && (
             <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
-              <div className={`${results.rows.some(r => r.best !== undefined) ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
+              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : results.rows.some(r => r.best !== undefined) ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
                 <div className="h-1 w-14 bg-market mb-3 [@media(max-height:480px)]:hidden" />
-                <div className="font-cond italic font-black uppercase text-3xl text-market">{results.title}</div>
-                <div className="text-xs text-haze mb-3 uppercase tracking-widest">{results.sub}</div>
+                <div className="[@media(max-height:480px)]:flex items-baseline gap-3">
+                  <div className="font-cond italic font-black uppercase text-3xl [@media(max-height:480px)]:text-2xl text-market">{results.title}</div>
+                  <div className="text-xs text-haze mb-3 [@media(max-height:480px)]:mb-1 uppercase tracking-widest">{results.sub}</div>
+                </div>
+                {results.split && <p className="mb-2 text-sm text-white/90" data-split-word>{results.split.word}</p>}
+                {/* on a phone on its side the run against the best goes beside the classification, so that nothing of it needs a scroll */}
+                <div className={results.split ? '[@media(max-height:480px)]:grid grid-cols-2 gap-6 items-start' : ''}>
                 {results.rows.some(r => r.best !== undefined) ? (
                   /* a lap race: the classification, gaps to the winner, best laps (the race's fastest in purple) */
                   <table className="w-full mb-3 font-cond text-base tabular-nums border-collapse">
@@ -253,6 +258,24 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                     ))}
                   </ol>
                 )}
+                {results.split && (
+                  /* the run against the driver's best under the same rules, sector by sector */
+                  <div className="mb-3 border-t border-line pt-2 [@media(max-height:480px)]:border-0 [@media(max-height:480px)]:pt-0" data-split>
+                    <table className="w-full font-cond text-base tabular-nums border-collapse">
+                      <thead><tr className="font-sans text-[11px] uppercase tracking-widest text-haze"><th className="text-left font-semibold pb-1">{results.split.head}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.now')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.best')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.diff')}</th></tr></thead>
+                      <tbody>
+                        {[...results.split.rows, results.split.total].map((r, i) => (
+                          <tr key={i} className={`border-t border-line [&>td]:py-1 [@media(max-height:480px)]:[&>td]:py-0.5 ${i === 3 ? 'font-extrabold' : ''}`}>
+                            <td>{r.name}</td><td className="text-right">{r.now}</td><td className="text-right text-white/60">{r.best ?? '—'}</td>
+                            <td className={`text-right ${r.good === null ? 'text-white/60' : r.good ? 'text-[#8cff5a]' : 'text-[#ff4d5e]'}`}>{r.diff ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {results.split.earlier && <p className="mt-1 text-xs text-haze">{results.split.earlier}</p>}
+                  </div>
+                )}
+                </div>
                 {reward && (
                   <div className="font-cond text-lg mb-3">
                     {reward.cash > 0 ? <span className="text-market font-extrabold">+${reward.cash.toLocaleString('en-US')}</span> : <span className="text-white/50">{t(lang, 'res.noPrize')}</span>}

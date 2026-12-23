@@ -33,6 +33,7 @@ export function othersView(p: Player, n?: number): Player {
     shareHoldings: {},     // portfolios are private
     accountId: undefined,  // account ids are private
     tester: undefined,     // and so is who is testing
+    ...(p.strip?.bests ? { strip: { ...p.strip, bests: undefined } } : {}), // nobody else's page shows a driver's bests
     orders: [],            // work orders are private
     inventory: p.inventory ? p.inventory.map(c => ({ ...c, buyPrice: 0, recon: 0 })) : [], // so is what was paid and spent
   };

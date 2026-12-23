@@ -2,7 +2,10 @@
    Pure (no I/O): the server calls these on its own player records; applyPayout mutates the Player it is given. */
 import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
 import { OUTRUN_ID, awardFor } from './prizes';
+import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
+import { rulesStamp } from './rules';
 import { routeFor } from './strip/district';
+import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
 import type { Player } from '../types';
 
@@ -41,6 +44,8 @@ export function eventDistance(ev: EventDef): number {
 
 /** The least time an event can take, in seconds from the green light: its distance over VMAX for its type. */
 export function raceFloor(ev: EventDef): number { return eventDistance(ev) / VMAX[ev.type]; }
+/** The most a drift can score: every metre of its route at the best angle under the highest multiplier. */
+export const scoreCap = (ev: EventDef): number => driftCeiling(eventDistance(ev));
 
 /** An event is entered only from inside the Strip, and only once the stage has opened it. */
 export function validateEnter(district: string | undefined, ev: EventDef, stage: number): { ok: true } | { ok: false; reason: string } {
@@ -63,6 +68,7 @@ export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, no
     const floor = raceFloor(ev);
     if (typeof msg.time !== 'number' || !Number.isFinite(msg.time) || msg.time < floor) return { ok: false, reason: 'impossible time' };
     if ((now - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: 'impossible time' };
+    if (ev.type === 'drift' && !(msg.score >= 0 && msg.score <= scoreCap(ev))) return { ok: false, reason: 'impossible score' };
   }
   if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: 'too soon after the last paid event' };
   return { ok: true, pos };
@@ -86,13 +92,23 @@ export function ensureStrip(p: Player): Player {
     const pr = pruneStrip(s as StripRecord);
     if (Object.keys(pr.wins).length !== Object.keys(s.wins).length) s.wins = pr.wins;
     if (Object.keys(pr.best).length !== Object.keys(s.best).length) s.best = pr.best;
+    if ('bests' in s) { const b = cleanBests(pr.bests); if (b) s.bests = b; else delete s.bests; }
   }
   if (typeof p.octane !== 'number' || !Number.isFinite(p.octane)) p.octane = 0;
   if (!Array.isArray(p.stamps)) p.stamps = [];
   return p;
 }
 
-export function applyPayout(player: Player, ev: EventDef, pos: number, failed: boolean, opts: { time?: number | null; carId?: string } = {}): Reward {
+/** The entry a finish asks for (bests.ts); null when it was not driven under this server's rules: a page from before a change of rules is paid, and its result compares with nothing. */
+export function runOf(ev: EventDef, msg: { time: number | null; score: number; rules?: unknown; sec?: unknown }, car?: string): EventBest | null {
+  const r = rulesStamp(ev, routeFor(ev.id)), drift = ev.type === 'drift', v = drift ? Math.round(msg.score) : msg.time;
+  if (msg.rules !== r || typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const sec = readSecs(msg.sec, v, drift);
+  return { r, ...(drift ? { p: v } : { t: v }), ...(sec ? { sec } : {}), ...(car ? { car } : {}) };
+}
+
+/** `run`: the result with its rules, kept as the best there when it is; `time`: that of a page that sends no rules. */
+export function applyPayout(player: Player, ev: EventDef, pos: number, failed: boolean, opts: { time?: number | null; carId?: string; run?: EventBest | null } = {}): Reward {
   ensureStrip(player);
   const rec = player.strip!;
   const stage = stageOf(rec.rep);
@@ -108,7 +124,8 @@ export function applyPayout(player: Player, ev: EventDef, pos: number, failed: b
     else if (ev.type === 'drift') stamps.push('strip:drift');
     rec.wins[ev.id] = (rec.wins[ev.id] || 0) + 1;
   }
-  if (!failed && typeof opts.time === 'number' && Number.isFinite(opts.time)) {
+  if (!failed && opts.run) keepBest(rec, ev, opts.run);
+  else if (!failed && ev.type !== 'drift' && typeof opts.time === 'number' && Number.isFinite(opts.time)) {
     const prev = rec.best[ev.id];
     if (prev == null || opts.time < prev) rec.best[ev.id] = opts.time;
   }

@@ -7,20 +7,39 @@ import { t, type Lang } from '../i18n';
 import { awardFor } from './prizes';
 import { usesLights } from './strip/lights';
 import type { ActiveEvent, EventResults, Standing } from './strip/events';
-import type { ShownResults } from './driveUi';
+import { worthOf, type EventBest } from './bests';
+import { compareSecs, diffText, isGain } from './strip/splits';
+import type { ShownResults, SplitCard, SplitRow } from './driveUi';
 
 const ordinal = (n: number) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 
-/** `run`: the driver's stage and the car's style as the race ended, and whether it was practice: with it the card says
- *  what the finish pays by the prize rule, or in practice what a win in a paid race pays (a rental has no style). */
-export function shownResults(r: EventResults, lang: Lang, run?: { stage: number; style: number; practice: boolean }): ShownResults {
+/** What a run is set against: the driver's best under today's rules, and the latest best of earlier ones. `practice`: the run itself counts for nothing. */
+export type Against = { now: EventBest | null; earlier: EventBest | null; practice?: boolean };
+/** The run against the best under the same rules (`now`), sector by sector: which one gained the most, which lost the most. `earlier`: the latest best of other rules, shown beside it and compared with nothing. */
+export function splitCard(r: EventResults, lang: Lang, best: Against): SplitCard | undefined {
+  const run = r.run, points = r.type === 'drift', v = points ? r.score : r.time; if (!run || v === null || (best.practice && !best.now)) return undefined; // practice sets no best, so without one there is nothing to say
+  const fmt = (x: number) => points ? Math.round(x).toLocaleString('en-US') : fmtT(x), b = best.now, w = b ? worthOf(r.ev, b) : null, cmp = b?.sec ? compareSecs(run.sec, b.sec, points) : null;
+  const row = (name: string, now: number, was: number | null | undefined): SplitRow => { const d = was == null ? null : now - was, txt = d === null ? null : diffText(d, points); return { name, now: fmt(now), best: was == null ? null : fmt(was), diff: txt, good: txt === null || !/^[+−]/.test(txt) ? null : isGain(d!, points) }; };
+  const total = row(t(lang, 'split.run'), v, w), say = (k: string, i: number) => t(lang, k).replace('{n}', String(i + 1)).replace('{d}', diffText(cmp!.diff[i], points)), isNew = !best.practice && (w === null || total.good === true);
+  // the sentence is about the sector that decided it: the one that gained the most in a better run, the one that lost the most in a worse one
+  const at = !cmp ? null : total.good === true ? cmp.gained : cmp.lost ?? cmp.gained;
+  const word = [isNew ? t(lang, w === null && best.earlier ? 'split.first' : 'split.new') : '', at === null ? '' : say(at === cmp!.gained && (total.good === true || cmp!.lost === null) ? 'split.gained' : 'split.lost', at)].filter(Boolean).join(' ') || t(lang, 'split.same');
+  const old = best.earlier && (points && best.earlier.p != null ? fmt(best.earlier.p) : best.earlier.t != null ? fmtT(best.earlier.t) : null);
+  return { head: t(lang, 'split.title'), rows: run.sec.map((x, k) => row(t(lang, 'split.sector').replace('{n}', String(k + 1)), x, b?.sec?.[k])), total, word, earlier: old ? t(lang, 'split.earlier').replace('{v}', old) : null };
+}
+
+/** `paid`: the driver's stage and the car's style as the race ended, and whether it was practice: with it the card says what the
+ *  finish pays by the prize rule, or in practice what a win in a paid race pays (a rental has no style). `best`: what the run is
+ *  set against (a solo race); without it the card has no such part. */
+export function shownResults(r: EventResults, lang: Lang, { paid, best }: { paid?: { stage: number; style: number; practice: boolean }; best?: Against } = {}): ShownResults {
   const laps = usesLights(r.type);
   const bests = r.list.map(p => p.best).filter((b): b is number => b != null && Number.isFinite(b));
   const fastest = bests.length ? Math.min(...bests) : null;
   const title = r.failed ? r.failed : r.pos === 1 ? t(lang, 'res.won') : t(lang, 'res.place').replace('{n}', lang === 'en' ? ordinal(r.pos) : String(r.pos));
   return {
     title, sub: `${EV_NAME[r.type]} · ${r.ev.name}`, pos: r.pos, failed: r.failed,
-    ...(run ? { practice: run.practice, pays: (run.practice ? awardFor(r.ev, 1, run.stage, 0) : awardFor(r.ev, r.pos, run.stage, run.style, !!r.failed)).cash } : {}),
+    ...(paid ? { practice: paid.practice, pays: (paid.practice ? awardFor(r.ev, 1, paid.stage, 0) : awardFor(r.ev, r.pos, paid.stage, paid.style, !!r.failed)).cash } : {}),
+    ...(best && r.run ? { split: splitCard(r, lang, best) } : {}),
     rows: r.list.map((p, i) => {
       const txt = r.type === 'drift' ? (p.score ?? 0).toLocaleString('en-US') : p.ft != null ? fmtT(p.ft) + (p.estimated ? '*' : '') : t(lang, 'strip.ch.dnf');
       const name = p.me ? t(lang, 'res.you') : p.name, me = !!p.me;

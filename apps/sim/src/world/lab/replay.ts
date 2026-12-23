@@ -52,7 +52,7 @@ export function whyNot(t: Trace): string | null {
 /** The whole race again from its seed: the same controls, the same rivals, the same rules. The world it ends in has the results. */
 export function rerace(t: Trace): { world: LabWorld; difference: Difference } {
   const why = whyNot(t); if (why) throw new Error('this race cannot be run again: ' + why);
-  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage }), d = start();
+  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round }), d = start();
   for (const b of t.blocks) for (let i = 0; i < b.n; i++) { const I = inputAt(b, i, true); w.hands = () => I; w.play(STEP); compare(d, b, i, w.D.V); }
   return { world: w, difference: d };
 }

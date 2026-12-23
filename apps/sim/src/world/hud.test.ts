@@ -4,6 +4,8 @@ import { carParams, makeVehicle, resetVehicle } from './physics';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF } from './data';
 import { makeAI } from './strip/ai';
 import { buildRoute } from './strip/routes';
+import { Splits, cutsOf } from './strip/splits';
+import { backIn, type Outrun } from './strip/outrun';
 import { RaceTiming } from './strip/timing';
 import type { ActiveEvent } from './strip/events';
 
@@ -187,5 +189,18 @@ describe('the minimap roads', () => {
   it('closes a loop that is all in range', () => {
     const { g, ops } = rec(); nearPolyline(g, [[0, 0], [10, 0], [10, 10]], true, 0, 0, 600);
     expect(ops).toEqual(['M0', 'L10', 'L10', 'Z']);
+  });
+});
+
+describe('the best run and the outrun on the HUD', () => {
+  const r = buildRoute([[0, 0], [0, 900]], false, [0, 450, 900]);
+  it('shows the difference from the best run for a moment after a cut, green or red, and nothing without a best', () => {
+    const S = new Splits(cutsOf(r)); S.step(299, 9.99); S.step(301, 10.01); const a = { type: 'sprint', state: 'race', route: r, racers: [], laps: 1, pLap: 0, pCp: 1, time: 11, cutAt: 10, pS: 330, pFt: null, lit: 0, net: null, drift: {}, splits: S, timing: new RaceTiming(r.len, false) } as unknown as ActiveEvent;
+    const draw = (best: number[] | null, time = 11, lang?: 'en' | 'es') => { const log: unknown[][] = [], { canvas, texts } = stubCanvas(1280, 720, 0, log); new Hud(canvas).draw(state({ event: { ...a, time } as ActiveEvent, best, lang })); return { texts, green: log.some(c => c[0] === 'set:fillStyle' && c[1] === '#8cff5a'), red: log.some(c => c[0] === 'set:fillStyle' && c[1] === '#ff4d5e') }; };
+    expect(draw([10.5, 15, 20, 30]).texts).toContain('−0.50'); expect(draw([9.7, 15, 20, 30]).texts).toContain('+0.30'); expect(draw([10.5, 15, 20, 30], 12.6).texts.some(x => /^[−+]\d+\.\d\d$/.test(x))).toBe(false); expect(draw(null).texts.some(x => /^[−+]\d+\.\d\d$/.test(x))).toBe(false);
+  });
+  it('an outrun: the metres to its finish, and off the road the seconds left to get back, in the page\'s language', () => {
+    const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: 25 } as unknown as Outrun, draw = (off: number, lang: 'en' | 'es') => { const { canvas, texts } = stubCanvas(); new Hud(canvas).draw(state({ outrun: { ...o, off } as Outrun, lang })); return texts; };
+    expect(draw(0, 'en')).toContain('FINISH · 500 m'); expect(draw(0, 'es')).toContain('META · 500 m'); expect(backIn({ ...o, off: 3 } as Outrun)).toBe(5); expect(draw(3, 'en').some(x => x.startsWith('BACK TO THE ROUTE: 5 · '))).toBe(true); expect(draw(3, 'es').some(x => x.startsWith('VUELVA A LA RUTA: 5 · '))).toBe(true); expect(draw(0, 'en').some(x => x.startsWith('OUTRUN KIRA'))).toBe(true);
   });
 });

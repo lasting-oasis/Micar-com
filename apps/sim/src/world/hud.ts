@@ -6,7 +6,10 @@
 // (physics space), as in Night Tuner. The full-screen map (M) is StripScene.drawMapInto, not here.
 import { clamp, type Vehicle } from './physics';
 import { EV_COL, type EventDef } from './data';
-import { cpPoint, type Pt } from './strip/routes';
+import { cpPoint, routePoint, type Pt } from './strip/routes';
+import { backIn } from './strip/outrun';
+import { splitCue } from './strip/splits';
+import { t, type Lang } from '../i18n';
 import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
 import { LINE, PANEL, drawRaceHud, drawRouteMap, panel, raceLayout, raceView } from './raceHud';
@@ -20,6 +23,8 @@ export type HudState = {
   /** the active event's standings, leader first (EventRunner's sorted list); [] when none */
   standings: Standing[];
   outrun: Outrun | null;
+  /** the best solo run's value at each cut (ghostStore.ts), for the difference shown as the player passes one */
+  best?: readonly number[] | null;
   gps: HudGps | null;
   /** the roads to stroke on the minimap (the hub's, or the circuit's centre line) */
   roads: readonly { pts: Pt[]; loop: boolean; width: number }[];
@@ -193,17 +198,22 @@ export class Hud {
       hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText('OUTRUN ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
     }
     /* checkpoint / gps arrow */
-    let tx = 0, tz = 0, label = '', has = false;
+    let tx = 0, tz = 0, label = '', has = false, toGo: number | null = null;
+    const cue = s.best && a && !a.net && a.state === 'race' ? splitCue(a.splits.at, s.best, a.time - a.cutAt, a.type === 'drift') : null; // for 2.5 s after each checkpoint and sector: ahead of the best run, or behind it
     if (a && a.state === 'race' && a.type !== 'drag') { const k = a.pCp % a.route.cps.length; const p = cpPoint(a.route, k); tx = p.x; tz = p.z; label = k === 0 ? 'FINISH LINE' : 'CHECKPOINT'; has = true; }
+    else if (!a && outrun && outrun.state === 'run') { // along the agreed road, whatever way the player is off it
+      const at = outrun.at ?? outrun.A.s, q = routePoint(outrun.route, Math.min(outrun.finish, at + 40)), back = backIn(outrun), lang: Lang = s.lang ?? 'en'; tx = q.x; tz = q.z; has = true;
+      label = back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)); if (back === null) toGo = Math.max(0, outrun.finish - at);
+    }
     else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, ax = lay ? lay.arrow.x : HW / 2, ay = lay ? lay.arrow.y : ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : ty + (small ? 34 : 46) + inset;
       const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz); const an = Math.atan2(dx, dz) - PV.h, k = lay?.cueIn ? .8 : 1;
       hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore();
-      hx.font = Fo.sub; hx.fillStyle = INK;
+      hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK; const far = cue ? cue.txt : distStr(toGo ?? dist, units);
       // on a phone the arrow rides in the race timer's first row, with just the distance beside it
-      if (lay?.cueIn) { hx.textAlign = 'left'; hx.fillText(distStr(dist, units), ax + 16, ly); }
-      else { hx.textAlign = 'center'; hx.fillText(label + ' · ' + distStr(dist, units), ax, ly); }
+      if (lay?.cueIn) { hx.textAlign = 'left'; hx.fillText(far, ax + 16, ly); }
+      else { hx.textAlign = 'center'; hx.fillText(cue ? far : label + ' · ' + far, ax, ly); }
       hx.textAlign = 'left';
     }
     /* drag tach */

@@ -36,7 +36,7 @@ export class LiveRecording {
   private begin(D: Driver): void {
     const w = this.what(), a = this.event;
     this.D = D; this.P = D.V.P;
-    D.trace = this.rec = new Recorder(headerOf({ test: a ? a.ev.id : 'drive', car: D.V.P.spec, ...w, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: a ? this.seed : null, people: a?.net?.others.length ?? 0 }), D.V, a ? Math.max(600, this.seconds) : this.seconds);
+    D.trace = this.rec = new Recorder(headerOf({ test: a ? a.ev.id : 'drive', car: D.V.P.spec, ...w, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: a ? this.seed : null, ...(a ? { grid: a.slot, round: a.round } : {}), people: a?.net?.others.length ?? 0 }), D.V, a ? Math.max(600, this.seconds) : this.seconds);
     this.rec.hold(a?.state === 'count');
   }
   /** An event is about to line up: from here on the race's chance is a seed the recording has. */

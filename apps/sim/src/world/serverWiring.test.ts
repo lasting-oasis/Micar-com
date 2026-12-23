@@ -13,6 +13,9 @@ import { io as connect, type Socket } from 'socket.io-client';
 import { signMagic, signSession } from './accounts';
 import { EVENTS, freshStrip, stageOf } from './data';
 import { partPrice } from './payout';
+import { rulesStamp } from './rules';
+import { TRACKS, routeFor } from './strip/district';
+import { readTrackSync, setTrackDir } from './strip/districtNode';
 import { RENTAL_DENIED, STRIP_LIMIT, VISITOR_DENIED } from './stripFlow';
 import { CLAIM_LATE_S, SLOT_COLORS, type RoomView } from './race';
 import { TESTER_MONEY, TESTER_REFUSED, TESTER_REP } from './tester';
@@ -24,6 +27,7 @@ const ACCOUNT = 'acct-wiring';
 const BAY = 'acct-bay';
 const JUNK = 'acct-junk';
 const CASH = 'acct-cash';
+const BEST = 'acct-best';
 const TESTER = 'wiring-tester-key'; // a throwaway tester key for this child process, not a real secret
 let child: ChildProcess;
 let dir: string;
@@ -61,6 +65,7 @@ beforeAll(async () => {
   writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market: [auctionCar], accounts: {
     [JUNK]: { id: JUNK, identities: [{ kind: 'email', email: 'junk@example.com' }], player: junk, createdAt: 1 },
     [CASH]: { id: CASH, identities: [{ kind: 'email', email: 'cash@example.com' }], player: cash, createdAt: 1 },
+    [BEST]: { id: BEST, identities: [{ kind: 'email', email: 'best@example.com' }], player: { ...cash, name: 'Best', strip: { ...freshStrip(), best: { harbour_drift: 52.4 } }, inventory: [{ ...bayCar, id: 'car-best', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] }, createdAt: 1 },
     [ACCOUNT]: { id: ACCOUNT, identities: [{ kind: 'email', email: 'saved@example.com' }], player: saved, createdAt: 1 },
     [BAY]: { id: BAY, identities: [{ kind: 'email', email: 'bay@example.com' }], player: bay, createdAt: 1 },
   } }));
@@ -207,6 +212,20 @@ describe('server wiring', () => {
     expect(out).toContain(`finish_event refused: ${gi.id} no live entry`); // refused for the reset, not the clock
     await close(g);
   }, 30_000);
+
+  it("a drift's best points are kept with the account, under their rules, and shown to nobody else", async () => {
+    setTrackDir(path.join(APP, 'public', 'strip', 'tracks')); for (const t of TRACKS) readTrackSync(t.id);
+    const ev = EVENTS.find(e => e.id === 'harbour_drift')!, rules = rulesStamp(ev, routeFor(ev.id)), sec = [4000, 6000, 5000], mine = [{ r: rules, p: 15000, sec, car: 'Toyota Camry' }];
+    const s = client(), g = client(), si = await join(s, { mode: 'session', session: signSession(BEST, Date.now(), SECRET) }), gi = await join(g, { mode: 'guest', name: 'Watcher' });
+    s.emit('sync_car_pos', { carId: 'car-best', district: 'strip' }); s.emit('enter_event', { eventId: ev.id });
+    await new Promise(r => setTimeout(r, 17_500)); // the countdown and the least time the road takes
+    const paid = next<any>(s, 'event_result'), seen = next<any>(s, 'update', u => !!u.players?.[si.id]?.strip?.bests), other = next<any>(g, 'update', u => !!u.players?.[si.id]?.strip?.wins?.harbour_drift);
+    s.emit('finish_event', { eventId: ev.id, pos: 1, time: 14.5, score: 15000, failed: false, rules, sec });
+    await paid; expect((await seen).players[si.id].strip.bests).toEqual({ harbour_drift: mine }); expect((await other).players[si.id].strip.bests).toBeUndefined(); expect(gi.id).not.toBe(si.id);
+    await close(s, g);
+    const s2 = client(), again = await join(s2, { mode: 'session', session: signSession(BEST, Date.now(), SECRET) }); expect(again.state.players[again.id].strip.bests).toEqual({ harbour_drift: mine }); expect(again.state.players[again.id].strip.best).toEqual({ harbour_drift: 52.4 }); // the old time stays what it was
+    await close(s2);
+  }, 60_000);
 
   it('a good session for an account this server lost joins as a guest, with a notice', async () => {
     const g = client();

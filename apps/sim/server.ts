@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { GameState, Car, Player, FractionalVehicle, FUEL_PRICE_PER_UNIT } from './src/types.js';
 import { EVENTS, carState, freshStrip, getV, isOwned, okey, stageOf, withV, type PartValue } from './src/world/data.js';
-import { applyPayout, clampTune, ensureStrip, outrunEvent, partPrice, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, type EventEntry } from './src/world/payout.js';
+import { applyPayout, runOf, clampTune, ensureStrip, outrunEvent, partPrice, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, type EventEntry } from './src/world/payout.js';
 import { MECHANIC_LIB, BODY_LIB } from './src/constants.js';
 import { CAR_CATALOG } from './src/carCatalog.js';
 import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrder } from './src/bay/order.js';
@@ -1449,7 +1449,8 @@ io.on('connection', (socket) => {
           return;
       }
       const ev = EVENTS.find(e => e.id === entry!.eventId)!;
-      const r = applyPayout(player, ev, v.pos, !!msg.failed, { time: msg.time, carId: entry!.carId });
+      const rented = player.inventory.find(c => c.id === entry!.carId), run = msg.failed ? null : runOf(ev, { time: msg.time ?? null, score: Number(msg.score) || 0, rules: msg.rules, sec: msg.sec }, rented ? rented.make + ' ' + rented.model : undefined);
+      const r = applyPayout(player, ev, v.pos, !!msg.failed, { time: msg.rules === undefined ? msg.time : null, carId: entry!.carId, run }); // the old single best is an old page's: one that sends its rules has an entry under them
       if (r.cash || r.octane || r.rep) lastPaidAt.set(socket.id, now);
       endEvent(socket.id, entry!.carId); // after the payout: the style bonus read the rental's build
       persistAccount(player);
