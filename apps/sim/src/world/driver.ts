@@ -25,6 +25,10 @@ export const CRASH_STEPS = 18;
 /** Fuel: 0.0009 of the 100-unit tank per second at full throttle, plus 0.00004 units per second per m/s. */
 export const FUEL_PER_THR = 0.0009 * 100, FUEL_PER_MS = 0.00004;
 
+/** What is in the tank as a race starts. Your own car starts on what it has (what a run burns stays burnt; a restart takes the run
+ *  back, and so its fuel). A rented, lent or test car starts every race full: its driver has nowhere to fill it. */
+export const startFuel = (tank: number, lent: boolean): number => (lent ? 100 : tank);
+
 export type DriveState = { cfg: CarCfg; tune: Tune };
 export type DriveOpts = {
   drift: boolean;

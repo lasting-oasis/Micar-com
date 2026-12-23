@@ -16,7 +16,8 @@ import { createFurnitureKit } from './scene/world/furniture';
 import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, townCollider, type DriveOpts } from './world/driver';
+import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, startFuel, townCollider, type DriveOpts } from './world/driver';
+import { WITHDRAW_S, afterAway } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
@@ -560,13 +561,22 @@ export function VanillaThreeScene() {
         const releaseAllKeys = () => { (Object.keys(keys) as (keyof typeof keys)[]).forEach(k => { keys[k] = false; }); };
         // A hidden tab draws no frames, so the car and the computer's races stand still until it is shown again. No key or
         // press is held over, a race against the computer comes back paused, and the time away is not driven (nor counted as
-        // lost). A race of people runs on: its clock is the room's. (`im`, `audio` and `strip` are made further down.)
+        // lost). A race of people runs on, as its clock is the room's: away.ts says what becomes of the driver.
+        // (`im`, `audio` and `strip` are made further down.)
+        let hiddenAt = 0, awayTimer = 0;
         const handleVisibility = () => {
+             const a = district === 'strip' ? strip?.runner.active : null;
              if (document.hidden) {
-                  releaseAllKeys(); im.releaseAll(); audio.suspend();
-                  const a = district === 'strip' ? strip?.runner.active : null;
-                  if (a && !a.net && !a.results && !resultsShown) paused = true;
-             } else { clock.getDelta(); audio.wake(); }
+                  hiddenAt = performance.now(); releaseAllKeys(); im.releaseAll(); im.clearEdges(); audio.suspend();
+                  if (a?.net) awayTimer = window.setTimeout(withdraw, WITHDRAW_S * 1000);
+                  else if (a && !a.results && !resultsShown) paused = true;
+             } else {
+                  window.clearTimeout(awayTimer); clock.getDelta(); audio.wake();
+                  const s = (performance.now() - hiddenAt) / 1000, what = a?.net && driver ? afterAway(s) : 'drive';
+                  if (what === 'withdraw') withdraw(); // (a browser may freeze the timer of a page it has put to sleep)
+                  // on the grid the car still stands in its place; a drag runs on, as there is no way back onto its strip
+                  else if (what === 'rejoin' && a!.state === 'race' && a!.type !== 'drag') { respawn(strip!, driver!); say(t(getLang(), 'strip.away.back').replace('{s}', String(Math.round(s)))); }
+             }
         };
         window.addEventListener('blur', releaseAllKeys);
         document.addEventListener('visibilitychange', handleVisibility);
@@ -737,7 +747,7 @@ export function VanillaThreeScene() {
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel ?? 100; chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
+            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
@@ -756,6 +766,12 @@ export function VanillaThreeScene() {
         });
         // a drag can blow the engine: it is fixed when the run is over (the event's cleanup does not touch the car)
         const mendEngine = () => { if (driver) { driver.V.blown = false; driver.V.overRev = 0; } };
+        /** Out of a race of people after too long away (away.ts): the pause menu's Quit, and the reason in words. */
+        const withdraw = () => {
+            const a = strip?.runner.active; if (!driver || !a?.net || a.state === 'done') return;
+            strip!.runner.quit(); mendEngine(); chase.reset(driver.V); paused = false;
+            say(t(getLang(), 'strip.away.out').replace('{s}', String(WITHDRAW_S)), true, true);
+        };
         const closeResults = () => {
             resultsShown = false;
             useDriveUi.setState({ results: null, returned: null });
@@ -1133,7 +1149,7 @@ export function VanillaThreeScene() {
             const racesOpen = useDriveUi.getState().racesOpen;
             const frozen = garageOpen || paused || resultsShown || !!S?.mapOpen || racesOpen;
             let I: Input = NO_INPUT;
-            if (!frozen) { I = im.build(); legacyInput(I); } else im.actions.clear(); // a press on a menu is not for the car
+            if (!frozen) { I = im.build(); legacyInput(I); } else im.dropPresses(); // a press on a menu is not for the car
             if (E.camera) chase.cycle();
             if (E.horn) audio.sfx('horn');
             if (E.lights) V.lights = !V.lights;
@@ -2068,7 +2084,7 @@ export function VanillaThreeScene() {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
             window.removeEventListener('blur', releaseAllKeys);
-            document.removeEventListener('visibilitychange', handleVisibility);
+            document.removeEventListener('visibilitychange', handleVisibility); window.clearTimeout(awayTimer);
             unsubscribeGraphics();
             for (const e of WAKE_EVENTS) window.removeEventListener(e, resumeAudio, true);
             if (audioDebug) { window.clearInterval(audioDebugTimer); audioDebug.remove(); }

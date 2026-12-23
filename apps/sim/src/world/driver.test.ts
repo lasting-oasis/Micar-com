@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, townCollider, type DriveEvent, type DriveOpts } from './driver';
+import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, startFuel, townCollider, type DriveEvent, type DriveOpts } from './driver';
 import { ARCHETYPES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { NO_INPUT, type Input, type PerfCfg } from './physics';
 
@@ -21,6 +21,9 @@ describe('Driver', () => {
     const seen: boolean[] = [];
     d.stepFrame(0.05, { ...NO_INPUT, manual: true, shiftUp: true }, { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0, map: (I) => { seen.push(I.shiftUp); return I; } });
     expect(seen.filter(Boolean).length).toBe(1);
+  });
+  it('a race starts on a full tank in a rented, lent or test car, and on what is in it in your own', () => {
+    expect(startFuel(37, true)).toBe(100); expect(startFuel(37, false)).toBe(37); expect(startFuel(0, false)).toBe(0);
   });
   it('rebuild keeps the car where it is', () => {
     const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 3, z: 4, h: 1 });

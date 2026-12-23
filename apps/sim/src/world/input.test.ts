@@ -76,6 +76,22 @@ describe('InputMap', () => {
     im.pointerMove(3, 'left'); expect(im.build().steer).toBe(0); // the forgotten finger presses nothing until it is lifted and put down again
   });
 
+  it('a key still held down when the window comes back drives again, but is no new press: only a fresh one changes gear', () => {
+    const im = new InputMap({ manual: () => true, hydraulics: () => false }), key = (code: string, repeat = false) => im.onKeyDown({ code, repeat, preventDefault() {} } as unknown as KeyboardEvent);
+    key('KeyW'); key('ShiftLeft'); expect(step(im)).toMatchObject({ fwd: 1, shiftUp: true });
+    im.releaseAll(); im.clearEdges();                       // the window lost the focus: the browser says nothing of the keys
+    key('KeyW', true); key('ShiftLeft', true); key('ArrowLeft', true); // it is back, and the keys that never came up repeat
+    expect(step(im)).toMatchObject({ fwd: 1, steer: -1, shiftUp: false }); expect(im.edge.laneL).toBe(false);
+    im.onKeyUp({ code: 'ShiftLeft' } as unknown as KeyboardEvent); key('ShiftLeft'); expect(step(im).shiftUp).toBe(true);
+  });
+
+  it('what is tapped on a card (a pause, the map, the results) is not for the car when it closes', () => {
+    const im = new InputMap({ manual: () => true, hydraulics: () => true });
+    touchSticks.shiftUp = 2; touchSticks.laneL = true; im.actions.shift(-1); im.actions.hop(); im.keys.fwd = true;
+    im.dropPresses();
+    expect(step(im)).toMatchObject({ fwd: 1, shiftUp: false, shiftDn: false, hop: false }); expect(im.edge.laneL).toBe(false);
+  });
+
   it('hydraulics take the arrows off the car and hop needs the kit', () => {
     let kit = true;
     const im = new InputMap({ manual: () => false, hydraulics: () => kit });

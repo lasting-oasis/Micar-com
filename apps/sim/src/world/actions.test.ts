@@ -76,6 +76,12 @@ describe('the presses the car has not taken yet', () => {
     expect(changes).toBe(1); expect(d.V.gear).toBe(3); expect(d.actions.waiting).toBe(0);
   });
 
+  it('two taps at the best revs are two gears and one perfect shift: the second is judged by the revs of the gear it leaves, not by those the engine was held at', () => {
+    const d = drive(), I = { ...manual, fwd: 1 }; for (let i = 0; i < 4000 && d.V.rpm < d.V.P.redline * .95; i++) d.stepFrame(STEP, I, OPTS);
+    d.actions.shift(1); d.actions.shift(1);
+    for (let i = 0; i < 120 && d.V.gear < 3; i++) d.stepFrame(STEP, I, OPTS);
+    expect(d.V.gear).toBe(3); expect(d.V.perfectN).toBe(1);
+  });
   it('only one press waits: a second the same way is refused and counted', () => {
     const d = drive(); for (let i = 0; i < 3; i++) d.actions.shift(1);
     const kinds: string[] = []; for (let i = 0; i < 120; i++) for (const e of d.stepFrame(1 / 60, manual, OPTS).events) kinds.push(e.kind);

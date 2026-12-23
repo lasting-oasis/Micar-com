@@ -174,6 +174,9 @@ export class InputMap {
   /** every edge, whatever edges there are (one left out would fire on every frame after its key) */
   clearEdges(): void { const e = this.edge as unknown as Record<string, boolean>; for (const k in e) e[k] = false; }
 
+  /** Forget every press not taken yet, and keep what is held: a card is up (a pause, the map, the results), and a tap on it is not for the car when it closes. */
+  dropPresses(): void { this.actions.clear(); Object.assign(touchSticks, { shiftUp: 0, shiftDn: 0, laneL: false, laneR: false }); this.edge.laneL = this.edge.laneR = false; }
+
   /** Release every held key and button, and forget the presses still waiting (blur, pause). */
   readonly releaseAll = (): void => { for (const k in this.keys) this.keys[k] = false; for (const k in this.touch) this.touch[k] = false; this.fingers.clear(); this.paint(); releaseSticks(); this.driftWas = false; this.actions.clear(); };
 
@@ -181,7 +184,8 @@ export class InputMap {
     if (typingTarget(e.target)) return;
     const k = KM[e.code];
     if (k) {
-      if (!this.keys[k]) {
+      if (e.repeat) this.keys[k] = true; // still held: after the window lost the focus the repeats are all that says so, and a held key is no new press
+      else if (!this.keys[k]) {
         this.keys[k] = true;
         if (k === 'shiftK') this.actions.shift(1);
         if (k === 'ctrlK') this.actions.shift(-1);

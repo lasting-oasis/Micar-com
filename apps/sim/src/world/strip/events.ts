@@ -138,7 +138,7 @@ export class EventRunner {
     if (usesLights(ev.type)) {
       if (net) { a.hold = NET_HOLD_S; a.countLen = LIGHTS; } // lit stays null until the server has named the green
       else { a.hold = soloHold(rnd); a.countLen = soloCountLen(a.hold); a.goIn = a.countLen; a.lit = 0; }
-    } else if (!net) { fx.banner('3'); fx.sfx('beep'); } // a challenge counts only once the server has named the green light
+    } else if (!net) { a.lastB = '3'; fx.banner('3'); fx.sfx('beep'); } // a challenge counts only once the server has named the green light
   }
   /** A person in a challenge, on their grid place: a racer this browser never drives (the scene places it from the network). */
   private addPerson(a: ActiveEvent, o: NetField['others'][number], at: { x: number; z: number }, dir: number): void {

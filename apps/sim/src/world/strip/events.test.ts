@@ -60,6 +60,10 @@ describe('strip events', () => {
       expect(fx.banners.filter(b => ['3', '2', '1', 'GO'].includes(b))).toEqual([]);
     } finally { rnd.mockRestore(); }
   });
+  it('a drag counts 3, 2, 1, GO: each shown once, with one beep each and the horn', () => {
+    const r = runner(drag), fx = r.fx as StubFx; r.start(drag); expect(countBegun(r.active!)).toBe(true); tick(r, 3.2);
+    expect(r.active!.state).toBe('race'); expect(fx.banners).toEqual(['3', '2', '1', 'GO']); expect(fx.sounds).toEqual(['beep', 'beep', 'beep', 'go']);
+  });
   it('the camera sweep follows the lights', () => {
     const rnd = vi.spyOn(Math, 'random').mockReturnValue(0);
     try {

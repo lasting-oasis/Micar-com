@@ -1,0 +1,8 @@
+/* What becomes of a race of people when a driver's page was hidden for a while: another tab, a call taken, the phone asleep.
+   Against the computer the race waits (the scene pauses it as the page is hidden). Against people it cannot, as the race clock is
+   everybody's: a glance away costs only its own seconds, a longer absence puts the car back on the road standing (what R does),
+   and past WITHDRAW_S the driver is out, as if they had quit. WITHDRAW_S is the patience the room already has for a page that does
+   not load (LOAD_TIMEOUT_MS, race.ts) and is shorter than the 45 s after which the server drops a silent connection, so the rule
+   decides and not the network. Only time hidden counts: a page that is busy (a circuit loading) stops for seconds too. */
+export const REJOIN_S = 3, WITHDRAW_S = 30;
+export const afterAway = (s: number): 'drive' | 'rejoin' | 'withdraw' => (s > WITHDRAW_S ? 'withdraw' : s > REJOIN_S ? 'rejoin' : 'drive');
