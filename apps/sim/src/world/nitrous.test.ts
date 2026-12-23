@@ -77,6 +77,7 @@ describe('put somewhere, and started', () => {
     for (const k of Object.keys(o)) { if (k === 'P' || k === 'hyd') continue; if (typeof o[k] === 'number') o[k] = (o[k] as number) + .7; else if (typeof o[k] === 'boolean') o[k] = !o[k]; }
     V.gear = 4; V.nos = 1.5; V.nosDry = true; V.nosFires = 9; V.perfectN = 2; V.perfectT = .8; V.revHold = .2; V.placed = 3;
     for (const k of Object.keys(V.hyd) as (keyof Vehicle['hyd'])[]) V.hyd[k] = .4;
+    V.on.fill('gravel'); Object.assign(V.ground, { f: .5, r: .5, drag: .15 });
     return V;
   };
   /** the fields in which `a` differs from a car fresh from the factory standing at the same place */

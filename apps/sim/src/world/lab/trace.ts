@@ -3,7 +3,7 @@
    when asked for (`__micar.record()` in the browser, the lab in node), holds the last two minutes, stays on the machine, and has the
    car, its set-up and the controls in it: nothing about who drove, no messages and no account. */
 import { STEP, type DriveTrace } from '../driver';
-import { PHYSICS_VERSION, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
+import { PHYSICS_VERSION, copyState, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
 
 export const TRACE_VERSION = 1;
 export type TraceHeader = {
@@ -49,7 +49,7 @@ export const BLOCK_STEPS = Math.round(10 / STEP);
 /** what a block may hold of the rest: a recording never grows past its size, whatever happens in it */
 const MAX_EVENTS = 2000, MAX_FRAMES = 4000, MAX_BLOCKS = 200;
 
-const snapshot = (V: Vehicle): Omit<Vehicle, 'P'> => { const { P: _P, ...s } = V; return { ...s, hyd: { ...V.hyd } }; };
+const snapshot = (V: Vehicle): Omit<Vehicle, 'P'> => { const { P: _P, ...s } = V; return copyState(s); };
 
 export class Recorder implements DriveTrace {
   private blocks: Block[] = [];

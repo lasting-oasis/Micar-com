@@ -1096,7 +1096,7 @@ export function VanillaThreeScene() {
         const stripOpts: DriveOpts = {
             drift: false, fuel: fuelNow, burn: burnFuel,
             map: (I, dt) => strip!.sim.drive.map(I, dt),
-            collide: V => strip!.sim.drive.collide(V),
+            collide: (V, T) => strip!.sim.drive.collide(V, T),
             after: (V, dt, behind) => { if (stripLive && !resultsShown) strip!.sim.drive.after(V, dt, behind); },
         };
         const NONE: never[] = [];

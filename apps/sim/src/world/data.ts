@@ -1,8 +1,10 @@
 /* Night Tuner 03-data.js — cars, parts, tuning, events — ported as typed data.
    The car lot becomes body-style archetypes that real cars (carSpecs.ts) are scaled onto;
    the localStorage save becomes StripRecord. Prices are dollars, unchanged. */
-import { carParams, simStats, type PerfCfg, type Tune, type VehicleSpec } from './physics';
-import { getCarSpec, hasModelSpec, type CarSpec } from '../carSpecs';
+import type { PerfCfg, Tune, VehicleSpec } from './physics';
+import { fitCar, madeFrom, type VehicleRow } from './fit';
+import table from './vehicles.json';
+import { getCarSpec, hasModelSpec, modelKey, type CarSpec } from '../carSpecs';
 import { rowByGameName } from '../carModels';
 import type { TrackId } from './strip/district';
 
@@ -195,34 +197,14 @@ export const STYLE_CHASSIS: Record<BodyStyle, { gripMul: number; h?: number }> =
   suv: { gripMul: .94, h: .58 }, van: { gripMul: .92, h: .60 }, truck: { gripMul: .90, h: .62 },
 };
 
-const stockStats = (s: VehicleSpec) => simStats(carParams(s, STOCK_CFG.perf, TUNE_DEF));
-
-/** Fit an archetype to a real car: its mass and drive, then gearing to its top speed and torque to its 0-60. */
-export function fitSpec(base: VehicleSpec, real: CarSpec): VehicleSpec {
-  const out: VehicleSpec = { ...clone(base), mass: real.weightLb * 0.4536, drive: real.drive === '4WD' ? 'AWD' : real.drive };
-  if (/Hybrid/.test(real.engine)) out.redline = 6000; else if (/V8/.test(real.engine)) out.redline = 6200; else if (/Turbo/.test(real.engine)) out.redline = 6500;
-  const baseFin = out.fin, baseTq = clone(base.tq) as Torque;
-  const topTarget = real.topSpeedMph * 1.609, t100Target = real.zeroToSixty + 0.3;
-  const t100Of = (s: VehicleSpec) => stockStats(s).t100 ?? 1e9;
-  // Start the torque at the real horsepower so the gearing fit sees a realistically powered car.
-  let lo = 0.1, hi = 6;
-  for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (stockStats({ ...out, tq: scaleTq(baseTq, mid) }).hp < real.hp) lo = mid; else hi = mid; }
-  out.tq = scaleTq(baseTq, (lo + hi) / 2);
-  /** Smallest torque multiplier that reaches the 0-100 target; a launch is traction-limited past some torque, so a target below that plateau asks for the plateau, not for endless torque. */
-  const fitTorque = (s: VehicleSpec): VehicleSpec => {
-    const goal = Math.max(t100Target, t100Of({ ...s, tq: scaleTq(baseTq, 8) }) * 1.02);
-    let l = 0.1, h = 8;
-    for (let i = 0; i < 14; i++) { const mid = (l + h) / 2; if (t100Of({ ...s, tq: scaleTq(baseTq, mid) }) > goal) l = mid; else h = mid; }
-    return { ...s, tq: scaleTq(baseTq, (l + h) / 2) };
-  };
-  // Gearing and torque interact (top speed needs power, launch needs gearing), so fit them twice.
-  let fit = out;
-  for (let round = 0; round < 2; round++) {
-    lo = 0.6; hi = 1.6;
-    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (stockStats({ ...fit, fin: baseFin * mid }).top < topTarget) hi = mid; else lo = mid; }
-    fit = fitTorque({ ...fit, fin: baseFin * (lo + hi) / 2 });
-  }
-  return fit;
+/** A body style's car before any real car's figures: its chassis, with the style's grip and height. */
+export function chassisOf(style: BodyStyle): VehicleSpec { const ch = STYLE_CHASSIS[style], base = clone(ARCHETYPES[style]); base.gripMul = ch.gripMul; if (ch.h !== undefined) base.h = ch.h; return base; }
+/** Fit a body style's car to a real one's published figures (fit.ts). */
+export const fitSpec = (base: VehicleSpec, real: CarSpec): VehicleSpec => fitCar(clone(base), real).spec;
+const ROWS = table.rows as unknown as Record<string, VehicleRow>;
+/** The row of vehicles.json for this car, if it was made from the figures and the chassis of today. */
+export function rowFor(car: { make?: string; model?: string }, style: BodyStyle, base = chassisOf(style)): VehicleRow | null {
+  const name = modelKey(car), row = name ? ROWS[`${name}|${style}`] : undefined; return row && row.from === madeFrom(base, getCarSpec(car, style)) ? row : null;
 }
 
 const specCache = new Map<string, VehicleSpec>();
@@ -237,12 +219,11 @@ export function specFor(car: { make?: string; model?: string; bodyStyle?: string
   const key = `${car.make}|${car.model}|${style}|${!!car.rental}`;
   const hit = specCache.get(key);
   if (hit) return clone(hit);
-  const ch = STYLE_CHASSIS[style];
-  const base = clone(ARCHETYPES[style]);
-  base.gripMul = ch.gripMul;
-  if (ch.h !== undefined) base.h = ch.h;
+  const base = chassisOf(style);
   // (a finished model with no figures of its own (carModels.ts) drives on its style's, under its own name)
-  const out = hasModelSpec(car) ? { ...fitSpec(base, getCarSpec(car, style)), name: `${car.make} ${car.model}` }
+  // Its row of the table; without one (its figures were changed and scripts/build-vehicles.ts not run) the same fit, now.
+  const row = rowFor(car, style, base), own = row ? { ...base, ...clone(row.spec) } : hasModelSpec(car) ? fitSpec(base, getCarSpec(car, style)) : null;
+  const out = own ? { ...own, name: `${car.make} ${car.model}` }
     : rowByGameName(car.make, car.model) ? { ...base, name: `${car.make} ${car.model}` } : base;
   specCache.set(key, out);
   return clone(out);

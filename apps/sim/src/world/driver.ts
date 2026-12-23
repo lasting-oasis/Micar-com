@@ -6,6 +6,7 @@
    units (WORLD_PER_M per metre) and the lofted bodies face -Z, so a car's rotation.y is h + PI. */
 import type * as THREE from 'three';
 import { Actions } from './actions';
+import { noTouch, type Touch } from './contact';
 import { carParams, makeVehicle, resetVehicle, stepVehicle, syncBody, type Input, type Tune, type Vehicle, type VehicleSpec } from './physics';
 import type { CarCfg } from './data';
 import { WORLD_PER_M } from './units';
@@ -36,8 +37,10 @@ export type DriveOpts = {
   fuel: () => number;
   /** fuel used by one sub-step */
   burn: (f: number) => void;
-  /** collisions after each sub-step; returns the impact (m/s into the wall) */
-  collide: (V: Vehicle) => number;
+  /** what the wheels stand on, written into the car (V.on, V.ground) before each sub-step; without one, asphalt */
+  ground?: (V: Vehicle) => void;
+  /** collisions after each sub-step; returns the impact (m/s into the wall), and writes the contact into T (empty when it is called) for what it leans on */
+  collide: (V: Vehicle, T: Touch) => number;
   /** the input the car gets for a sub-step (the Strip's EventRunner.input); default: as given */
   map?: (I: Input, dt: number) => Input;
   /** after each sub-step and its collisions (V.hit is that step's impact): the rules of the race. `behind`: how long before the frame's own moment the step ended (s) */
@@ -58,6 +61,7 @@ export type DriveTrace = {
 export type DriveEvent = { kind: 'shift' | 'refused' | 'bov' | 'nos' | 'crash'; at: number; v: number };
 export type FrameResult = {
   /** the hardest impact (m/s) */ impact: number;
+  /** the fastest slide along what the car leaned on (m/s) */ scrape: number;
   steps: number;
   /** time this frame was longer than it could drive (s) */ lost: number;
   events: readonly DriveEvent[];
@@ -78,7 +82,8 @@ export class Driver {
   private readonly I = {} as Input;
   private readonly edge = { up: false, dn: false, hop: false };
   private readonly events: DriveEvent[] = [];
-  private readonly res = { impact: 0, steps: 0, lost: 0, events: this.events };
+  private readonly touch = noTouch();
+  private readonly res = { impact: 0, scrape: 0, steps: 0, lost: 0, events: this.events };
   private readonly out = { x: 0, y: 0, z: 0, rotY: 0 };
 
   /** `actions`: the presses waiting for a step (the InputMap's, in the game) */
@@ -103,12 +108,13 @@ export class Driver {
   /** Step the frame's worth of fixed 1/120 s sub-steps. The result is one reused object. */
   stepFrame(dtFrame: number, input: Input, opts: DriveOpts): FrameResult {
     const V = this.V, I = Object.assign(this.I, input), Q = this.actions, E = this.edge, ev = this.events, T = this.trace;
+    if (V.P.motor) I.manual = false; // one gear: a press has nothing to change, and nothing is refused
     if (V.placed !== this.placed) this.restart();
     // a caller without an InputMap asks through the input itself; asked again before a step has run, it is still the one press
     if (input.shiftUp) E.up = true; if (input.shiftDn) E.dn = true; if (input.hop) E.hop = true;
     const most = opts.maxFrame ?? MAX_FRAME, dt = Math.max(0, dtFrame), lost = Math.max(0, dt - most);
     this.acc += dt - lost; this.lost += lost;
-    let steps = 0, impact = 0; ev.length = 0;
+    let steps = 0, impact = 0, scrape = 0; ev.length = 0;
     while (this.acc >= STEP - 1e-9) {
       this.acc -= STEP;
       if (E.up) { E.up = false; Q.shift(1); } if (E.dn) { E.dn = false; Q.shift(-1); } if (E.hop) { E.hop = false; Q.hop(); }
@@ -119,6 +125,7 @@ export class Driver {
       const empty = opts.fuel() <= 0;
       if (empty) { if (V.gear === -1) J.back = 0; else J.fwd = 0; }
       const change = J.shiftUp || J.shiftDn;
+      opts.ground?.(V);
       stepVehicle(V, J, STEP, opts.drift);
       if (!empty) opts.burn((FUEL_PER_THR * V.thr + FUEL_PER_MS * Math.abs(V.u)) * STEP);
       const at = steps * STEP, n = ev.length;
@@ -127,7 +134,7 @@ export class Driver {
       if (Q.refused > refused) ev.push({ kind: 'refused', at, v: Q.refused - refused });
       if (V.bov > bov) ev.push({ kind: 'bov', at, v: boost });
       if (V.nosFires !== fires) ev.push({ kind: 'nos', at, v: 1 });
-      const imp = opts.collide(V); if (imp > impact) impact = imp;
+      const C = noTouch(this.touch), imp = opts.collide(V, C); if (imp > impact) impact = imp; if (C.slide > scrape) scrape = C.slide;
       if (imp > CRASH_MS) { if (this.sinceHit >= CRASH_STEPS) ev.push({ kind: 'crash', at, v: imp }); this.sinceHit = 0; } else this.sinceHit++;
       V.hit = imp; steps++; this.ticks++;
       if (T) { T.step(this.ticks, J, V, imp); for (let i = n; i < ev.length; i++) T.event(ev[i].kind, ev[i].v); }
@@ -135,7 +142,7 @@ export class Driver {
       if (V.placed !== this.placed) { this.restart(); break; } // the rules put the car somewhere: what is left of the frame is not driven
     }
     V.hit = impact;
-    const r = this.res; r.impact = impact; r.steps = steps; r.lost = lost;
+    const r = this.res; r.impact = impact; r.scrape = scrape; r.steps = steps; r.lost = lost;
     T?.frame(dt, steps, lost);
     return r;
   }

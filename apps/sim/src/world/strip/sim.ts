@@ -2,6 +2,7 @@
    time by the step of the player's car (`drive`). So nothing here depends on the frame rate: a race of the same presses
    ends on the same step at 30 frames a second and at 240. StripScene wraps it and draws what it finds; the driving lab
    (world/lab) runs it with no scene at all. Metres; no THREE, no DOM. */
+import type { Touch } from '../contact';
 import type { Input, Params, Vehicle } from '../physics';
 import { STEP, type DriveOpts } from '../driver';
 import type { RoadData } from './routes';
@@ -40,12 +41,12 @@ export class StripSim {
    *  the cars, then everything else moves on by the same step. */
   readonly drive: Required<Pick<DriveOpts, 'map' | 'collide' | 'after'>> = {
     map: (I: Input, dt: number) => this.runner.input(I, dt),
-    collide: V => { const hit = this.collide(V); this.runner.postStep(STEP); return hit; },
+    collide: (V, T) => { const hit = this.collide(V, T); this.runner.postStep(STEP); return hit; },
     after: (_V, dt, behind) => this.tick(dt, behind),
   };
 
   /** The player's collisions in one step (the zone's walls, then the AI cars except in a drag race); returns the impact. */
-  collide(V: Vehicle): number {
+  collide(V: Vehicle, _T?: Touch): number {
     let imp = collideWalls(V); const a = this.runner.active;
     // people in a challenge pass through each other: each is a moment out of date on the other screens, so a touch would be decided by lag
     if (!(a && a.type === 'drag')) for (const A of this.ais) { if ((A as Racer).remote) continue; const r = collideCar(V, A); if (r > 0) { imp = Math.max(imp, r); if (A.kind === 'traffic' && !a && r > 2 && A.nm <= 0) A.nm = 3; } }

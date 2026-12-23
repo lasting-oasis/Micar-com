@@ -7,7 +7,7 @@ import { engineDrive } from '../audio';
 import { ChaseCamera } from '../cameras';
 import { STOCK_CFG } from '../data';
 import { STEP } from '../driver';
-import { carParams, makeVehicle, stepVehicle, type Params, type Vehicle } from '../physics';
+import { carParams, copyState, makeVehicle, stepVehicle, type Params, type Vehicle } from '../physics';
 import { collideWalls, setWallZone } from '../strip/ai';
 import { trackLoaded, trackOfEvent } from '../strip/district';
 import { zoneWalls } from '../strip/zone';
@@ -29,7 +29,7 @@ function compare(d: Difference, b: Block, i: number, V: Vehicle): void {
   d.speed = Math.max(d.speed, Math.abs(cell(b, i, 'u') - V.u)); d.turn = Math.max(d.turn, Math.abs(Math.atan2(Math.sin(dh), Math.cos(dh))));
 }
 export const paramsOf = (t: Trace): Params => carParams(t.header.car, t.header.perf, t.header.tune);
-const carAt = (P: Params, b: Block): Vehicle => Object.assign(makeVehicle(P), b.from, { hyd: { ...b.from.hyd } });
+const carAt = (P: Params, b: Block): Vehicle => Object.assign(makeVehicle(P), copyState(b.from));
 
 /** The recorded controls through this build's physics (`params`: with other parts), each block from the car as it was then, against the same walls.
  *  Nothing else is on the road: a drive that touched another car differs from there on. Time held on the grid is left out; a drag, whose race keeps the car
