@@ -1,0 +1,111 @@
+/* A recording of a drive: what was asked for, what the car did with it, and what happened in it, step by step; so that one drive can
+   be put through two builds of the physics, or a finished one through the sound and the camera again (lab/replay.ts). It is made only
+   when asked for (`__micar.record()` in the browser, the lab in node), holds the last two minutes, stays on the machine, and has the
+   car, its set-up and the controls in it: nothing about who drove, no messages and no account. */
+import { STEP, type DriveTrace } from '../driver';
+import { PHYSICS_VERSION, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
+
+export const TRACE_VERSION = 1;
+export type TraceHeader = {
+  /** what the run is called: a lab test's name, or 'drive' */
+  test: string;
+  /** the commit or build that made it, when known */
+  build: string;
+  physics: string; hz: number;
+  /** the event, its route's version (routeVersion) and the seed the Strip ran on; null: free driving */
+  event: string | null; route: string | null; seed: number | null; stage: number;
+  /** other people in the race: such a run cannot be made again from its seed */
+  people: number;
+  car: VehicleSpec; perf: PerfCfg; tune: Tune;
+  drift: boolean; manual: boolean;
+  device: 'lab' | 'keyboard' | 'gamepad' | 'touch';
+};
+
+/** The columns of a step. The controls come twice: as asked for, and as the step had them (the race's say, a dry tank). */
+export const COLUMNS = ['tick', 'rawFwd', 'rawBack', 'rawSteer', 'rawKeys', 'fwd', 'back', 'steer', 'keys', 'x', 'z', 'h', 'u', 'v', 'w', 'rpm', 'gear', 'shift', 'thr', 'brk', 'force', 'boost', 'bov', 'nos', 'hit'] as const;
+export type Column = typeof COLUMNS[number];
+const N = COLUMNS.length;
+/** the on-off controls, in one number (bit i: KEYS[i]); the drift assist, as it was for the step, is the bit after them in the controls as asked for */
+export const KEYS = ['nos', 'hb', 'manual', 'shiftUp', 'shiftDn', 'hyd', 'hydF', 'hydR', 'hydL', 'hydRt', 'hop'] as const;
+const DRIFT = 1 << KEYS.length;
+const keysOf = (I: Input): number => { let k = 0; for (let i = 0; i < KEYS.length; i++) if (I[KEYS[i]]) k |= 1 << i; return k; };
+/** The controls a recorded step had (`raw`: as asked for). */
+export function inputAt(b: Block, i: number, raw = false): Input {
+  const o = i * N + (raw ? 1 : 5), k = b.steps[o + 3], I = { fwd: b.steps[o], back: b.steps[o + 1], steer: b.steps[o + 2] } as Input;
+  for (let j = 0; j < KEYS.length; j++) I[KEYS[j]] = !!(k & (1 << j)); return I;
+}
+export const driftAt = (b: Block, i: number): boolean => !!(b.steps[i * N + 4] & DRIFT);
+export const cell = (b: Block, i: number, c: Column): number => b.steps[i * N + COLUMNS.indexOf(c)];
+
+/** One thing that happened, once. `tick`: the step it happened on; `kind`: the driver's (shift, refused, bov, nos, crash) or the race's (light, gate, finish, …). */
+export type TraceEvent = { seq: number; tick: number; who: string; kind: string; v: number; why?: string };
+/** One picture: the real time it took, the steps driven in it, the time it could not drive, and, when the game says so, the camera's field of view, the sound's clock and the sounds it was given. */
+export type TraceFrame = { real: number; steps: number; lost: number; fov?: number; audio?: number; sounds?: number };
+/** Up to ten seconds of it: a new one begins then, when the car is put somewhere, and when the race lets it go. `from`: the whole car just before the block's first step, to start a replay from; `held`: the race held it on the grid. */
+export type Block = { held?: boolean; from: Omit<Vehicle, 'P'>; n: number; steps: Float64Array | number[]; events: TraceEvent[]; frames: TraceFrame[] };
+export type Trace = { v: typeof TRACE_VERSION; header: TraceHeader; /** the blocks given up to keep to the size */ dropped: number; blocks: Block[] };
+
+export const BLOCK_STEPS = Math.round(10 / STEP);
+/** what a block may hold of the rest: a recording never grows past its size, whatever happens in it */
+const MAX_EVENTS = 2000, MAX_FRAMES = 4000, MAX_BLOCKS = 200;
+
+const snapshot = (V: Vehicle): Omit<Vehicle, 'P'> => { const { P: _P, ...s } = V; return { ...s, hyd: { ...V.hyd } }; };
+
+export class Recorder implements DriveTrace {
+  private blocks: Block[] = [];
+  private dropped = 0;
+  private seq = 0;
+  private tick = 0;
+  private raw: [number, number, number, number] = [0, 0, 0, 0];
+  private kept = 0;
+  private held = false;
+
+  /** `seconds`: at least this much of the end of the drive is kept */
+  constructor(readonly header: TraceHeader, private readonly V: Vehicle, private readonly seconds = 120) {}
+
+  private block(): Block {
+    let b = this.blocks[this.blocks.length - 1];
+    if (!b || b.n >= BLOCK_STEPS || b.from.placed !== this.V.placed || !!b.held !== this.held) {
+      if (b) { b.steps = b.steps.slice(0, b.n * N); this.kept += b.n; } // a short block keeps no empty room
+      b = { ...(this.held ? { held: true } : {}), from: snapshot(this.V), n: 0, steps: new Float64Array(BLOCK_STEPS * N), events: [], frames: [] }; this.blocks.push(b);
+      while (this.blocks.length > 1 && (this.kept - this.blocks[0].n >= this.seconds / STEP || this.blocks.length > MAX_BLOCKS)) { this.kept -= this.blocks.shift()!.n; this.dropped++; }
+    }
+    return b;
+  }
+  asked(raw: Input, drift: boolean): void { this.block(); const r = this.raw; r[0] = raw.fwd; r[1] = raw.back; r[2] = raw.steer; r[3] = keysOf(raw) | (drift ? DRIFT : 0); }
+  step(tick: number, I: Input, V: Vehicle, impact: number): void {
+    const b = this.blocks[this.blocks.length - 1], r = this.raw; this.tick = tick;
+    (b.steps as Float64Array).set([tick, r[0], r[1], r[2], r[3], I.fwd, I.back, I.steer, keysOf(I), V.x, V.z, V.h, V.u, V.v, V.w, V.rpm, V.gear, V.shift, V.thr, V.brk, V.Fdrive, V.boost, V.bov, V.nos, impact], b.n++ * N);
+  }
+  event(kind: string, v: number): void { this.note('me', kind, v); }
+  /** something the race did, on the step just run */
+  note(who: string, kind: string, v: number, why?: string): void {
+    const b = this.blocks[this.blocks.length - 1]; if (!b || b.events.length >= MAX_EVENTS) return;
+    b.events.push(why ? { seq: ++this.seq, tick: this.tick, who, kind, v, why } : { seq: ++this.seq, tick: this.tick, who, kind, v });
+  }
+  /** the race holds the car where it is from the next step on, or lets it go */
+  hold(on: boolean): void { this.held = on; }
+  frame(real: number, steps: number, lost: number): void { const b = this.blocks[this.blocks.length - 1]; if (b && b.frames.length < MAX_FRAMES) b.frames.push({ real, steps, lost }); }
+  /** what the picture just driven was shown and heard with */
+  seen(o: { fov?: number; audio?: number; sounds?: number }): void { const b = this.blocks[this.blocks.length - 1], f = b?.frames[b.frames.length - 1]; if (f) Object.assign(f, o); }
+
+  /** The recording so far, as plain data (JSON keeps every digit of it). */
+  data(): Trace { return { v: TRACE_VERSION, header: this.header, dropped: this.dropped, blocks: this.blocks.map(b => ({ ...b, steps: Array.from(b.steps.slice(0, b.n * N)) })) }; }
+}
+
+export function headerOf(o: { test: string; car: VehicleSpec; perf: PerfCfg; tune: Tune } & Partial<TraceHeader>): TraceHeader {
+  return { build: '', physics: PHYSICS_VERSION, hz: Math.round(1 / STEP), event: null, route: null, seed: null, stage: 1, people: 0, drift: false, manual: false, device: 'lab', ...o };
+}
+/** A recording read back from a file; throws when it is not one, or is another version's. */
+export function readTrace(json: string): Trace {
+  const t = JSON.parse(json) as Trace;
+  if (!t || !Array.isArray(t.blocks) || !t.header) throw new Error('not a recording of a drive');
+  if (t.v !== TRACE_VERSION) throw new Error(`a recording of version ${t.v}; this lab reads version ${TRACE_VERSION}`);
+  for (const b of t.blocks) if (b.steps.length !== b.n * N) throw new Error('a recording with steps missing');
+  return t;
+}
+/** The steps as a table (CSV), for a spreadsheet. */
+export function csv(t: Trace): string {
+  const out = [COLUMNS.join(',')]; for (const b of t.blocks) for (let i = 0; i < b.n; i++) out.push(Array.from(b.steps.slice(i * N, (i + 1) * N)).join(','));
+  return out.join('\n') + '\n';
+}

@@ -1,0 +1,52 @@
+/* Recording a drive in the game itself, for the lab: `__micar.record()` begins, `__micar.recording()` is what was recorded so far, as the text of
+   a file `lab replay` reads. Off until asked for; kept in this page's memory and nowhere else (trace.ts says what is in it). While it is on, each
+   event begins on a seed of its own, so that the race can be run again from the recording. */
+import type { Driver } from '../driver';
+import type { PerfCfg, Tune } from '../physics';
+import { seedWorld } from '../random';
+import type { ActiveEvent, EventFx } from '../strip/events';
+import { routeVersion } from '../strip/routes';
+import { Recorder, headerOf, type TraceHeader } from './trace';
+
+export type LiveDrive = { perf: PerfCfg; tune: Tune; drift: boolean; manual: boolean; device: TraceHeader['device']; stage: number; build: string };
+
+export class LiveRecording {
+  on = false;
+  private rec: Recorder | null = null;
+  private D: Driver | null = null;
+  private P: unknown = null;
+  private seconds = 120;
+  private event: ActiveEvent | null = null;
+  private seed: number | null = null;
+
+  constructor(private readonly what: () => LiveDrive) {}
+
+  /** `seconds`: how much of the end of a drive is kept; an event is kept whole up to ten minutes */
+  start(seconds = 120): void { this.on = true; this.seconds = seconds; this.rec = null; this.D = null; }
+  stop(): void { this.on = false; if (this.D) this.D.trace = null; this.D = null; seedWorld(null); this.seed = null; }
+  /** What there is so far; null before anything was driven. */
+  json(): string | null { return this.rec ? JSON.stringify(this.rec.data()) : null; }
+
+  /** Before the frame's steps: a new recording begins with another car, or the same one with other parts. */
+  attach(D: Driver): void {
+    if (!this.on || (this.D === D && this.P === D.V.P && D.trace === this.rec)) return;
+    if (this.D && this.D !== D) { this.D.trace = null; this.event = null; this.seed = null; }
+    this.begin(D);
+  }
+  private begin(D: Driver): void {
+    const w = this.what(), a = this.event;
+    this.D = D; this.P = D.V.P;
+    D.trace = this.rec = new Recorder(headerOf({ test: a ? a.ev.id : 'drive', car: D.V.P.spec, ...w, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: a ? this.seed : null, people: a?.net?.others.length ?? 0 }), D.V, a ? Math.max(600, this.seconds) : this.seconds);
+    this.rec.hold(a?.state === 'count');
+  }
+  /** An event is about to line up: from here on the race's chance is a seed the recording has. */
+  before(): void { if (!this.on) return; this.seed = Math.floor(Math.random() * 2 ** 31); seedWorld(this.seed); }
+  /** What the race says of itself (EventFx.mark). */
+  readonly mark: NonNullable<EventFx['mark']> = (kind, v, why) => {
+    if (!this.on || !this.D) return;
+    this.rec?.hold(kind === 'line'); this.rec?.note(kind === 'finish' ? 'me' : 'race', kind, v, why);
+  };
+  /** The event lined up (its grid is made): it is recorded from its first step. */
+  lined(a: ActiveEvent, D: Driver): void { if (!this.on) return; this.event = a; this.begin(D); }
+  seen(o: { fov: number; audio: number; sounds: number }): void { if (this.on) this.rec?.seen(o); }
+}

@@ -29,6 +29,7 @@ import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { getOptions } from './world/options';
 import { InputMap } from './world/input';
+import { LiveRecording } from './world/lab/live';
 import { ChaseCamera } from './world/cameras';
 import { WORLD_PER_M } from './world/units';
 import { CarFeelAdapter } from './scene/carFeelAdapter';
@@ -664,6 +665,10 @@ export function VanillaThreeScene() {
         let hudSized = false;
         const driveCam = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 1, 6500);
         const chase = new ChaseCamera(driveCam);
+        const recorder = new LiveRecording(() => {
+            const b = buildOf(localDrivingCarId!);
+            return { perf: b.cfg.perf, tune: b.tune, drift: driftMode, manual: manualNow(), device: touchUi ? 'touch' as const : 'keyboard' as const, stage: stripStage(), build: Array.from(document.scripts, x => x.src).find(x => x.includes('/assets/'))?.split('/').pop() ?? 'dev' };
+        });
         const audio = new NtAudio(getOptions().mute, soundMode(window.location.search)); // the Garage's Options: Sound; the physical engine model unless ?sound=classic
         const resumeAudio = () => audio.resume();
         // An iPhone lets sound start only inside a tap it counts (touchend, click), so listen to those too. Capture: a
@@ -729,8 +734,10 @@ export function VanillaThreeScene() {
             styleRating: () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
+            onBeforeStart: () => recorder.before(),
+            onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel ?? 100; chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
+            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel ?? 100; chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
@@ -1186,6 +1193,7 @@ export function VanillaThreeScene() {
                 opts.drift = driftMode || im.driftHeld() || a?.type === 'drift';
                 opts.maxFrame = a?.net && !a.results ? MAX_FRAME_NET : MAX_FRAME;
                 stripLive = !resultsShown && !garageOpen;
+                recorder.attach(D);
                 const r = D.stepFrame(real, I, opts); simDt = r.steps * STEP;
                 // what the steps did that is heard or felt once, spaced as it happened
                 for (const e of r.events) {
@@ -1193,6 +1201,7 @@ export function VanillaThreeScene() {
                     else if (e.kind === 'refused') hudState.refusedAt = performance.now();
                     const sound = STEP_SOUND[e.kind]; if (sound) audio.sfx(sound, e.at);
                 }
+                if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();
             audio.engine(V, Math.abs(V.u), !halt && !garageOpen);
@@ -1246,6 +1255,9 @@ export function VanillaThreeScene() {
             skidCount: () => carFeel.skidCount(district),
             /** the driven car's clock: physics steps run, seconds of frames too long to drive, and presses it could not take */
             time: () => (driver ? { ticks: driver.ticks, lost: driver.lost, refused: driver.actions.refused } : null),
+            /** the driving lab (world/lab): record the drive from here on, or stop (off); what was recorded, as the text of a file `lab replay` reads */
+            record: (on = true, seconds?: number): boolean => { if (on) recorder.start(seconds); else recorder.stop(); return recorder.on; },
+            recording: (): string | null => recorder.json(),
             pose: () => {
                 const p = driver ? driver.pose() : { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, rotY: headingOf(avatar) };
                 const V = driver?.V;

@@ -6,6 +6,7 @@
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "lab": "tsx src/world/lab/cli.ts",
     "build": "tsc --noEmit && vite build",
     "server": "tsx server.ts",
     "start": "tsx server.ts"

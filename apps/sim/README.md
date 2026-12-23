@@ -24,6 +24,26 @@ Production: `npm run build`, then `npm start` with `NODE_ENV=production`, which 
 - If the save file is lost while a browser still holds a valid session token, that player joins as a guest and is told "Your saved account was not found on this server".
 - The save is written to `gameState.json.tmp` and renamed over `gameState.json`. A save that fails to parse on boot is set aside as `gameState.json.corrupt-<timestamp>` and the server starts fresh; it is never overwritten.
 
+## The driving lab
+
+The Strip can be driven, timed, recorded and driven again without a browser: `src/world/lab/`. It answers questions about the driving with numbers, so that a change to the cars, the controls, the races or their sound is measured before anyone has to drive it. Nothing in it reaches a player, and it sends nothing anywhere.
+
+```
+pnpm --filter @micar/sim lab                    # every suite, its short form (about half a minute)
+pnpm --filter @micar/sim lab controls races     # some of them
+pnpm --filter @micar/sim lab --full             # longer: more cars, more seeds
+pnpm --filter @micar/sim lab replay drive.json  # a drive recorded in the game, driven again by this build
+pnpm --filter @micar/sim lab sound drive.json out.wav   # the same drive as the engine sounds in it
+pnpm --filter @micar/sim lab csv drive.json out.csv     # the same drive as a table, one row a step
+```
+
+- **Suites.** One file in `lab/suites/` is one question with its checks; the lab finds it there. The short form of every suite runs with the normal tests, so CI stops a change that breaks one. The numbers go to `lab-out/` (not committed) as one CSV a suite, `summary.json` and `summary.md`, headed by the build, the physics version and the version of every route. Exit 1 when a check fails.
+- **Recording a drive.** In the game's console, `__micar.record()`, drive, then `copy(__micar.recording())` into a file. An event is recorded whole; free driving keeps the last two minutes (`__micar.record(true, 300)` for five). The recording holds the car and its parts, the controls and the car's state in every step, what happened once (a gear change, a crash, the finish), and each picture's time and lost time. It holds no name, no chat and nothing of the account, and it stays in the page until you copy it.
+- **What a replay tells you.** `lab replay` puts the recorded controls through this build's physics, and runs the whole race again from its seed. The same build gives the same race on every step. After a change to the physics it says from which step the two differ and by how much. A race against people can only be driven again, not raced again.
+- **Versions.** `PHYSICS_VERSION` (`src/world/physics.ts`) changes when the same controls would give another time. `routeVersion` (`src/world/strip/routes.ts`) follows a route's own points.
+- **A new suite.** Export `suite` (`lab/suite.ts`) from a file in `lab/suites/`: `about` is the question, `run(full)` returns rows and checks. `LabWorld` (`lab/race.ts`) is a race without a screen, `Pilot` (`lab/pilot.ts`) a driver who follows the route at a set share of the car's grip.
+- **Tests.** `lab/*.test.ts`, and `e2e/lab.smoke.mjs`: a race recorded in Chromium must be the same race when the lab runs it.
+
 ## Challenge a friend
 
 A race between people, started from a link. The design, and what was built differently, is in `docs/superpowers/specs/2026-11-12-challenge-a-friend-design.md`.
