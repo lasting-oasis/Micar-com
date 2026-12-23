@@ -27,6 +27,7 @@ Every race in the Strip is one person against three computer-driven cars. Other 
 10. **The room outlives its host.** When the host leaves, the next member becomes host. An empty room lasts two minutes (a reload comes back to it), then its link is dead.
 11. **Rooms live in the server's memory,** like players. A deploy, or a spin-down of the free Render plan, ends every room; the link then says the challenge has ended.
 12. **Pause stops only your own car.** The race clock is the wall clock, so it runs on. A challenge has no restart; quitting is a DNF.
+    - **Looking away** (added 2026-12-23, `src/world/away.ts`). A page that is hidden for up to 3 s loses only those seconds. After a longer absence the car is put back on the road, standing, as R does. Past 30 s the driver is out, as if they had quit, and is told so; the others race on. 30 s is the patience the room already has for a page that does not load, and is shorter than the 45 s after which the server drops a silent connection.
 13. **A room is a short code, not a secret.** Six characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no I, L, O, 0 or 1), matched without case. Whoever has the code can read the host's name, the race and the car, and can join.
 14. **English and Spanish** for every new line the player reads.
 

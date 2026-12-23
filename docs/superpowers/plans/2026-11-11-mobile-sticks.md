@@ -12,7 +12,7 @@
 2. **Left stick = steering.** Only left/right counts. The knob is a steering wheel that turns up to half a turn at full lock. Output `steer` from −1 to 1.
 3. **Right stick = gas and brake.** Locked to up and down; sideways thumb movement is ignored. Up gives `fwd` (0–1); down gives `back` (0–1), which the game already turns into brake and then reverse once stopped.
 4. **Stick feel** (copied from the test page): a 14% dead zone, then a curve, power 1.8 for steering and 1.4 for gas. The game's own steering smoothing stays as it is.
-5. **DRIFT (hold):** while held, the game's drift mode is on, with a 0.3 s pull of the hand brake when it is pressed. On release the car goes back to whatever the X-key toggle had. This replaces the E-brk button.
+5. **DRIFT (hold):** while held, the game's drift mode is on, with a 0.3 s pull of the hand brake when it is pressed *(since 2026-12-23 counted in the driving's own steps, 36 of them: counted in frames it was shorter or longer than 0.3 s on every phone that does not draw 60 pictures a second)*. On release the car goes back to whatever the X-key toggle had. This replaces the E-brk button.
 6. **NOS (hold):** the same `nos` input as today.
 7. **Gears:** the ▲/▼ gear buttons appear only when gears are shown today (manual, or a drag), as two small buttons above the left stick.
 8. **Drag lane changes:** a flick of the steering stick past 60% raises the same `laneL` / `laneR` edge a fresh ◀/▶ press raises today. It re-arms when the stick comes back under 30%.

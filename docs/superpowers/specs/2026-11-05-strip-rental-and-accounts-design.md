@@ -15,6 +15,8 @@ Phase 2a shipped the Strip behind the town's gate: you reach it as a Dealer with
 9. Every `/strip` arrival — guest or account — spawns at the rental lot; an account made in the Strip has no dealer lot until it buys one in town.
 10. A guest's progress lives for the session only. Quitting without an account loses it; the entry screen says so in one line.
 
+**Added 2026-12-23: free practice, and the prize shown is the prize paid.** The counter has three ways in. *Practice* lends any car of the fleet free, kept from race to race until it is handed back; nothing driven in it is paid or recorded, and the server knows it by the car (`practice: true`). *Prize race* is the rental of items 3 and 4, and shows what each car leaves on hand. *Online* is challenges and quick races. A paid event or an outrun needs a car in hand: before this, a race entered with no car was paid. Every prize shown comes from `src/world/prizes.ts`, the rule the server pays by. The prices in items 3 and 4 have since become one price a car (`RENTAL_FLEET`).
+
 ## Decisions
 
 1. **Separate URL, not a setup-screen option.** `/strip` is the funnel from the website; the Dealer/Shop setup is untouched.
