@@ -1,17 +1,27 @@
 /* One driving model for the whole world: Night Tuner's vehicle (physics.ts) stepped at a fixed
-   120 Hz from the render loop, with the fuel burn, and the town's collision boxes as walls.
+   120 Hz from the render loop, with the fuel burn, and the town's collision boxes as walls. What a step does that is
+   heard or shown once (a gear change, the turbo's blow-off, a crash) comes back as an event of that step, so none is
+   missed or repeated whatever the frame rate.
    Physics is in metres with heading h facing +Z (forward = (sin h, cos h)); the scene is in world
    units (WORLD_PER_M per metre) and the lofted bodies face -Z, so a car's rotation.y is h + PI. */
 import type * as THREE from 'three';
+import { Actions } from './actions';
 import { carParams, makeVehicle, resetVehicle, stepVehicle, syncBody, type Input, type Tune, type Vehicle, type VehicleSpec } from './physics';
 import type { CarCfg } from './data';
 import { WORLD_PER_M } from './units';
 
 const W = WORLD_PER_M;
 export const STEP = 1 / 120;
-/** a frame longer than this is clamped (a slow frame, a tab switch) */
-export const MAX_FRAME = 0.05;
-export const MAX_STEPS = 6;
+/** The most time one frame can drive, in seconds. A frame up to this long is driven in full, so the game keeps real time
+ *  down to 10 frames a second; the rest of a longer one is not driven, and is counted as lost. Alone, the race clock and
+ *  the rivals stop with it. */
+export const MAX_FRAME = 0.1;
+/** The same in a race of people, whose clock is the room's and does not stop: a stall this long is caught up on. */
+export const MAX_FRAME_NET = 0.25;
+/** An impact below this (m/s into the wall) is a touch, not a crash. */
+export const CRASH_MS = 3;
+/** One crash is a few steps of hitting, or a long scrape: the next is told apart from it only this many steps (0.15 s) after its last hit. */
+export const CRASH_STEPS = 18;
 /** Fuel: 0.0009 of the 100-unit tank per second at full throttle, plus 0.00004 units per second per m/s. */
 export const FUEL_PER_THR = 0.0009 * 100, FUEL_PER_MS = 0.00004;
 
@@ -26,18 +36,52 @@ export type DriveOpts = {
   collide: (V: Vehicle) => number;
   /** the input the car gets for a sub-step (the Strip's EventRunner.input); default: as given */
   map?: (I: Input, dt: number) => Input;
+  /** after each sub-step and its collisions (V.hit is that step's impact): the rules of the race. `behind`: how long before the frame's own moment the step ended (s) */
+  after?: (V: Vehicle, dt: number, behind: number) => void;
+  /** the most time this frame may drive (s); default MAX_FRAME */
+  maxFrame?: number;
+};
+/** What records a drive (lab/trace.ts), called in this order: what was asked for, then what the step did with it, then what happened in it; and once a frame. */
+export type DriveTrace = {
+  asked(raw: Input, drift: boolean): void;
+  step(tick: number, applied: Input, V: Vehicle, impact: number): void;
+  event(kind: string, v: number): void;
+  frame(real: number, steps: number, lost: number): void;
+};
+
+/** One thing that happened in one step. `at`: seconds from the frame's first step; `v`: a gear change's direction (1 up,
+ *  -1 down), a crash's speed into the wall (m/s), a blow-off's boost (0..1), else 1. */
+export type DriveEvent = { kind: 'shift' | 'refused' | 'bov' | 'nos' | 'crash'; at: number; v: number };
+export type FrameResult = {
+  /** the hardest impact (m/s) */ impact: number;
+  steps: number;
+  /** time this frame was longer than it could drive (s) */ lost: number;
+  events: readonly DriveEvent[];
 };
 
 export class Driver {
   V: Vehicle;
+  /** steps run since the car was got into */
+  ticks = 0;
+  /** seconds of frames too long to drive, since then */
+  lost = 0;
   private acc = 0;
+  private placed: number;
+  /** steps since the last hard hit */
+  private sinceHit = CRASH_STEPS;
+  /** a recording of the drive, when one is being made (lab/trace.ts) */
+  trace: DriveTrace | null = null;
   private readonly I = {} as Input;
-  private readonly res = { impact: 0, steps: 0 };
+  private readonly edge = { up: false, dn: false, hop: false };
+  private readonly events: DriveEvent[] = [];
+  private readonly res = { impact: 0, steps: 0, lost: 0, events: this.events };
   private readonly out = { x: 0, y: 0, z: 0, rotY: 0 };
 
-  constructor(spec: VehicleSpec, state: DriveState, start: { x: number; z: number; h: number }) {
+  /** `actions`: the presses waiting for a step (the InputMap's, in the game) */
+  constructor(spec: VehicleSpec, state: DriveState, start: { x: number; z: number; h: number }, readonly actions = new Actions()) {
     this.V = makeVehicle(carParams(spec, state.cfg.perf, state.tune));
     resetVehicle(this.V, start.x, start.z, start.h);
+    this.placed = this.V.placed; actions.clear();
   }
 
   /** New parts or tune (or another spec): the car keeps its place and speed. */
@@ -47,28 +91,49 @@ export class Driver {
   }
 
   /** Put the car at (x, z) metres facing h, stopped. */
-  place(x: number, z: number, h: number): void { resetVehicle(this.V, x, z, h); this.acc = 0; }
+  place(x: number, z: number, h: number): void { resetVehicle(this.V, x, z, h); this.restart(); }
 
-  /** Step the frame's worth of fixed 1/120 s sub-steps (dt clamped to 0.05 s, at most 6 steps). */
-  stepFrame(dtFrame: number, input: Input, opts: DriveOpts): { impact: number; steps: number } {
-    const V = this.V, I = Object.assign(this.I, input);
-    this.acc += Math.min(MAX_FRAME, Math.max(0, dtFrame));
-    let steps = 0, impact = 0;
-    while (this.acc >= STEP - 1e-9 && steps < MAX_STEPS) {
+  /** The car has been put somewhere (here, or by whoever holds it): nothing pressed before that reaches it. */
+  private restart(): void { this.placed = this.V.placed; this.acc = 0; this.sinceHit = CRASH_STEPS; this.actions.clear(); const E = this.edge; E.up = E.dn = E.hop = false; }
+
+  /** Step the frame's worth of fixed 1/120 s sub-steps. The result is one reused object. */
+  stepFrame(dtFrame: number, input: Input, opts: DriveOpts): FrameResult {
+    const V = this.V, I = Object.assign(this.I, input), Q = this.actions, E = this.edge, ev = this.events, T = this.trace;
+    if (V.placed !== this.placed) this.restart();
+    // a caller without an InputMap asks through the input itself; asked again before a step has run, it is still the one press
+    if (input.shiftUp) E.up = true; if (input.shiftDn) E.dn = true; if (input.hop) E.hop = true;
+    const most = opts.maxFrame ?? MAX_FRAME, dt = Math.max(0, dtFrame), lost = Math.max(0, dt - most);
+    this.acc += dt - lost; this.lost += lost;
+    let steps = 0, impact = 0; ev.length = 0;
+    while (this.acc >= STEP - 1e-9) {
       this.acc -= STEP;
+      if (E.up) { E.up = false; Q.shift(1); } if (E.dn) { E.dn = false; Q.shift(-1); } if (E.hop) { E.hop = false; Q.hop(); }
+      const refused = Q.refused, gear = V.gear, shift = V.shift, bov = V.bov, boost = V.boost, fires = V.nosFires;
+      Q.take(I, shift > 0); I.hb = Q.takePull() || input.hb;
+      T?.asked(I, opts.drift);
       const J = opts.map ? opts.map(I, STEP) : I;
       const empty = opts.fuel() <= 0;
       if (empty) { if (V.gear === -1) J.back = 0; else J.fwd = 0; }
+      const change = J.shiftUp || J.shiftDn;
       stepVehicle(V, J, STEP, opts.drift);
       if (!empty) opts.burn((FUEL_PER_THR * V.thr + FUEL_PER_MS * Math.abs(V.u)) * STEP);
+      const at = steps * STEP, n = ev.length;
+      if (V.shift > shift) ev.push({ kind: 'shift', at, v: V.gear > gear ? 1 : -1 });
+      else if (change && V.gear === gear) Q.refused++;
+      if (Q.refused > refused) ev.push({ kind: 'refused', at, v: Q.refused - refused });
+      if (V.bov > bov) ev.push({ kind: 'bov', at, v: boost });
+      if (V.nosFires !== fires) ev.push({ kind: 'nos', at, v: 1 });
       const imp = opts.collide(V); if (imp > impact) impact = imp;
-      I.shiftUp = I.shiftDn = I.hop = false; // one-shot edges reach one sub-step
-      steps++;
+      if (imp > CRASH_MS) { if (this.sinceHit >= CRASH_STEPS) ev.push({ kind: 'crash', at, v: imp }); this.sinceHit = 0; } else this.sinceHit++;
+      V.hit = imp; steps++; this.ticks++;
+      if (T) { T.step(this.ticks, J, V, imp); for (let i = n; i < ev.length; i++) T.event(ev[i].kind, ev[i].v); }
+      opts.after?.(V, STEP, this.acc);
+      if (V.placed !== this.placed) { this.restart(); break; } // the rules put the car somewhere: what is left of the frame is not driven
     }
-    if (this.acc > STEP) this.acc = STEP;
     V.hit = impact;
-    this.res.impact = impact; this.res.steps = steps;
-    return this.res;
+    const r = this.res; r.impact = impact; r.steps = steps; r.lost = lost;
+    T?.frame(dt, steps, lost);
+    return r;
   }
 
   /** The car group's transform in world units (lofted bodies face -Z). One reused object. */

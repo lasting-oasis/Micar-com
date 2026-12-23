@@ -8,7 +8,7 @@
 // raceLayout places them around the car panel and the touch controls.
 // raceView is the pure view model; drawRaceHud only paints it on the HUD canvas. No React, nothing kept between frames.
 import { clamp } from './physics';
-import { fmtT, kmhOf, spdNum, spdUnit, type HudState } from './hud';
+import { fmtT, justRefused, kmhOf, nosColour, spdNum, spdUnit, type HudState } from './hud';
 import { usesLights } from './strip/lights';
 import { SECTORS, type SectorMark } from './strip/timing';
 import type { ActiveEvent } from './strip/events';
@@ -25,7 +25,7 @@ export type RaceView = {
 };
 
 export const NIGHT = '#0e1217', PANEL = 'rgba(14,18,23,.9)', LINE = '#262d37';
-const INK = '#e7eaee', HAZE = '#9aa3ad', ACCENT = '#ffd23f', ACCENT_HI = '#fff1b0', BLUE = '#79a6ff', GREEN = '#2bd66b', PURPLE = '#b25cff', RED = '#ff5a6a', LAMP = '#ff2a2a';
+const INK = '#e7eaee', HAZE = '#9aa3ad', ACCENT = '#ffd23f', BLUE = '#79a6ff', GREEN = '#2bd66b', PURPLE = '#b25cff', RED = '#ff5a6a', LAMP = '#ff2a2a';
 const DF = "'Barlow Condensed','Arial Narrow',sans-serif", UF = "'Barlow',sans-serif";
 const DONE_COL: Record<SectorMark, string> = { open: ACCENT, plain: ACCENT, pb: GREEN, best: PURPLE };
 
@@ -218,13 +218,13 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
     hx.beginPath(); hx.arc(dx + 20 + i * sp, dy + (small ? 11 : 14), rr, 0, Math.PI * 2); hx.fill();
   }
   hx.textBaseline = 'alphabetic';
-  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
+  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
   hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), dx + dw / 2, dy + dh - (small ? 12 : 16));
   hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
   hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
   const bars = (x: number, y: number, w: number, gapY: number) => {
     hx.textAlign = 'left'; hx.font = `700 ${small ? 9 : 10}px ${UF}`;
-    if (P.nos.cap > 0) { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, PV.nosOn ? ACCENT_HI : ACCENT); }
+    if (P.nos.cap > 0) { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
     if (P.turbo) { hx.fillStyle = HAZE; hx.fillText(t.boost, x, y + gapY); bar(hx, x, y + gapY + 4, w, 5, PV.boost, BLUE); }
   };
   if (!L.card) bars(dx + 12, dy + dh - 34, 62, 18);

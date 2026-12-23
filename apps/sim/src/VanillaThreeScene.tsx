@@ -16,7 +16,7 @@ import { createFurnitureKit } from './scene/world/furniture';
 import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
-import { Driver, STEP, townCollider, type DriveOpts } from './world/driver';
+import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, townCollider, type DriveOpts } from './world/driver';
 import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
@@ -25,7 +25,7 @@ import { routePoint } from './world/strip/routes';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
-import { Audio as NtAudio, soundMode } from './world/audio';
+import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { getOptions } from './world/options';
 import { InputMap } from './world/input';
@@ -557,8 +557,16 @@ export function VanillaThreeScene() {
         // Release every key when the window loses focus (alt-tab, clicking another
         // app) — otherwise the key-up is never seen and the car keeps driving.
         const releaseAllKeys = () => { (Object.keys(keys) as (keyof typeof keys)[]).forEach(k => { keys[k] = false; }); };
-        // a hidden tab: no keys held, the sound suspended (the AudioContext is made further down)
-        const handleVisibility = () => { if (document.hidden) { releaseAllKeys(); audio.suspend(); } else audio.wake(); };
+        // A hidden tab draws no frames, so the car and the computer's races stand still until it is shown again. No key or
+        // press is held over, a race against the computer comes back paused, and the time away is not driven (nor counted as
+        // lost). A race of people runs on: its clock is the room's. (`im`, `audio` and `strip` are made further down.)
+        const handleVisibility = () => {
+             if (document.hidden) {
+                  releaseAllKeys(); im.releaseAll(); audio.suspend();
+                  const a = district === 'strip' ? strip?.runner.active : null;
+                  if (a && !a.net && !a.results && !resultsShown) paused = true;
+             } else { clock.getDelta(); audio.wake(); }
+        };
         window.addEventListener('blur', releaseAllKeys);
         document.addEventListener('visibilitychange', handleVisibility);
 
@@ -630,6 +638,8 @@ export function VanillaThreeScene() {
         /** the event whose results are showing, for Race again */
         let lastRun: { id: string; quick: boolean } | null = null;
         let lobby = false, lobbyChecked = false, restarting = false;
+        /** the tank as the live event began: a restart begins with it again */
+        let runFuel = 100;
         let rentalId: string | null = null;  // the rental (or a tester's car) being driven
         let drivingTestCar = false;          // it is a tester's car: kept across events, given back only by a swap
         let drivingLoan = false;             // it is lent by a challenge room: it goes back with no word about a rental
@@ -643,7 +653,6 @@ export function VanillaThreeScene() {
         const POSE_S = 0.066;
         // a Strip visitor: a guest or an account holder (no lot in the town)
         const visitor = (): boolean => isVisitor(stateRef.current.gameState?.players[stateRef.current.playerId || '']);
-        let lastShift = 0, lastBov = false, lastNos = false;
         let backspaceTap = false;             // Backspace: reset in the town (R parks / opens a bay there)
         let lastGarageCarId: string | null = null;
         let promptShown = '', nosShown = false, bannerId = 0;
@@ -720,7 +729,8 @@ export function VanillaThreeScene() {
             styleRating: () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
-            onEventStart: (ev, PV) => { chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
+            // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
+            onEventStart: (ev, PV) => { if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel ?? 100; chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
@@ -930,7 +940,7 @@ export function VanillaThreeScene() {
             localFuel = car.fuel ?? 100; refuelRequestedIn = null;
             const b = buildOf(carId);
             paramsKey = perfKey(b);
-            driver = new Driver(specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI });
+            driver = new Driver(specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI }, im.actions);
             wheelR = anchorsFor(styleOf(car)).wheelR;
             fitKit(mesh, car);
             lastStripRec = useGameStore.getState().strip;
@@ -1057,10 +1067,14 @@ export function VanillaThreeScene() {
         const fuelNow = () => localFuel ?? 100;
         const burnFuel = (f: number) => { localFuel = Math.max(0, (localFuel ?? 100) - f); };
         const townOpts: DriveOpts = { drift: false, fuel: fuelNow, burn: burnFuel, collide: townCollider(staticCollisionBoxes) };
+        // Each step of the car in the Strip moves the traffic, the race and the outrun on by the same step (StripSim), unless
+        // they stand still: behind the results card or the Garage.
+        let stripLive = false;
         const stripOpts: DriveOpts = {
             drift: false, fuel: fuelNow, burn: burnFuel,
-            collide: V => { const S = strip!; const i = S.collide(V); S.runner.postStep(STEP); return i; },
-            map: (I, dt) => strip!.runner.input(I, dt),
+            map: (I, dt) => strip!.sim.drive.map(I, dt),
+            collide: V => strip!.sim.drive.collide(V),
+            after: (V, dt, behind) => { if (stripLive && !resultsShown) strip!.sim.drive.after(V, dt, behind); },
         };
         const NONE: never[] = [];
         const hudState: HudState = { PV: null as never, event: null, standings: NONE, outrun: null, gps: null, markers: NONE, roads: NONE, ais: NONE, money: 0, units: 'mph', manual: false, small: false, touch: touchUi, topInset: 0, district: 'town' };
@@ -1080,7 +1094,8 @@ export function VanillaThreeScene() {
             g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.font = "italic 800 20px 'Barlow Condensed','Arial Narrow',sans-serif";
             g.fillText((it ? it.n : '') + '   ·   ↑↓ choose · Enter set GPS · M close', w / 2, h - 16);
         };
-        const driveFrame = (delta: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
+        /** `delta`: the frame's time, at most a tenth of a second (what the clocks on the screen run on); `real`: all of it. */
+        const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
             const id = localDrivingCarId!, mesh = carMeshes[id], D = driver!, V = D.V, opt = getOptions();
             if (opt.cam !== camOpt) chase.mode = camOpt = opt.cam;
             if (opt.mute !== audio.isMuted) audio.setMute(opt.mute);
@@ -1111,7 +1126,7 @@ export function VanillaThreeScene() {
             const racesOpen = useDriveUi.getState().racesOpen;
             const frozen = garageOpen || paused || resultsShown || !!S?.mapOpen || racesOpen;
             let I: Input = NO_INPUT;
-            if (!frozen) { I = im.build(); legacyInput(I); }
+            if (!frozen) { I = im.build(); legacyInput(I); } else im.actions.clear(); // a press on a menu is not for the car
             if (E.camera) chase.cycle();
             if (E.horn) audio.sfx('horn');
             if (E.lights) V.lights = !V.lights;
@@ -1163,20 +1178,23 @@ export function VanillaThreeScene() {
 
             // ---- physics
             const inStrip = district === 'strip' && !!strip, halt = paused || (inStrip && strip!.mapOpen) || racesOpen;
-            // simDt: the time the physics actually ran this frame (≤ 0.05 s, 0 when halted); the Strip's AI and
-            // events, the wheels and the camera run on it, so nothing outpaces the player on a slow frame
-            let impact = 0, simDt = 0;
+            // simDt: the time the physics ran this frame (0 when halted): the wheels and the camera run on it, so nothing
+            // outpaces the player on a slow frame. A race of people catches up on a longer stall than one alone (Driver).
+            let simDt = 0;
             if (!halt) {
-                const opts = inStrip ? stripOpts : townOpts;
-                opts.drift = driftMode || im.driftHeld() || (inStrip && strip!.runner.active?.type === 'drift');
-                const r = D.stepFrame(delta, I, opts); impact = r.impact; simDt = r.steps * STEP;
+                const opts = inStrip ? stripOpts : townOpts, a = inStrip ? strip!.runner.active : null;
+                opts.drift = driftMode || im.driftHeld() || a?.type === 'drift';
+                opts.maxFrame = a?.net && !a.results ? MAX_FRAME_NET : MAX_FRAME;
+                stripLive = !resultsShown && !garageOpen;
+                const r = D.stepFrame(real, I, opts); simDt = r.steps * STEP;
+                // what the steps did that is heard or felt once, spaced as it happened
+                for (const e of r.events) {
+                    if (e.kind === 'crash') chase.shake = Math.min(1, chase.shake + e.v / 14);
+                    else if (e.kind === 'refused') hudState.refusedAt = performance.now();
+                    const sound = STEP_SOUND[e.kind]; if (sound) audio.sfx(sound, e.at);
+                }
             }
             im.clearEdges();
-            if (impact > 3) { chase.shake = Math.min(1, chase.shake + impact / 14); audio.sfx('crash'); }
-            if (V.shift > 0 && lastShift <= 0) audio.sfx('shift');
-            lastShift = V.shift;
-            const bov = V.bov > .38; if (bov && !lastBov) audio.sfx('bov'); lastBov = bov;
-            if (V.nosOn && !lastNos) audio.sfx('nosfire'); lastNos = V.nosOn;
             audio.engine(V, Math.abs(V.u), !halt && !garageOpen);
 
             // ---- the car follows the physics
@@ -1187,7 +1205,7 @@ export function VanillaThreeScene() {
             if (pivots) for (const q of pivots) q.rotation.y = V.delta;
             syncCarWheels(mesh);
             setCarLights(mesh, !V.lights ? 'off' : V.gear === -1 && V.u < -0.5 ? 'reverse' : V.brk > 0 && V.u > 0.5 ? 'brake' : 'on');
-            if (inStrip) { strip!.update(simDt, !paused && !resultsShown && !strip!.mapOpen && !garageOpen); stripExit.pulse(performance.now()); challengeFrame(delta); }
+            if (inStrip) { strip!.draw(simDt, !paused && !resultsShown && !strip!.mapOpen && !garageOpen); stripExit.pulse(performance.now()); challengeFrame(delta); }
             const cnt = inStrip ? strip!.runner.active : null;
             if (cnt && cnt.state === 'count') { countdownSeen = true; chase.preview(cnt.route, countProgress(cnt), V); }
             else { if (countdownSeen) { countdownSeen = false; chase.reset(V); } chase.update(V, simDt, V.nosOn); }
@@ -1226,6 +1244,8 @@ export function VanillaThreeScene() {
         // A tiny handle for scripted checks (the Task 12 smoke test), in every build.
         const micar = {
             skidCount: () => carFeel.skidCount(district),
+            /** the driven car's clock: physics steps run, seconds of frames too long to drive, and presses it could not take */
+            time: () => (driver ? { ticks: driver.ticks, lost: driver.lost, refused: driver.actions.refused } : null),
             pose: () => {
                 const p = driver ? driver.pose() : { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, rotY: headingOf(avatar) };
                 const V = driver?.V;
@@ -1306,8 +1326,9 @@ export function VanillaThreeScene() {
         const animate = () => {
             animationFrameId = requestAnimationFrame(animate);
             const time = Date.now() * 0.001;
-            // Clamp so a long pause (tab switch, breakpoint) doesn't fling the car across the map
-            const delta = Math.min(clock.getDelta(), 0.1);
+            // Clamp so a long pause (a load, a breakpoint) doesn't fling anything across the map; the driven car takes the
+            // whole frame and has its own limit (Driver)
+            const real = clock.getDelta(), delta = Math.min(real, 0.1);
 
             // Animate smoke particles (speeds are per second, so they match on any refresh rate)
             const smokeRise = 3 * delta, smokeWaver = 3 * delta;
@@ -1829,7 +1850,7 @@ export function VanillaThreeScene() {
 
             // Driving: one model in the town and in the Strip (driveFrame, above)
             if (localDrivingCarId && driver && carMeshes[localDrivingCarId] && me) {
-                driveFrame(delta, me);
+                driveFrame(delta, real, me);
                 // Refuel at a gas station (R while parked at a pump), in the town
                 if (district === 'town' && localDrivingCarId) {
                     const activeCar = carMeshes[localDrivingCarId];

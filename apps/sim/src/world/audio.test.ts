@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Audio, engineDrive, soundMode } from './audio';
+import { Audio, SFX_NAMES, STEP_SOUND, engineDrive, soundMode } from './audio';
 import { soundFactsFor } from '../sound/carSound';
 import type { SoundFacts } from '../sound/facts';
 import { carParams, makeVehicle, NO_INPUT } from './physics';
@@ -67,6 +67,29 @@ describe('engine sound model wiring', () => {
   it('accepts a car before the sound is switched on', () => {
     const a = new Audio();
     expect(() => { a.setCar(soundFactsFor({ engine: '5.0L V8', bodyStyle: 'coupe', redline: 7000 })); a.setCar(null); }).not.toThrow();
+  });
+});
+
+describe('what a physics step did, heard at its own moment', () => {
+  /** an output that keeps when each sound was started and how loud */
+  const listen = () => {
+    const started: number[] = [];
+    const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {}, exponentialRampToValueAtTime() {} });
+    const mk = (extra: object = {}) => { const n = { connect: (d: unknown) => d, disconnect() {}, gain: param(), frequency: param(), Q: param(), type: '', ...extra }; return n; };
+    const src = () => mk({ buffer: null, loop: false, start: (t?: number) => { if (t !== undefined) started.push(t); }, stop() {} });
+    class Ctx { state = 'running'; currentTime = 10; sampleRate = 48000; destination = {}; addEventListener() {} removeEventListener() {} resume() { return Promise.resolve(); } close() { return Promise.resolve(); } createBuffer() { return { getChannelData: () => new Float32Array(8) }; } createGain() { return mk(); } createBiquadFilter() { return mk(); } createOscillator() { return src(); } createBufferSource() { return src(); } }
+    (globalThis as { AudioContext?: unknown }).AudioContext = Ctx;
+    const a = new Audio(); a.resume(); started.length = 0; return { a, started };
+  };
+  afterEach(() => { delete (globalThis as { AudioContext?: unknown }).AudioContext; });
+  it('each kind of event has a sound the synth knows; a refused press has none', () => {
+    for (const n of Object.values(STEP_SOUND)) expect(SFX_NAMES as readonly string[]).toContain(n);
+    expect(STEP_SOUND.refused).toBeUndefined(); expect(Object.keys(STEP_SOUND).sort()).toEqual(['bov', 'crash', 'nos', 'shift']);
+  });
+  it('two events inside one slow frame keep the time between them', () => {
+    const { a, started } = listen();
+    try { for (const n of Object.values(STEP_SOUND)) { started.length = 0; a.sfx(n!, .01); a.sfx(n!, .06); expect(started, n).toEqual([10.01, 10.06]); } }
+    finally { a.dispose(); }
   });
 });
 

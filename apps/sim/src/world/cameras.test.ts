@@ -46,6 +46,20 @@ describe('ChaseCamera', () => {
     expect(Math.abs(C.yaw - (PV.h + .2))).toBeLessThan(.01);
   });
 
+  it('takes the same path however many pictures a second: pulling away into a bend, and with the nitrous on', () => {
+    const go = (hz: number) => {
+      const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); const PV = car(0, 0, 0); C.reset(PV); const out: number[][] = [];
+      for (let i = 1; i <= hz * 6; i++) { const t = i / hz, v = 9 * t; PV.h = Math.max(0, t - 2) * .5; PV.u = v; PV.vx = v * Math.sin(PV.h); PV.vz = v * Math.cos(PV.h); PV.beta = .1; PV.x = 40 * Math.sin(t / 2); PV.z = 4.5 * t * t; C.update(PV, 1 / hz, t > 4); if (i % (hz / 2) === 0) out.push([C.cam.position.x / W, C.cam.position.z / W, C.yaw, C.cam.fov]); }
+      return out;
+    };
+    const a = go(144), b = go(30); expect(a).toHaveLength(12); a.forEach((p, i) => { expect(Math.hypot(p[0] - b[i][0], p[1] - b[i][1])).toBeLessThan(.1); expect(Math.abs(p[2] - b[i][2])).toBeLessThan(.005); expect(Math.abs(p[3] - b[i][3])).toBeLessThan(.6); });
+  });
+  it('keeps the distance it always had at 60 pictures a second, and stays put in a picture with no time in it', () => {
+    const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); const PV = car(0, 0, 0); C.reset(PV); PV.u = PV.vz = 40;
+    for (let i = 0; i < 600; i++) { PV.z += 40 / 60; C.update(PV, 1 / 60, false); }
+    expect(PV.z - C.cam.position.z / W).toBeCloseTo(6 + 1 + 40 * .11688, 1); const was = C.cam.position.clone(); C.update(PV, 0, false); expect(C.cam.position.distanceTo(was)).toBe(0);
+  });
+
   it('the countdown flyover starts 28 m up and lands exactly on the chase camera', () => {
     const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); const PV = car(0, 0, 0), route = buildRoute([[0, 0], [0, 400]], false);
     C.preview(route, 0, PV); expect(Math.abs(C.cam.position.y - 28 * W)).toBeLessThan(.01);

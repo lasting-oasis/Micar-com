@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { Driver, STEP, townCollider } from './driver';
-import { ARCHETYPES, STOCK_CFG, TUNE_DEF, specFor } from './data';
-import { NO_INPUT } from './physics';
+import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, townCollider, type DriveEvent, type DriveOpts } from './driver';
+import { ARCHETYPES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
+import { NO_INPUT, type Input, type PerfCfg } from './physics';
 
 describe('Driver', () => {
-  it('clamps a slow frame to 6 sub-steps', () => { const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }); const r = d.stepFrame(0.5, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0 }); expect(r.steps).toBeLessThanOrEqual(6); });
   it('burns fuel at full throttle and coasts when empty', () => { const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }); let f = 100; for (let i = 0; i < 60 * 60; i++) d.stepFrame(1/60, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => f, burn: (b) => { f -= b; }, collide: () => 0 }); expect(f).toBeLessThan(100); expect(f).toBeGreaterThan(90); f = 0; const u0 = d.V.u; for (let i = 0; i < 60 * 5; i++) d.stepFrame(1/60, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => f, burn: () => {}, collide: () => 0 }); expect(d.V.u).toBeLessThan(u0); });
   it('a town box collider stops a 20 m/s car without launching it', () => { const col = townCollider([new THREE.Box3(new THREE.Vector3(-10, 0, 20), new THREE.Vector3(10, 10, 40))]); const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }); d.V.u = 20; d.V.vz = 20; for (let i = 0; i < 120; i++) d.stepFrame(1/60, NO_INPUT, { drift: false, fuel: () => 50, burn: () => {}, collide: col }); expect(Math.abs(d.V.u)).toBeLessThan(6); expect(d.V.z * 2).toBeLessThan(20.5); });
   it('pose converts to world units facing -Z', () => { const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 3, z: 4, h: 0 }); expect(d.pose()).toEqual({ x: 6, y: 0, z: 8, rotY: Math.PI }); });
@@ -35,13 +34,84 @@ describe('Driver', () => {
     const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 5, h: 0 });
     expect(col(d.V)).toBe(0);
   });
-  it('simulates at most 0.05 s for a 0.1 s frame (what the Strip and the camera run on)', () => {
-    const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 });
-    for (let i = 0; i < 5; i++) { const r = d.stepFrame(0.1, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0 }); expect(r.steps * STEP).toBeLessThanOrEqual(0.05 + 1e-9); }
-  });
   it('drives a car unknown to carSpecs (the body-style fallback)', () => {
     const d = new Driver(specFor({ make: 'Zz', model: 'Qq', bodyStyle: 'weird' }), { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 });
     for (let i = 0; i < 60; i++) d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0 });
     expect(d.V.u).toBeGreaterThan(0);
   });
 });
+
+describe('time', () => {
+  const OPTS: DriveOpts = { drift: false, fuel: () => 100, burn: () => {}, collide: () => 0 };
+  const ronin = (perf: Partial<PerfCfg> = {}) => new Driver(FLEET_SPECS.ronin, { cfg: { ...STOCK_CFG, perf: { ...STOCK_CFG.perf, ...perf } }, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 });
+  const RATES = [30, 60, 90, 120, 144, 165, 240];
+
+  // the review: 15 frames a second drove 7.5 s in 10 s of real time
+  it('keeps real time from 10 frames a second up', () => {
+    for (const hz of [10, 12, 15, 20, 24, 30, 48, 60, 75, 120, 144, 165, 240, 360]) {
+      const d = ronin(); let n = 0; for (let i = 0; i < hz * 10; i++) n += d.stepFrame(1 / hz, NO_INPUT, OPTS).steps;
+      expect(Math.abs(n * STEP - 10), hz + ' Hz').toBeLessThanOrEqual(STEP + 1e-9); expect(d.lost, hz + ' Hz').toBe(0); expect(d.ticks).toBe(n);
+    }
+  });
+  it('drives a tenth of a second of a longer frame, and counts the rest as lost', () => {
+    const d = ronin(); const r = d.stepFrame(2, { ...NO_INPUT, fwd: 1 }, OPTS);
+    expect(r.steps * STEP).toBeCloseTo(MAX_FRAME, 9); expect(r.lost).toBeCloseTo(2 - MAX_FRAME, 9); expect(d.lost).toBeCloseTo(2 - MAX_FRAME, 9);
+    const n = d.stepFrame(1 / 60, NO_INPUT, OPTS); expect(n.steps).toBe(2); expect(n.lost).toBe(0); // and the next frame is an ordinary one
+  });
+  it('a race of people catches up on a longer stall, up to a quarter of a second', () => {
+    const d = ronin(); const r = d.stepFrame(.24, NO_INPUT, { ...OPTS, maxFrame: MAX_FRAME_NET }); expect(r.steps * STEP + STEP).toBeGreaterThan(.24); expect(r.lost).toBe(0);
+    const q = d.stepFrame(5, NO_INPUT, { ...OPTS, maxFrame: MAX_FRAME_NET }); expect(q.steps * STEP).toBeLessThanOrEqual(MAX_FRAME_NET + STEP); expect(q.lost).toBeCloseTo(5 - MAX_FRAME_NET, 9);
+  });
+  it('a clock that runs backwards or not at all drives nothing', () => { const d = ronin(); expect(d.stepFrame(-1, NO_INPUT, OPTS).steps).toBe(0); expect(d.stepFrame(0, NO_INPUT, OPTS).steps).toBe(0); expect(d.lost).toBe(0); });
+
+  /** the same controls, by the driven clock, over any frames; every event with the step it belongs to, and when 400 m were done */
+  const session = (d: Driver, frame: (i: number) => number, seconds = 24) => {
+    const events: string[] = []; let tick = 0, home = 0, real = 0; const from = d.ticks;
+    const map = (I: Input): Input => { const t = tick * STEP; I.fwd = t < 3.1 || (t >= 3.7 && t < 7.35) || t >= 8 ? 1 : 0; I.steer = Math.sin(t * 1.7) * .02; I.nos = t > 9 && t < 14; tick++; return I; };
+    for (let i = 0; tick < seconds / STEP; i++) {
+      const before = d.ticks, dt = frame(i); real += dt;
+      const r = d.stepFrame(dt, NO_INPUT, { ...OPTS, map, after: V => { if (!home && Math.hypot(V.x, V.z) >= 400) home = d.ticks + 1; } });
+      for (const e of r.events as DriveEvent[]) events.push(e.kind + '@' + (before - from + Math.round(e.at / STEP) + 1));
+    }
+    return { events: events.filter(e => +e.split('@')[1] <= seconds / STEP), home: home - from, real };
+  };
+  it('the same controls finish on the same step, with the same events, at every frame rate and through stalls that lose nothing', () => {
+    const want = session(ronin({ turbo: 3, nos: 1 }), () => STEP);
+    expect(want.home).toBeGreaterThan(0); expect(want.events.filter(e => e.startsWith('bov')).length).toBeGreaterThan(1); expect(want.events.filter(e => e.startsWith('nos')).length).toBe(1);
+    for (const hz of RATES) {
+      const a = session(ronin({ turbo: 3, nos: 1 }), () => 1 / hz); expect(a.events, hz + ' Hz').toEqual(want.events); expect(Math.abs(a.home - want.home)).toBeLessThanOrEqual(1);
+      const b = session(ronin({ turbo: 3, nos: 1 }), i => (i % 37 === 20 ? .095 : 1 / hz)); expect(b.events, hz + ' Hz, stalls').toEqual(want.events); expect(Math.abs(b.home - want.home)).toBeLessThanOrEqual(1);
+    }
+  });
+  // the review: at 30 frames a second the scene, looking once a frame for a timer above 0.38 s, saw 5 of 22 blow-offs
+  it('every blow-off, gear change and nitrous shot is one event, whatever the frame rate', () => {
+    for (const hz of RATES) {
+      const d = ronin({ turbo: 3 }); let edges = 0, prior = 0, heard = 0;
+      for (let i = 0; i < hz * 12; i++) {
+        const r = d.stepFrame(1 / hz, NO_INPUT, { ...OPTS, map: I => { const t = d.ticks * STEP; I.fwd = t < 3.1 || (t >= 3.7 && t < 7.35) || (t >= 8 && t < 11.3) ? 1 : 0; return I; }, collide: V => { if (V.bov > prior) edges++; prior = V.bov; return 0; } });
+        heard += r.events.filter(e => e.kind === 'bov').length;
+      }
+      expect(edges).toBeGreaterThan(2); expect(heard, hz + ' Hz').toBe(edges);
+    }
+  });
+  it('tells a crash from a touch, with its speed and its place in the frame', () => {
+    const d = ronin(); let n = 0; const r = d.stepFrame(.05, NO_INPUT, { ...OPTS, collide: () => (++n === 3 ? 9 : n === 5 ? 1 : 0) });
+    expect(r.events).toEqual([{ kind: 'crash', at: 2 * STEP, v: 9 }]); expect(r.impact).toBe(9); expect(d.V.hit).toBe(9);
+  });
+  it('a crash is one event at every frame rate: a scrape does not repeat it, and another hit later is another', () => {
+    for (const hz of RATES) {
+      const d = ronin(); let crashes = 0;
+      for (let i = 0; i < hz * 2; i++) crashes += d.stepFrame(1 / hz, NO_INPUT, { ...OPTS, collide: () => { const t = d.ticks; return (t >= 40 && t < 90) || t === 170 ? 6 : 0; } }).events.filter(e => e.kind === 'crash').length;
+      expect(crashes, hz + ' Hz').toBe(2);
+    }
+  });
+  it('the rules run after every step, told how far behind the frame\'s own moment it was', () => {
+    const d = ronin(), behind: number[] = []; d.stepFrame(4 * STEP + .002, NO_INPUT, { ...OPTS, after: (_V, dt, b) => { expect(dt).toBe(STEP); behind.push(b); } });
+    expect(behind.length).toBe(4); behind.forEach((b, i) => expect(b).toBeCloseTo(.002 + (3 - i) * STEP, 9));
+  });
+  it('a car put somewhere by the rules drives no more of that frame', () => {
+    const d = ronin(); d.actions.shift(1); const r = d.stepFrame(.05, { ...NO_INPUT, manual: true }, { ...OPTS, after: V => { if (d.ticks === 2) { V.placed++; } } });
+    expect(r.steps).toBe(2); expect(d.stepFrame(1 / 60, NO_INPUT, OPTS).steps).toBe(2);
+  });
+});
+

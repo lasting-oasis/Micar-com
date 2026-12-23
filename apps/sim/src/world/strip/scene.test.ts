@@ -208,7 +208,7 @@ describe('StripScene', () => {
     const V = makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF));
     resetVehicle(V, (a[0] + b[0]) / 2 + nx * .5, (a[1] + b[1]) / 2 + nz * .5, Math.atan2(tx, tz));
     V.vx = -nx * 5; V.vz = -nz * 5;
-    expect(S.collide(V)).toBeGreaterThan(0);
+    expect(S.sim.collide(V)).toBeGreaterThan(0);
     S.dispose();
   });
 
@@ -454,7 +454,7 @@ describe('a challenge in the scene: the other cars are people', () => {
     const ana = S.runner.active!.racers[0];
     ana.x = PV.x; ana.z = PV.z + 1; ana.h = PV.h; // overlapping: against the computer this is a crash
     const at = [PV.x, PV.z, ana.x, ana.z];
-    expect(S.collide(PV)).toBe(0);
+    expect(S.sim.collide(PV)).toBe(0);
     expect([PV.x, PV.z, ana.x, ana.z]).toEqual(at);
     S.dispose();
   });

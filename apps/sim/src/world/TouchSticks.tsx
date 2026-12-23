@@ -110,8 +110,8 @@ export function TouchSticks({ gears }: { gears: boolean }) {
       <div className="fixed flex flex-col items-start gap-3" style={{ ...bottom, left: 'max(20px, calc(env(safe-area-inset-left, 0px) + 12px))' }}>
         {gears && (
           <div className="flex gap-2.5">
-            <Tap label="▼ Gear" aria="Shift down" onTap={() => { touchSticks.shiftDn = true; }} />
-            <Tap label="▲ Gear" aria="Shift up" onTap={() => { touchSticks.shiftUp = true; }} />
+            <Tap label="▼ Gear" aria="Shift down" onTap={() => { touchSticks.shiftDn++; }} />
+            <Tap label="▲ Gear" aria="Shift up" onTap={() => { touchSticks.shiftUp++; }} />
           </div>
         )}
         <div ref={steer.pad} className={stickBox} role="slider" aria-label="Steering">

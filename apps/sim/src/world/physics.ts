@@ -4,6 +4,10 @@
    Changed since: the nitrous is paid for by the second (engineStep), and a car put back on the road is told apart from
    one at the start of a run (resetVehicle, startVehicle). */
 
+/** The rules a time was driven under. It changes whenever a car would drive a different time with the same presses, so that a best time or a
+ *  recording is only ever put beside one made under the same rules. 'classic-1': everything before the nitrous was paid for by the second. */
+export const PHYSICS_VERSION = 'classic-2';
+
 export type Drive = 'FWD' | 'RWD' | 'AWD';
 export type VehicleSpec = { id: string; name: string; drive: Drive; mass: number; a: number; b: number; h: number; cd: number; area: number; redline: number; r: number; fin: number; gears: number[]; tq: [number, number][]; gripMul?: number };
 type Tier = 0 | 1 | 2 | 3;

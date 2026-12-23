@@ -160,7 +160,7 @@ describe('a challenge: the other cars are people', () => {
   /** `seconds` of updates at `hz` a second, the clock moving with them */
   function tickClock(r: EventRunner, seconds: number, hz = 60): void {
     const dt = 1 / hz;
-    for (let i = 0; i < Math.round(seconds * hz); i++) { clock += 1000 / hz; r.input(NO_INPUT, dt); r.postStep(dt); r.update(dt); }
+    for (let i = 0; i < Math.round(seconds * hz); i++) { clock += 1000 / hz; r.input(NO_INPUT, dt); r.postStep(dt); r.update(dt); r.people(); }
   }
   /** a challenge on `e`, past its green light (at 5 s) */
   function racing(e: EventDef, over: Partial<NetField> = {}): EventRunner {

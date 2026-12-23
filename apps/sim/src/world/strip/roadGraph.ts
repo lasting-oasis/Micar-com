@@ -1,6 +1,7 @@
 // The hub's roads as a graph: shortest paths for the GPS, random walks for the wandering traffic (pure geometry).
 import { HUB, type Pt, type RoadData } from './district';
 import { roadRoute, routePoint } from './routes';
+import { rnd } from '../random';
 
 type Edge = { to: number; w: number };
 type Graph = { pts: Pt[]; adj: Edge[][] };
@@ -88,8 +89,8 @@ function walk(g: Graph, cur: number, prevNode: number, dir: Pt | null, length: n
       const score = (e: Edge) => { const vx = g.pts[e.to][0] - g.pts[cur][0], vz = g.pts[e.to][1] - g.pts[cur][1]; return (vx * dx + vz * dz) / (Math.hypot(vx, vz) || 1); };
       let straight = opts[0];
       for (const e of opts) if (score(e) > score(straight)) straight = e;
-      if (!dir || Math.random() < STRAIGHT_ON) pick = straight;
-      else { const others = opts.filter((e) => e !== straight); pick = others[Math.floor(Math.random() * others.length)]; }
+      if (!dir || rnd() < STRAIGHT_ON) pick = straight;
+      else { const others = opts.filter((e) => e !== straight); pick = others[Math.floor(rnd() * others.length)]; }
     }
     const vx = g.pts[pick.to][0] - g.pts[cur][0], vz = g.pts[pick.to][1] - g.pts[cur][1], L = Math.hypot(vx, vz) || 1;
     if (L > 0.01) dir = [vx / L, vz / L]; got += pick.w; prevNode = cur; cur = pick.to;
@@ -120,4 +121,4 @@ export function pointOnRoad(roadId: string, s: number): Pt {
   return [p.x, p.z];
 }
 /** A random point on the hub's wander road (where hub traffic and rivals are put back). */
-export function hubPoint(): Pt { return pointOnRoad(HUB.wander, Math.random() * roadRoute(roadById(HUB.wander)).len); }
+export function hubPoint(): Pt { return pointOnRoad(HUB.wander, rnd() * roadRoute(roadById(HUB.wander)).len); }

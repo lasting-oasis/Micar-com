@@ -5,6 +5,7 @@
 // The physical model in ../sound normally voices the engine. The oscillators cover browsers without
 // an AudioWorklet; ?sound=classic selects the original oscillator sound explicitly.
 import { clamp, type Vehicle } from './physics';
+import type { DriveEvent } from './driver';
 import type { SoundFacts } from '../sound/facts';
 
 export type SoundMode = 'classic' | 'model';
@@ -34,6 +35,9 @@ export const SFX_NAMES = ['tick', 'buy', 'ok', 'no', 'beep', 'go', 'cp', 'finish
 /** The page's one audio context and the Audio instances using it. */
 let shared: { AC: Ctx; users: Set<Audio> } | null = null;
 const workletLoaded = new WeakMap<object, Promise<void>>();
+
+/** The sound of what a physics step did (Driver's events). A press the car could not take has none: the gear on the screen turns red. */
+export const STEP_SOUND: Partial<Record<DriveEvent['kind'], string>> = { shift: 'shift', bov: 'bov', nos: 'nosfire', crash: 'crash' };
 
 export class Audio {
   private AC: Ctx | null = null;
@@ -176,7 +180,8 @@ export class Audio {
 
   setMute(m: boolean): void { this.muted = m; if (this.A) this.A.master.gain.value = m ? 0 : .55; }
 
-  sfx(n: string): void {
+  /** Play an effect, `after` seconds from now: two that happened inside one frame keep the time between them. */
+  sfx(n: string, after = 0): void {
     if (!this.AC) return;
     switch (n) {
       case 'tick': this.blip(1400, .04, 'square', .025); break;
@@ -188,11 +193,11 @@ export class Audio {
       case 'cp': this.blip(1100, .08, 'triangle', .06); this.blip(1650, .12, 'triangle', .06, .07); break;
       case 'finish': [523, 659, 784, 1046].forEach((f, i) => this.blip(f, .22, 'triangle', .08, i * .1)); break;
       case 'perfect': this.blip(1760, .08, 'triangle', .07); this.blip(2200, .14, 'triangle', .06, .06); break;
-      case 'crash': this.burst(.35, 180, .5, 'lowpass'); break;
+      case 'crash': this.burst(.35, 180, .5, 'lowpass', after); break;
       case 'horn': this.blip(392, .3, 'square', .06); this.blip(494, .3, 'square', .05); break;
-      case 'shift': if (!this.electric) this.burst(.05, 3000, .06); break;
-      case 'bov': if (!this.electric) this.burst(.25, 2500, .09); break;
-      case 'nosfire': this.burst(.3, 900, .08, 'bandpass'); break;
+      case 'shift': if (!this.electric) this.burst(.05, 3000, .06, 'highpass', after); break;
+      case 'bov': if (!this.electric) this.burst(.25, 2500, .09, 'highpass', after); break;
+      case 'nosfire': this.burst(.3, 900, .08, 'bandpass', after); break;
     }
   }
 
@@ -238,6 +243,8 @@ export class Audio {
   }
 
   /** The engine beds' current gains (engine, turbo, skid, nitrous, wind); [] before the context exists. */
+  /** the output's clock (s); 0 before the sound is on */
+  now(): number { return this.AC?.currentTime ?? 0; }
   levels(): number[] { const A = this.A; return A ? [A.eg, A.whg, A.skg, A.nsg, A.wdg].map(g => g.gain.value) : []; }
 
   /** Suspend the context (the tab is hidden); wake() picks it up again. */
@@ -316,10 +323,10 @@ export class Audio {
     o.connect(v).connect(A.master); o.start(t0); o.stop(t0 + dur + .05);
   }
 
-  private burst(dur: number, freq: number, g: number, type: BiquadFilterType = 'highpass'): void {
+  private burst(dur: number, freq: number, g: number, type: BiquadFilterType = 'highpass', when = 0): void {
     const AC = this.AC, A = this.A; if (!AC || !A || this.muted) return;
     const s = AC.createBufferSource(); s.buffer = A.noise; const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq;
-    const v = AC.createGain(); v.gain.setValueAtTime(g, AC.currentTime); v.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + dur);
-    s.connect(f).connect(v).connect(A.master); s.start(); s.stop(AC.currentTime + dur + .05);
+    const v = AC.createGain(), t0 = AC.currentTime + when; v.gain.setValueAtTime(g, t0); v.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    s.connect(f).connect(v).connect(A.master); s.start(t0); s.stop(t0 + dur + .05);
   }
 }

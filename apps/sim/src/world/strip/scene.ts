@@ -6,8 +6,9 @@
    Units: the AI, the events and the player's Vehicle are in metres, as in Night Tuner; everything in
    the THREE scene is in world units (WORLD_PER_M per metre). Night Tuner's cars face +Z with
    rotation.y = h; the lofted bodies face -Z, so a car's rotation.y is h + PI.
-   The player's own physics step is not here: the main scene steps it (calling `runner.input` before
-   and `collide` + `runner.postStep` after each sub-step) and places its car group. */
+   The player's own physics step is not here: the main scene steps it, and each step moves the Strip on
+   by the same step (StripSim, sim.ts: `sim.drive` goes into the driver's options); once a frame the main
+   scene places its car group and calls `draw`. */
 import * as THREE from 'three';
 import { attachCarShadows, buildCarModel, carShadowScene, disposeCarModel, setCarLights, syncCarWheels } from '../../scene/carModel';
 import { getStyleGeometry } from '../../scene/car/carStyles';
@@ -15,6 +16,7 @@ import { anchorsFor, attachParts, disposeParts, syncKitLod, type PartsKit } from
 import { ARCHETYPES, EVENTS, EV_COL, EV_NAME, PALETTE, STOCK_CFG, STYLES, TUNE_DEF, type BodyStyle, type CarCfg, type EventDef, type VisualCfg } from '../data';
 import { carParams, clamp, makeVehicle, resetVehicle, type Vehicle } from '../physics';
 import { WORLD_PER_M } from '../units';
+import { rnd } from '../random';
 import { buildRentalLot } from '../../scene/world/rentalLot';
 import { RENTAL_BAY, RENTAL_CAM, RENTAL_KIOSK } from '../rental';
 import { buildHub, mountTrack, sessionTrackLib, nameSprite, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
@@ -25,8 +27,9 @@ import { zoneBounds, zoneRoads, zoneWalls, type Zone } from './zone';
 import { nearestRoadPoint, snapToRoad, type Pt, type RoadData, type Route } from './routes';
 import type { Sample } from './remote';
 import { hubPoint, shortestPath } from './roadGraph';
-import { collideCar, collideWalls, makeAI, parkAI, separateAIs, setWallZone, setWander, stepAI, type AI } from './ai';
-import { EventRunner, DRAG_LANES, nearEvent, nearRival, playerAccel, playerTopMs, startOutrun, updateOutrun, type ActiveEvent, type EventFx, type EventResults, type NetField, type Outrun, type Racer } from './events';
+import { makeAI, parkAI, setWallZone, setWander, type AI } from './ai';
+import { DRAG_LANES, nearEvent, nearRival, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun } from './events';
+import { StripSim } from './sim';
 
 const W = WORLD_PER_M;
 /** how close (m) the player must be to a portal or return marker */
@@ -35,6 +38,7 @@ const RACER_STYLES: BodyStyle[] = ['coupe', 'sports'];
 const TRAFFIC_COLS = ['#c8102e', '#e9ecef', '#1f4fbf', '#3d434b', '#0c0c0e', '#b9bec5', '#ffd21f', '#0f8b8d', '#134a32', '#5a0a14'];
 const RIVAL_NAMES = ['Kira', 'Dex', 'Mako'];
 const RIVAL_NEON = [ACCENT, TUBE_BLUE, CHROME];
+/** for looks only, so not from the seeded chance: the same race has the same drivers whatever cars they are drawn in */
 const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
@@ -62,6 +66,10 @@ export type StripSceneOpts = {
   renderer?: THREE.WebGLRenderer;
   /** an event just started: the player's car was moved to its grid slot (reset the chase camera's yaw to PV.h) */
   onEventStart?(ev: EventDef, PV: Vehicle): void;
+  /** an event is about to line up on its grid, its circuit mounted (lab/live.ts seeds the race here) */
+  onBeforeStart?(ev: EventDef): void;
+  /** the race did something a recording keeps (EventFx.mark) */
+  onMark?: EventFx['mark'];
   /** the event's standings froze (1.4 s after the finish): show the results */
   onResults?(r: EventResults): void;
   /** a live event ended without results: quit with R, left the Strip, or replaced by another start (once per event) */
@@ -103,12 +111,11 @@ export class StripScene {
   zone: Zone = { kind: 'hub' };
   hub: Hub | null = null;
   mounted: Mounted | null = null;
-  runner: EventRunner;
-  ais: AI[] = [];
+  /** the cars, the event and the outrun: everything here that moves, without its drawing */
+  readonly sim: StripSim;
   /** the current zone's markers (world metres) */
   markers: SceneMarker[] = [];
   gpsTarget: Gps | null = null;
-  outrun: Outrun | null = null;
   mapOpen = false;
   mapSel = 0;
   PV: Vehicle;
@@ -129,8 +136,6 @@ export class StripScene {
   private carGroup: THREE.Group | null = null;
   private prevParent: THREE.Object3D | null = null;
   private prevShadow: THREE.Object3D | null = null;
-  private reported: ActiveEvent | null = null;
-  private readonly noRacers: AI[] = [];
   private readonly fx: EventFx;
   private lot: ReturnType<typeof buildRentalLot> | null = null;
   /** bumped by exit(), returnToHub() and dispose(): a zone switch or event start that awaited a load bails when it changed */
@@ -149,15 +154,23 @@ export class StripScene {
         : this.spawnCar(pick(RACER_STYLES), cfg.color, cfg),
       disposeMesh: m => this.disposeCar(m as THREE.Group),
       placeCp: (p, t) => this.placeCp(p, t),
+      mark: (kind, v, why) => opts.onMark?.(kind, v, why),
       stage,
       styleRating: () => opts.styleRating?.() ?? 0,
     };
-    this.runner = new EventRunner(this.PV, this.ais, this.fx, () => this.PV.P, () => zoneRoads(this.zone));
+    this.sim = new StripSim(this.PV, {
+      fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered,
+      onResults: r => opts.onResults?.(r), onOutrun: (won, rival) => opts.onOutrun?.(won, rival), onNearMiss: () => opts.onNearMiss?.(),
+    });
     this.runner.onCleanup = () => this.dropRibbon();
     this.runner.onAbandon = ev => opts.onEventQuit?.(ev);
     this.runner.onFinish = a => opts.onPlayerFinish?.(a);
   }
   private stage(): number { return this.fx.stage(); }
+  get runner(): EventRunner { return this.sim.runner; }
+  get ais(): AI[] { return this.sim.ais; }
+  get outrun(): Outrun | null { return this.sim.outrun; }
+  set outrun(o: Outrun | null) { this.sim.outrun = o; }
 
   private get parkOpts(): ParkOpts { return { loadModel: this.opts.loadModel, trackLib: this.opts.trackLib }; }
 
@@ -213,7 +226,7 @@ export class StripScene {
   private spawnTraffic(count: number): void {
     for (let k = 0; k < count; k++) {
       const m = this.spawnCar(pick(STYLES), pick(TRAFFIC_COLS));
-      const A = makeAI({ m, vmax: 11 + Math.random() * 5, acc: 4, brk: 7, kind: 'traffic', lane: 3.2 });
+      const A = makeAI({ m, vmax: 11 + rnd() * 5, acc: 4, brk: 7, kind: 'traffic', lane: 3.2 });
       setWander(A, hubPoint());
       this.ais.push(A);
     }
@@ -290,14 +303,14 @@ export class StripScene {
     catch (err) { if (gen === this.gen) { console.warn('strip: could not load circuit', id, err); this.opts.onBanner('Could not load the circuit', true); } return; }
     if (!this.ready || gen !== this.gen) return; // the player left (exit, back to the paddock, dispose) while it loaded
     if (this.zone.kind === 'track' && this.zone.track.id === id) return;
-    if (this.zone.kind === 'track') { if (this.runner.active) this.runner.cleanup(); this.reported = null; this.unmount(); }
+    if (this.zone.kind === 'track') { if (this.runner.active) this.runner.cleanup(); this.sim.reported = null; this.unmount(); }
     this.mounted = mountTrack(this.scene, track, this.parkOpts);
     this.showHub(false);
     this.zone = { kind: 'track', track };
     this.markers = this.mounted.markers;
     setWallZone(zoneWalls(this.zone));
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.hold = true; parkAI(A); } }
-    this.endOutrun();
+    this.sim.endOutrun();
     this.setGps(null);
     if (this.entered) this.placePlayer(track.lobby.x + track.offset[0], track.lobby.z + track.offset[1], track.lobby.h);
     this.opts.onZone?.(this.zone, this.PV);
@@ -334,8 +347,8 @@ export class StripScene {
   returnToHub(place = true): void {
     this.gen++;
     if (this.runner.active) this.runner.cleanup();
-    this.reported = null;
-    this.endOutrun();
+    this.sim.reported = null;
+    this.sim.endOutrun();
     this.unmount();
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.hold = false; setWander(A, hubPoint()); } }
     if (place) this.placePlayer(SPAWN.x, SPAWN.z, SPAWN.h);
@@ -361,8 +374,8 @@ export class StripScene {
     if (!this.entered) return;
     if (this.zone.kind === 'track') this.returnToHub(false);
     if (this.runner.active) this.runner.cleanup();
-    this.reported = null;
-    this.endOutrun();
+    this.sim.reported = null;
+    this.sim.endOutrun();
     this.setGps(null); this.mapOpen = false;
     const g = this.carGroup;
     if (g) { if (this.prevParent) this.prevParent.add(g); else g.removeFromParent(); }
@@ -433,58 +446,28 @@ export class StripScene {
       // the load failed, the player left meanwhile (exit, back to the paddock, dispose), another circuit won, or a
       // later start came in while this one loaded
       if (ticket !== this.startTicket || !this.ready || gen !== this.gen || !this.entered || this.zone.kind !== 'track' || this.zone.track.id !== id) return;
-      this.endOutrun();
-      this.reported = null;
+      this.sim.endOutrun();
+      this.sim.reported = null;
+      this.opts.onBeforeStart?.(ev);
       this.runner.start(ev, o);
       this.addRibbon();
       this.opts.onEventStart?.(ev, this.PV);
     } finally { this.startsPending--; }
   }
-  private endOutrun(): void {
-    const o = this.outrun; if (!o) return;
-    o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; // also during the wind-down (updateOutrun's own reset never ran)
-    this.outrun = null;
-  }
-  /** The player's collisions for one physics sub-step (the zone's walls, then the AI cars except in a drag race); returns the impact. */
-  collide(V: Vehicle): number {
-    let imp = collideWalls(V); const a = this.runner.active;
-    // people in a challenge pass through each other: each is a moment out of date on the other screens, so a touch would be decided by lag
-    if (!(a && a.type === 'drag')) for (const A of this.ais) { if ((A as Racer).remote) continue; const r = collideCar(V, A); if (r > 0) { imp = Math.max(imp, r); if (A.kind === 'traffic' && !a && r > 2 && A.nm <= 0) A.nm = 3; } }
-    return imp;
-  }
 
   // ------------------------------------------------------------------------------ frame
-  /** Once per frame after the player's physics: steps the AI, the event and the outrun (when live), then draws. */
-  update(dt: number, live: boolean): void {
+  /** A frame with no car of the player's to step it (the rental lobby): the Strip's own time, then the drawing. */
+  update(dt: number, live: boolean): void { if (!this.ready) return; if (live) this.sim.run(dt); this.draw(dt, live); }
+  /** Once per frame, after the player's physics: place and draw what the steps left. `dt`: the time that was driven; `live`: the Strip was moving. */
+  draw(dt: number, live: boolean): void {
     if (!this.ready) return;
     const PV = this.PV, run = this.runner;
     if (live) {
-      const a = run.active, st = this.stage(), hubZone = this.zone.kind === 'hub';
-      this.noRacers.length = 0;
-      for (const A of this.ais) {
-        // the hub's traffic stays parked on a circuit (an event's cleanup brings it back to the hub)
-        if (!hubZone && !(a && a.type === 'drag') && (A.kind === 'traffic' || A.kind === 'rival') && !A.parked) { A.hold = true; parkAI(A); }
-        if (A.kind === 'racer') continue; this.noRacers.push(A);
-        if (A.cool > 0) A.cool -= dt;
-        if (!a || A.kind === 'traffic' || A.kind === 'rival') stepAI(A, dt, null, st);
-        if (hubZone && this.entered && !a && A.kind === 'traffic' && A.nm <= 0 && Math.abs(PV.u) > 22) {
-          const dx = A.x - PV.x, dz = A.z - PV.z;
-          if (Math.abs(dx) < 3.4 && Math.abs(dz) < 3.4 && Math.hypot(dx, dz) < 3.4) { A.nm = 3; this.opts.onNearMiss?.(); this.fx.sfx('cp'); }
-        }
-      }
-      separateAIs(this.noRacers);
-      this.placePeople(a);
-      run.update(dt);
+      this.placePeople(run.active);
+      run.people();
       this.lightGantry();
-      const b = run.active;
-      if (b && b.results && this.reported !== b) { this.reported = b; const r = run.results(); if (r) this.opts.onResults?.(r); }
-      if (this.outrun) {
-        const o = this.outrun, r = updateOutrun(o, PV, dt, this.fx);
-        if (r === 'won' || r === 'lost') this.opts.onOutrun?.(r === 'won', o.A);
-        else if (r === 'done') this.outrun = null;
-      }
       const g = this.gpsTarget;
-      if (g && !b && Math.hypot(PV.x - g.target[0], PV.z - g.target[1]) < 14) this.setGps(null);
+      if (g && !run.active && Math.hypot(PV.x - g.target[0], PV.z - g.target[1]) < 14) this.setGps(null);
     }
     const d = live ? dt : 0;
     for (const A of this.ais) this.drawAI(A, d);

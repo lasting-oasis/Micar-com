@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { InputMap } from './input';
 import { DRIFT_KICK_STEPS, releaseSticks, setSteerStick, touchSticks } from './sticks';
 import { afterEach } from 'vitest';
+import type { Input } from './physics';
+
+/** what the next physics step is asked for, with nothing under way */
+const step = (im: InputMap): Input => { const I = im.build(); im.actions.take(I, false); if (im.actions.takePull()) I.hb = true; return I; };
 
 describe('InputMap', () => {
   it('T is the race menu edge, and clearEdges clears every edge there is (a stuck edge would fire every frame)', () => {
@@ -16,31 +20,31 @@ describe('InputMap', () => {
 
   it('builds an input from held keys and edges', () => {
     const im = new InputMap({ manual: () => true, hydraulics: () => false });
-    im.keys.fwd = true; im.keys.left = true; im.edge.shiftUp = true;
-    const I = im.build();
+    im.keys.fwd = true; im.keys.left = true; im.actions.shift(1);
+    im.clearEdges(); im.clearEdges(); // frames that ran no step: the press is still there
+    const I = step(im);
     expect(I.fwd).toBe(1); expect(I.steer).toBe(-1); expect(I.manual).toBe(true); expect(I.shiftUp).toBe(true);
-    im.clearEdges();
-    expect(im.build().shiftUp).toBe(false);
+    expect(step(im).shiftUp).toBe(false);
   });
 
-  it('touch buttons drive, and gear buttons raise edges instead of holding', () => {
-    const im = new InputMap({ manual: () => false, hydraulics: () => false });
+  it('touch buttons drive, and gear buttons ask for a gear instead of holding', () => {
+    const im = new InputMap({ manual: () => true, hydraulics: () => false });
     im.setTouch('thr', true); im.setTouch('right', true); im.setTouch('up', true);
-    const I = im.build();
+    const I = step(im);
     expect(I.fwd).toBe(1); expect(I.steer).toBe(1); expect(I.shiftUp).toBe(true); expect(im.touch.up).toBeUndefined();
     im.setTouch('thr', false);
     expect(im.build().fwd).toBe(0);
   });
 
-  it('gas and a steer button held together drive a turning car; gear presses are edges; releaseAll lets go', () => {
+  it('gas and a steer button held together drive a turning car; each gear press is one gear; releaseAll lets go', () => {
     const im = new InputMap({ manual: () => true, hydraulics: () => false });
     im.setTouch('thr', true); im.setTouch('left', true);
     const I = im.build();
     expect(I.fwd).toBe(1); expect(I.steer).toBe(-1);
-    im.clearEdges(); expect(im.build().shiftUp).toBe(false); im.setTouch('up', true); expect(im.build().shiftUp).toBe(true);
-    im.clearEdges(); im.setTouch('up', false); im.setTouch('up', true); expect(im.build().shiftUp).toBe(true);
+    expect(step(im).shiftUp).toBe(false); im.setTouch('up', true); expect(step(im).shiftUp).toBe(true);
+    im.setTouch('up', false); im.setTouch('up', true); expect(step(im).shiftUp).toBe(true); expect(step(im).shiftUp).toBe(false);
     im.setTouch('brk', true); expect(im.build().back).toBe(1); im.setTouch('brk', false); expect(im.build().back).toBe(0);
-    im.releaseAll(); expect(im.touch.thr).toBe(false); expect(im.build().fwd).toBe(0);
+    im.setTouch('up', true); im.releaseAll(); expect(im.touch.thr).toBe(false); expect(step(im)).toMatchObject({ fwd: 0, shiftUp: false }); // a press still waiting is forgotten too
   });
 
   it('a finger slid from one steer button to the other switches the steer, and slid off any button lets go', () => {
@@ -65,9 +69,9 @@ describe('InputMap', () => {
 
   it('a gear button fires once per tap and never by sliding onto it; releaseAll forgets every finger', () => {
     const im = new InputMap({ manual: () => true, hydraulics: () => false });
-    im.pointerDown(1, 'up'); expect(im.edge.shiftUp).toBe(true); im.clearEdges();
-    im.pointerMove(1, 'up'); expect(im.edge.shiftUp).toBe(false);
-    im.pointerDown(2, 'thr'); im.pointerMove(2, 'dn'); expect(im.edge.shiftDn).toBe(false); expect(im.build().fwd).toBe(0);
+    im.pointerDown(1, 'up'); expect(step(im).shiftUp).toBe(true);
+    im.pointerMove(1, 'up'); expect(step(im).shiftUp).toBe(false);
+    im.pointerDown(2, 'thr'); im.pointerMove(2, 'dn'); expect(step(im)).toMatchObject({ shiftDn: false, fwd: 0 });
     im.pointerDown(3, 'brk'); im.releaseAll(); expect(im.build().back).toBe(0);
     im.pointerMove(3, 'left'); expect(im.build().steer).toBe(0); // the forgotten finger presses nothing until it is lifted and put down again
   });
@@ -75,10 +79,11 @@ describe('InputMap', () => {
   it('hydraulics take the arrows off the car and hop needs the kit', () => {
     let kit = true;
     const im = new InputMap({ manual: () => false, hydraulics: () => kit });
-    im.keys.hyd = true; im.keys.fwd = true; im.edge.hop = true;
-    let I = im.build();
+    const J = () => im.onKeyDown({ code: 'KeyJ', repeat: false, preventDefault() {} } as unknown as KeyboardEvent);
+    im.keys.hyd = true; im.keys.fwd = true; J();
+    let I = step(im);
     expect(I.fwd).toBe(0); expect(I.hyd).toBe(true); expect(I.hydF).toBe(true); expect(I.hop).toBe(true);
-    kit = false; I = im.build();
+    kit = false; J(); I = step(im);
     expect(I.fwd).toBe(1); expect(I.hyd).toBe(false); expect(I.hop).toBe(false);
   });
 
@@ -86,9 +91,9 @@ describe('InputMap', () => {
     const im = new InputMap({ manual: () => true, hydraulics: () => false });
     const ev = (code: string, repeat = false) => ({ code, repeat, preventDefault() {} }) as unknown as KeyboardEvent;
     im.onKeyDown(ev('ShiftLeft')); im.onKeyDown(ev('ShiftLeft', true));
-    expect(im.keys.shiftK).toBe(true); expect(im.edge.shiftUp).toBe(true);
-    im.clearEdges(); im.onKeyDown(ev('ShiftLeft', true));
-    expect(im.edge.shiftUp).toBe(false);
+    expect(im.keys.shiftK).toBe(true); expect(step(im).shiftUp).toBe(true);
+    im.onKeyDown(ev('ShiftLeft', true));
+    expect(step(im).shiftUp).toBe(false);
     im.onKeyDown(ev('KeyC')); im.onKeyDown(ev('KeyR')); im.onKeyDown(ev('Enter')); im.onKeyDown(ev('KeyM'));
     expect(im.edge.camera && im.edge.reset && im.edge.enter && im.edge.map).toBe(true);
     im.onKeyDown(ev('KeyB'));
@@ -114,20 +119,20 @@ describe('InputMap', () => {
     it('pressing Drift pulls the hand brake for 0.3 s, holding it keeps drift mode, NOS is held', () => {
       const im = new InputMap({ manual: () => false, hydraulics: () => false });
       touchSticks.drift = true; touchSticks.nos = true;
-      let hb = 0; for (let i = 0; i < DRIFT_KICK_STEPS + 10; i++) { const I = im.build(); if (I.hb) hb++; expect(I.nos).toBe(true); }
+      let hb = 0; for (let i = 0; i < DRIFT_KICK_STEPS + 10; i++) { const I = step(im); if (I.hb) hb++; expect(I.nos).toBe(true); }
       expect(hb).toBe(DRIFT_KICK_STEPS);
       expect(im.driftHeld()).toBe(true);
       touchSticks.drift = false; im.build(); touchSticks.drift = true;
-      expect(im.build().hb).toBe(true); // a fresh press pulls it again
+      expect(step(im).hb).toBe(true); // a fresh press pulls it again
     });
     it('a flick of the steering stick changes a drag lane once; releaseAll lets go of everything', () => {
-      const im = new InputMap({ manual: () => false, hydraulics: () => false });
-      touchSticks.shiftUp = true; expect(im.build().shiftUp).toBe(true); expect(touchSticks.shiftUp).toBe(false);
-      im.clearEdges(); expect(im.build().shiftUp).toBe(false);
+      const im = new InputMap({ manual: () => true, hydraulics: () => false });
+      touchSticks.shiftUp = 2; expect(step(im).shiftUp).toBe(true); expect(touchSticks.shiftUp).toBe(0); // two taps between two frames are two gears
+      expect(step(im).shiftUp).toBe(true); expect(step(im).shiftUp).toBe(false);
       setSteerStick(.9); im.build(); expect(im.edge.laneR).toBe(true);
       im.clearEdges(); setSteerStick(1); im.build(); expect(im.edge.laneR).toBe(false);
       touchSticks.gasY = 1; touchSticks.drift = true; im.releaseAll();
-      expect(im.build()).toMatchObject({ steer: 0, fwd: 0, hb: false });
+      expect(step(im)).toMatchObject({ steer: 0, fwd: 0, hb: false });
       expect(im.driftHeld()).toBe(false);
     });
   });

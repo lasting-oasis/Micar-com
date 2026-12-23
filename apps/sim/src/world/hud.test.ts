@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Hud, gpsReached, fmtT, nearPolyline, type HudState } from './hud';
+import { Hud, REFUSED_MS, gpsReached, fmtT, nearPolyline, nosColour, type HudState } from './hud';
 import { carParams, makeVehicle, resetVehicle } from './physics';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF } from './data';
 import { makeAI } from './strip/ai';
@@ -46,6 +46,31 @@ describe('Hud', () => {
     expect(texts).toContain('100'); expect(texts).toContain('KM/H'); expect(texts).toContain('1'); expect(texts).toContain('$12,345');
     expect(texts.some(t => t.startsWith('SPRINT: TEST · '))).toBe(true);
     expect(canvas.width).toBeGreaterThan(0);
+  });
+
+  /** the fill colour each text was drawn in, and every colour used */
+  const inks = (o: Partial<HudState>) => {
+    const log: unknown[][] = [], colours: unknown[] = [], text = new Map<string, unknown>(); let fill: unknown = '';
+    const { canvas, texts } = stubCanvas(1280, 720, 0, log); let seen = 0;
+    const hud = new Hud(canvas); const push = log.push.bind(log);
+    log.push = (...a: unknown[][]) => { for (const c of a) { while (seen < texts.length) text.set(texts[seen++], fill); if (c[0] === 'set:fillStyle') { fill = c[1]; colours.push(c[1]); } if (c[0] === 'set:strokeStyle') colours.push(c[1]); } return push(...a); };
+    hud.draw(state(o)); while (seen < texts.length) text.set(texts[seen++], fill);
+    return { text, colours };
+  };
+  const lapRace = () => { const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true); return { type: 'circuit', state: 'race', route: r, racers: [], laps: 3, pLap: 1, pCp: 1, time: 50, pS: r.len * 1.5, pFt: null, lit: 0, timing: new RaceTiming(r.len, true) } as unknown as ActiveEvent; };
+  const dragRace = () => ({ type: 'drag', state: 'race', route: buildRoute([[0, 0], [0, 400]], false), racers: [], laps: 1, pLap: 0, pCp: 1, time: 5, pS: 100, pFt: null, lit: null, timing: null, drag: { ai: [], trafficA: [] } } as unknown as ActiveEvent);
+  it('the gear turns red for a moment after a press the car could not take, on all three gauges', () => {
+    for (const event of [null, lapRace(), dragRace()]) {
+      const gear = (now: number, refusedAt?: number) => { const PV = state().PV; PV.gear = 4; PV.u = 0; return inks({ PV, event, now, refusedAt }).text.get('4'); };
+      const usual = gear(5000); expect(usual).toBeDefined(); expect(usual).not.toBe('#ff5a6a');
+      expect(gear(5000, 4900)).toBe('#ff5a6a'); expect(gear(5000, 5000 - REFUSED_MS)).toBe(usual); expect(gear(5000, 6000)).toBe(usual);
+    }
+  });
+  it('the nitrous bar is dim from running out until the bottle can fire again', () => {
+    for (const event of [null, lapRace(), dragRace()]) {
+      const bar = (dry: boolean) => { const PV = makeVehicle(carParams(ARCHETYPES.sports, { ...STOCK_CFG.perf, nos: 2 }, TUNE_DEF)); PV.nos = 1; PV.nosDry = dry; expect(nosColour(PV)).toBe(dry ? '#8e9bb0' : '#ffd23f'); return inks({ PV, event }).colours.filter(c => c === '#ffd23f').length; };
+      expect(bar(true)).toBeLessThan(bar(false));
+    }
   });
 
   it('a lap race draws the tower and timer, not the cash', () => {

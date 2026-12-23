@@ -45,8 +45,10 @@ export type HudState = {
   district: 'town' | 'strip';
   /** career stage: markers above it are hidden on the minimap (default: all shown) */
   stage?: number;
-  /** ms clock for the SHIFT flash (default performance.now()) */
+  /** ms clock for the SHIFT flash and a refused gear press (default performance.now()) */
   now?: number;
+  /** when (on that clock) the car last could not take a gear press: the gear turns red for a moment */
+  refusedAt?: number;
   /** the player's language for the lap-race HUD's labels (default English) */
   lang?: 'en' | 'es';
   /** the driven car's model, for the lap-race HUD's car card */
@@ -55,6 +57,16 @@ export type HudState = {
 
 const ACCENT = '#ffd23f', ACCENT_HI = '#fff1b0', BLUE = '#79a6ff', CHROME = '#f3f6fb', GOLD = '#ffd23f', DIM = '#8e9bb0', INK = '#dfe7f2', RED = '#ff5a6a';
 const DF = "'Barlow Condensed','Arial Narrow',sans-serif", UF = "'Barlow',sans-serif";
+
+/** how long (ms) the gear stays red after a press the car could not take */
+export const REFUSED_MS = 220;
+/** a gear press was just refused */
+export function justRefused(s: Pick<HudState, 'now' | 'refusedAt'>): boolean {
+  if (s.refusedAt == null) return false;
+  const d = (s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0)) - s.refusedAt; return d >= 0 && d < REFUSED_MS;
+}
+/** the nitrous bar's colour: bright while it pushes, dim once the bottle ran out, until it can fire again */
+export function nosColour(V: Vehicle): string { return V.nosDry ? DIM : V.nosOn ? ACCENT_HI : ACCENT; }
 
 export const kmhOf = (V: Vehicle): number => Math.abs(V.u) * 3.6;
 export const spdNum = (kmh: number, units: 'kmh' | 'mph'): number => Math.round(units === 'mph' ? kmh * .6214 : kmh);
@@ -132,7 +144,7 @@ export class Hud {
       hx.fillStyle = PANEL; hx.beginPath(); hx.arc(0, 0, R + 14, 0, Math.PI * 2); hx.fill(); hx.strokeStyle = LINE; hx.lineWidth = 1; hx.stroke(); // the panels' look
       const a0 = Math.PI * .75, a1 = Math.PI * 2.25, ang = (v: number) => a0 + (a1 - a0) * v / maxR;
       hx.lineWidth = R * .07; hx.strokeStyle = 'rgba(255,210,63,.15)'; hx.beginPath(); hx.arc(0, 0, R + 6, a0, a1); hx.stroke();
-      if (P.nos.cap > 0) { hx.strokeStyle = ACCENT; hx.shadowColor = ACCENT; hx.shadowBlur = PV.nosOn ? 16 : 6; hx.beginPath(); hx.arc(0, 0, R + 6, a0, a0 + (a1 - a0) * (PV.nos / P.nos.cap)); hx.stroke(); hx.shadowBlur = 0; }
+      if (P.nos.cap > 0) { hx.strokeStyle = nosColour(PV); hx.shadowColor = ACCENT; hx.shadowBlur = PV.nosOn ? 16 : PV.nosDry ? 0 : 6; hx.beginPath(); hx.arc(0, 0, R + 6, a0, a0 + (a1 - a0) * (PV.nos / P.nos.cap)); hx.stroke(); hx.shadowBlur = 0; }
       hx.lineWidth = R * .1; hx.strokeStyle = 'rgba(255,60,80,.7)'; hx.beginPath(); hx.arc(0, 0, R * .86, ang(red), ang(maxR)); hx.stroke();
       hx.font = Fo.tick; hx.textAlign = 'center'; hx.textBaseline = 'middle';
       for (let v = 0; v <= maxR; v += 500) {
@@ -144,10 +156,10 @@ export class Hud {
       hx.fillStyle = '#0e1217'; hx.beginPath(); hx.arc(0, 0, R * .1, 0, 7); hx.fill();
       hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.textBaseline = 'alphabetic'; hx.font = Fo.speed; hx.fillText(String(spdNum(kmh, units)), 0, R * .6);
       hx.font = Fo.unit; hx.fillStyle = DIM; hx.fillText(spdUnit(units), 0, R * .78);
-      hx.font = Fo.gear; hx.fillStyle = PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), 0, -R * .2);
+      hx.font = Fo.gear; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), 0, -R * .2);
       if (P.turbo) { hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(-R * .4, R * .88, R * .8, 5); hx.fillStyle = BLUE; hx.fillRect(-R * .4, R * .88, R * .8 * PV.boost, 5); hx.fillStyle = DIM; hx.font = Fo.boost; hx.fillText('BOOST', 0, R * .88 + 14); }
       hx.restore();
-      if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = PV.nosOn ? ACCENT_HI : ACCENT; hx.textAlign = 'center'; hx.fillText('NITROUS', cx, cy - R - 24); }
+      if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = nosColour(PV); hx.textAlign = 'center'; hx.fillText('NITROUS', cx, cy - R - 24); }
       if (s.manual && PV.rpm > red * .9 && PV.gear < P.gears.length) { const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0); hx.font = Fo.shift; hx.fillStyle = Math.sin(now / 60) > 0 ? RED : '#fff'; hx.textAlign = 'center'; hx.fillText('SHIFT', cx, cy - R - (small ? 44 : 50)); }
     }
     if (!strip) return;
@@ -205,10 +217,10 @@ export class Hud {
       const frac = PV.rpm / maxR; const grd = hx.createLinearGradient(x, 0, x + w, 0); grd.addColorStop(0, BLUE); grd.addColorStop(.7, ACCENT); grd.addColorStop(1, '#ff3b5c'); hx.fillStyle = grd; hx.fillRect(x, y + 4, w * clamp(frac, 0, 1), 14);
       hx.font = F_DRAG_T; hx.textAlign = 'center';
       for (let r = 0; r <= maxR; r += 1000) { hx.fillStyle = INK; hx.fillRect(X(r), y - 6, 1.5, 34); hx.fillText(String(r / 1000), X(r), y + 40); }
-      hx.fillStyle = '#fff'; hx.font = F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), x, y - 14);
-      hx.textAlign = 'right'; hx.fillText(String(spdNum(kmh, units)), x + w, y - 14); hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM', x + w, y - 2);
+      hx.fillStyle = justRefused(s) ? RED : '#fff'; hx.font = F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), x, y - 14);
+      hx.fillStyle = '#fff'; hx.textAlign = 'right'; hx.fillText(String(spdNum(kmh, units)), x + w, y - 14); hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM', x + w, y - 2);
       hx.textAlign = 'center'; hx.fillStyle = PV.perfectT > 0 ? '#8cff5a' : DIM; hx.font = F_DRAG_MSG; hx.fillText(PV.perfectT > 0 ? 'PERFECT SHIFT' : 'SHIFT IN THE GREEN · ← → CHANGE LANE', HW / 2, y - 20);
-      if (P.nos.cap > 0) { hx.fillStyle = 'rgba(255,210,63,.2)'; hx.fillRect(x, y + 30, w, 4); hx.fillStyle = ACCENT; hx.fillRect(x, y + 30, w * PV.nos / P.nos.cap, 4); }
+      if (P.nos.cap > 0) { hx.fillStyle = 'rgba(255,210,63,.2)'; hx.fillRect(x, y + 30, w, 4); hx.fillStyle = nosColour(PV); hx.fillRect(x, y + 30, w * PV.nos / P.nos.cap, 4); }
       hx.textAlign = 'left';
     }
     /* minimap */

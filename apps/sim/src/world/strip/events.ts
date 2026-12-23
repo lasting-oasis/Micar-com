@@ -3,6 +3,7 @@
    the career stage and the style rating come in through `EventFx`. Racer meshes are opaque handles;
    the renderer places them from the AI / drag-car state. Payout is not here (server side, later). */
 import { clamp, makeVehicle, NO_INPUT, simStats, startVehicle, stepVehicle, type Input, type Params, type Vehicle } from '../physics';
+import { rnd } from '../random';
 import { CATS, PALETTE, STOCK_CFG, type CarCfg, type EventDef, type EventType, type VisualCfg } from '../data';
 import { cpPoint, routePoint, routeProgress, snapToRoad, type RoadData, type Route } from './routes';
 import { HUB, routeFor } from './district';
@@ -20,6 +21,8 @@ export type EventFx = {
   spawnRacerMesh(cfg: VisualCfg, who?: { style: string; name: string; meshId?: string | null }): unknown;
   disposeMesh(m: unknown): void;
   placeCp(p: { x: number; z: number } | null, tangent?: { tx: number; tz: number }): void;
+  /** the race did something, for whoever records it (lab/trace.ts): 'line' the car is on the grid, 'go' the green, 'finish' the player is over the line (v: the time; why: a run that does not count) */
+  mark?(kind: 'line' | 'go' | 'finish', v: number, why?: string): void;
   stage(): number;
   styleRating(): number;
 };
@@ -68,11 +71,11 @@ const AI_NAMES = ['Rico', 'Nadia', 'Vince', 'Tam', 'Lola', 'Jet', 'Suki', 'Bram'
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
 export function randomCfg(): CarCfg {
-  const c = clone(STOCK_CFG); c.color = PALETTE[Math.floor(Math.random() * PALETTE.length)][0];
-  c.finish = (['gloss', 'metallic', 'pearl', 'candy'] as const)[Math.random() * 4 | 0]; c.rim = CATS.rim.items[1 + Math.random() * 5 | 0].v as CarCfg['rim']; c.rimSize = 18;
-  c.spoiler = (Math.random() * 5 | 0) as CarCfg['spoiler']; c.front = (Math.random() * 4 | 0) as CarCfg['front']; c.rear = (Math.random() * 3 | 0) as CarCfg['rear']; c.skirts = (Math.random() * 3 | 0) as CarCfg['skirts'];
-  c.hood = (Math.random() * 4 | 0) as CarCfg['hood']; c.vinyl = (Math.random() * 5 | 0) as CarCfg['vinyl']; c.vinylColor = CATS.vinylColor.items[Math.random() * 7 | 0].v as string; c.tint = 2;
-  if (Math.random() < .5) c.neon = CATS.neon.items[1 + Math.random() * 6 | 0].v as string;
+  const c = clone(STOCK_CFG); c.color = PALETTE[Math.floor(rnd() * PALETTE.length)][0];
+  c.finish = (['gloss', 'metallic', 'pearl', 'candy'] as const)[rnd() * 4 | 0]; c.rim = CATS.rim.items[1 + rnd() * 5 | 0].v as CarCfg['rim']; c.rimSize = 18;
+  c.spoiler = (rnd() * 5 | 0) as CarCfg['spoiler']; c.front = (rnd() * 4 | 0) as CarCfg['front']; c.rear = (rnd() * 3 | 0) as CarCfg['rear']; c.skirts = (rnd() * 3 | 0) as CarCfg['skirts'];
+  c.hood = (rnd() * 4 | 0) as CarCfg['hood']; c.vinyl = (rnd() * 5 | 0) as CarCfg['vinyl']; c.vinylColor = CATS.vinylColor.items[rnd() * 7 | 0].v as string; c.tint = 2;
+  if (rnd() < .5) c.neon = CATS.neon.items[1 + rnd() * 6 | 0].v as string;
   return c;
 }
 export function playerTopMs(P: Params): number { return simStats(P).top / 3.6; }
@@ -86,6 +89,8 @@ export function sortStandings<T extends Standing>(list: T[], type: EventType): T
 
 export class EventRunner {
   active: ActiveEvent | null = null;
+  /** ms: how far behind the clock the step being run is */
+  private lag = 0;
   constructor(public PV: Vehicle, public ais: AI[], public fx: EventFx, public playerParams: () => Params, public roads: () => RoadData[] = () => HUB.roads) {}
 
   start(ev: EventDef, opts: { quick?: boolean; net?: NetField } = {}): void {
@@ -104,35 +109,35 @@ export class EventRunner {
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { if (ev.noTraffic || ev.type === 'drag') parkAI(A); else A.hold = false; } }
     if (ev.type === 'drag') {
       a.drag.dir = dir; a.drag.fwd = fwd; a.drag.right = right; a.drag.p0 = p0;
-      const slots = [0, 1, 2, 3]; const my = net ? NET_LANES[gridOf(net.slot)] : Math.floor(Math.random() * 4); a.drag.lane = my;
+      const slots = [0, 1, 2, 3]; const my = net ? NET_LANES[gridOf(net.slot)] : Math.floor(rnd() * 4); a.drag.lane = my;
       const pp = place(DRAG_LANES[my], 0); startVehicle(PV, pp.x, pp.z, dir);
       if (net) for (const o of net.others) this.addPerson(a, o, place(DRAG_LANES[NET_LANES[gridOf(o.slot)]], 0), dir);
       else for (const li of slots) {
         if (li === my) continue;
-        const P = { ...this.playerParams() }; P.tqMul *= (.86 + .05 * st + Math.random() * .06); P.peakT *= P.tqMul; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
+        const P = { ...this.playerParams() }; P.tqMul *= (.86 + .05 * st + rnd() * .06); P.peakT *= P.tqMul; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
         const m = fx.spawnRacerMesh(randomCfg());
-        a.drag.ai.push({ V: AV, m, lane: li, s: 0, ft: null, react: .15 + Math.random() * .4, name: AI_NAMES[(li * 2 + Math.random() * 2) | 0], crash: false });
+        a.drag.ai.push({ V: AV, m, lane: li, s: 0, ft: null, react: .15 + rnd() * .4, name: AI_NAMES[(li * 2 + rnd() * 2) | 0], crash: false });
       }
       // lane traffic only on an event that allows it (every library event is noTraffic: closed circuits)
       const tr = ev.noTraffic ? [] : this.ais.filter(A => A.kind === 'traffic').slice(0, 6); let s = 70;
-      for (const A of tr) { A.parked = false; A.hold = true; a.drag.trafficA.push({ A, s, lane: Math.floor(Math.random() * 4), v: 10 + Math.random() * 3 }); s += 55 + Math.random() * 50; }
+      for (const A of tr) { A.parked = false; A.hold = true; a.drag.trafficA.push({ A, s, lane: Math.floor(rnd() * 4), v: 10 + rnd() * 3 }); s += 55 + rnd() * 50; }
     } else {
-      const slots = [[-3, 0], [3, 0], [-3, -8], [3, -8]]; const my = net ? gridOf(net.slot) : Math.floor(Math.random() * 4);
+      const slots = [[-3, 0], [3, 0], [-3, -8], [3, -8]]; const my = net ? gridOf(net.slot) : Math.floor(rnd() * 4);
       const pp = place(slots[my][0], slots[my][1]); startVehicle(PV, pp.x, pp.z, dir);
       const top = playerTopMs(PV.P), acc = playerAccel(PV.P);
       if (net) for (const o of net.others) { const sl = slots[gridOf(o.slot)]; this.addPerson(a, o, place(sl[0], sl[1]), dir); }
       else slots.forEach((sl, i) => {
         if (i === my) return; const cfg = randomCfg(), m = fx.spawnRacerMesh(cfg);
-        const A: Racer = makeAI({ m, kind: 'racer', route, lane: sl[0] * .9, vmax: top * (.74 + .06 * st) * (.96 + Math.random() * .08), acc: acc * 1.1, brk: 10, name: AI_NAMES[(i * 2 + Math.random() * 2) | 0], hold: true });
+        const A: Racer = makeAI({ m, kind: 'racer', route, lane: sl[0] * .9, vmax: top * (.74 + .06 * st) * (.96 + rnd() * .08), acc: acc * 1.1, brk: 10, name: AI_NAMES[(i * 2 + rnd() * 2) | 0], hold: true });
         A.key = 'r' + i; A.color = cfg.color;
         const q = place(sl[0], sl[1]); A.x = q.x; A.z = q.z; A.h = dir; A.s = routeProgress(route, A.x, A.z, 0, 30).s; A.ft = null; A.laps = 0; A.done = false; a.racers.push(A); this.ais.push(A);
       });
     }
     a.pS = routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.pS;
-    this.placeCpMark();
+    this.placeCpMark(); fx.mark?.('line', 0);
     if (usesLights(ev.type)) {
       if (net) { a.hold = NET_HOLD_S; a.countLen = LIGHTS; } // lit stays null until the server has named the green
-      else { a.hold = soloHold(Math.random); a.countLen = soloCountLen(a.hold); a.goIn = a.countLen; a.lit = 0; }
+      else { a.hold = soloHold(rnd); a.countLen = soloCountLen(a.hold); a.goIn = a.countLen; a.lit = 0; }
     } else if (!net) { fx.banner('3'); fx.sfx('beep'); } // a challenge counts only once the server has named the green light
   }
   /** A person in a challenge, on their grid place: a racer this browser never drives (the scene places it from the network). */
@@ -176,24 +181,26 @@ export class EventRunner {
   }
   dragLane(dir: -1 | 1): void { const a = this.active; if (!a || a.type !== 'drag' || a.state !== 'race') return; a.drag.lane = clamp(a.drag.lane + dir, 0, 3); }
 
-  update(dt: number): void {
+  /** One physics step of the event. `behind`: how long before now the step ended (s): a challenge's clock is the room's, read at the step's own time. */
+  update(dt: number, behind = 0): void {
     const a = this.active, fx = this.fx; if (!a) return;
+    this.lag = behind * 1000;
     if (a.state === 'count') {
       if (usesLights(a.type)) { this.countLights(dt); return; }
       let n: number, off: boolean;
       if (a.net) {
         // a challenge: everyone's count ends at the one instant the server named, whatever this browser's frame rate
         const g = a.net.goAt(); if (g == null) return;   // on the grid, the others still loading
-        const ms = g - a.net.now(); if (ms > 3000) return; // named, but the count is three seconds long
+        const ms = g - (a.net.now() - this.lag); if (ms > 3000) return; // named, but the count is three seconds long
         a.go = g; a.t = .6 + ms / 1000; n = Math.ceil(ms / 1000); off = ms <= 0;
       } else { a.t -= dt; n = Math.ceil(a.t - .6); off = a.t <= .6; }
       const txt = n >= 1 ? String(n) : 'GO'; if (txt !== a.lastB) { a.lastB = txt; fx.banner(txt); fx.sfx(n >= 1 ? 'beep' : 'go'); }
-      if (off) { a.state = 'race'; a.time = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); }
+      if (off) { a.state = 'race'; a.time = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.mark?.('go', 0); }
       return;
     }
     if (a.state === 'race') {
       // a challenge is timed on the wall clock from the shared green light: a pause or a slow frame costs real time
-      a.time = a.net && a.go != null ? (a.net.now() - a.go) / 1000 : a.time + dt;
+      a.time = a.net && a.go != null ? (a.net.now() - this.lag - a.go) / 1000 : a.time + dt;
       if (a.type === 'drag') this.updateDrag(dt); else this.updateRace(dt); return;
     }
     if (a.state === 'done') { a.retT += dt; if (a.retT > 1.4 && !a.results) this.results(); }
@@ -203,13 +210,13 @@ export class EventRunner {
     const a = this.active!, fx = this.fx;
     if (a.net) {
       const g = a.net.goAt(); if (g == null) return;      // on the grid, the others still loading
-      const ms = g - a.net.now(); if (ms > LIGHTS * 1000) return; // named, but the lights take five seconds
+      const ms = g - (a.net.now() - this.lag); if (ms > LIGHTS * 1000) return; // named, but the lights take five seconds
       a.go = g; a.goIn = ms / 1000;
     } else a.goIn -= dt;
     const was = a.lit ?? 0, lit = Math.max(was, lightsLit(a.goIn, a.hold));
     if (lit > was) fx.sfx('beep');
     a.lit = lit;
-    if (a.goIn <= 0) { a.state = 'race'; a.time = 0; a.lit = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.sfx('go'); }
+    if (a.goIn <= 0) { a.state = 'race'; a.time = 0; a.lit = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.mark?.('go', 0); fx.sfx('go'); }
   }
   private updateRace(dt: number): void {
     const a = this.active!, r = a.route, drift = a.type === 'drift', PV = this.PV, fx = this.fx;
@@ -229,21 +236,27 @@ export class EventRunner {
     // racers
     for (const R of a.racers) {
       if (R.done) continue;
-      if (R.remote) { if (R.key) a.timing?.step(R.key, R.s, a.time); continue; } // a person: placed from the network by the scene
+      if (R.remote) continue; // a person: placed from the network once a frame (people)
       stepAI(R, dt, a.pS, fx.stage()); const tot = R.s; if (R.key) a.timing?.step(R.key, tot, a.time);
       if (tot >= a.target - 1) { R.done = true; R.ft = a.time; R.v *= .5; if (R.key) a.timing?.step(R.key, Math.max(tot, a.target), a.time); } // home: its last lap ends on the line
-      if (drift) { R.score += dt * (90 + 55 * fx.stage()) * (.6 + .8 * Math.random()) * (R.v > 8 ? 1 : 0); }
+      if (drift) { R.score += dt * (90 + 55 * fx.stage()) * (.6 + .8 * rnd()) * (R.v > 8 ? 1 : 0); }
     }
     if (!a.net) separateAIs(a.racers);
     if (drift) this.updateDrift(dt);
     if (!a.net && a.type !== 'drift' && a.time > raceCapS(a.target)) this.playerFinish(); // a challenge is closed by its room, not by a cap here
+  }
+  /** The people in a challenge were just placed from the network: how far they have come goes into the timing, as of now. */
+  people(): void {
+    const a = this.active; if (!a?.net || a.go == null || a.state !== 'race') return;
+    const t = (a.net.now() - a.go) / 1000;
+    for (const R of a.racers) if (R.remote && !R.done && R.key) a.timing?.step(R.key, R.s, t);
   }
   /** The player is home (a metre short counts): the last lap and the final sector end on the line. */
   private crossLine(): void {
     const a = this.active!; a.timing?.step('me', Math.max(a.pS, a.target), a.time); this.playerFinish();
   }
   private playerFinish(): void {
-    const a = this.active!; a.pFt = a.time; a.state = 'done'; a.retT = 0; this.fx.placeCp(null); this.fx.banner('Finish'); this.fx.sfx('finish');
+    const a = this.active!; a.pFt = a.time; a.state = 'done'; a.retT = 0; this.fx.placeCp(null); this.fx.mark?.('finish', a.time); this.fx.banner('Finish'); this.fx.sfx('finish');
     for (const R of a.racers) { if (R.remote) continue; if (R.ft == null) { R.ft = a.time + Math.max(0, a.target - R.s) / Math.max(6, R.vmax * .8); R.estimated = true; } R.hold = true; }
     for (const A of this.ais) if (A.kind === 'traffic' || A.kind === 'rival') A.hold = false;
     if (a.type === 'drift') { this.bankDrift(true); }
@@ -279,7 +292,7 @@ export class EventRunner {
     if (s >= a.route.len) return this.dragEnd();
   }
   private dragEnd(): void {
-    const a = this.active!; a.pFt = a.fail ? null : a.time; a.state = 'done'; a.retT = 0; this.fx.banner(a.fail ? a.fail : 'Finish', !!a.fail, true); if (!a.fail) this.fx.sfx('finish');
+    const a = this.active!; a.pFt = a.fail ? null : a.time; a.state = 'done'; a.retT = 0; this.fx.mark?.('finish', a.time, a.fail ?? undefined); this.fx.banner(a.fail ? a.fail : 'Finish', !!a.fail, true); if (!a.fail) this.fx.sfx('finish');
     for (const o of a.drag.ai) if (o.ft == null) { const rem = Math.max(0, a.route.len - o.s); o.ft = a.time + rem / Math.max(10, Math.abs(o.V.u)); o.estimated = true; }
     this.onFinish?.(a);
   }

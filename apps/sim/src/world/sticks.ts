@@ -37,10 +37,10 @@ export type TouchSticks = {
   drift: boolean; nos: boolean;
   /** set by the steering stick, taken by InputMap as edges */
   laneL: boolean; laneR: boolean; laneArmed: boolean;
-  /** the gear buttons beside the sticks: one shift per tap, taken by InputMap as edges */
-  shiftUp: boolean; shiftDn: boolean;
+  /** the gear buttons beside the sticks: taps not taken yet (InputMap passes each on as one press) */
+  shiftUp: number; shiftDn: number;
 };
-export const touchSticks: TouchSticks = { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: false, shiftDn: false };
+export const touchSticks: TouchSticks = { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 };
 
 export function setSteerStick(x: number): void {
   touchSticks.steerX = x;
@@ -55,7 +55,7 @@ const releaseListeners = new Set<() => void>();
 export function onSticksReleased(fn: () => void): () => void { releaseListeners.add(fn); return () => { releaseListeners.delete(fn); }; }
 
 export function releaseSticks(): void {
-  Object.assign(touchSticks, { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: false, shiftDn: false });
+  Object.assign(touchSticks, { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 });
   for (const fn of [...releaseListeners]) fn();
 }
 

@@ -1,9 +1,10 @@
 // Driving input: keyboard, touch buttons and gamepad, ported from Night Tuner 09-main.js
 // (KM, buildInput, the keydown/keyup handlers, the .tb touch buttons, padNav's driving edges).
-// The InputMap only reports held keys and one-shot edges; what an edge does (respawn, start an
-// event, open the map, cycle the camera...) is the main scene's job. The scene reads `build()` per
-// physics step and calls `clearEdges()` after the step that consumed them (Night Tuner cleared
-// shiftUp/shiftDn/hop after each 1/120 s step); the other edges it reads once per frame and clears too.
+// The InputMap reports held keys and one-shot edges; what an edge does (respawn, start an event, open the
+// map, cycle the camera...) is the main scene's job: it reads them once a frame and calls `clearEdges()`.
+// What a press asks of the car itself (a gear, a hop, the phone's pull on the hand brake) is not an edge of
+// the frame: it goes into `actions`, where it waits for the physics step that takes it.
+import { Actions } from './actions';
 import { NO_INPUT, type Input } from './physics';
 import { DRIFT_KICK_STEPS, releaseSticks, stickToInput, touchSticks } from './sticks';
 
@@ -16,14 +17,10 @@ export const KM: Readonly<Record<string, string>> = {
 
 /** one-shot keys (not held): code -> edge */
 const EDGE_KEYS: Readonly<Record<string, keyof Edges>> = {
-  KeyC: 'camera', KeyR: 'reset', KeyJ: 'hop', KeyN: 'horn', KeyX: 'drift', Enter: 'enter', KeyM: 'map', Escape: 'pause', KeyP: 'pause', KeyT: 'races',
+  KeyC: 'camera', KeyR: 'reset', KeyN: 'horn', KeyX: 'drift', Enter: 'enter', KeyM: 'map', Escape: 'pause', KeyP: 'pause', KeyT: 'races',
 };
 
 export type Edges = {
-  /** gear up (Shift, RB, ▲ GEAR) / gear down (Ctrl, LB, ▼ GEAR) */
-  shiftUp: boolean; shiftDn: boolean;
-  /** hydraulic hop (J); `build()` only passes it on when the car has the kit */
-  hop: boolean;
   /** R: respawn on the road / the event route */
   reset: boolean;
   /** Enter / pad A: start the event or outrun you are parked at */
@@ -48,7 +45,7 @@ export type Edges = {
   laneL: boolean; laneR: boolean;
 };
 
-const freshEdges = (): Edges => ({ shiftUp: false, shiftDn: false, hop: false, reset: false, enter: false, map: false, camera: false, lookBack: false, lights: false, horn: false, drift: false, pause: false, races: false, laneL: false, laneR: false });
+const freshEdges = (): Edges => ({ reset: false, enter: false, map: false, camera: false, lookBack: false, lights: false, horn: false, drift: false, pause: false, races: false, laneL: false, laneR: false });
 
 type Pad = { connected: boolean; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] };
 function pad(): Pad | null {
@@ -72,6 +69,8 @@ export class InputMap {
   /** held touch buttons by data-k (left, right, thr, brk, nos, hb) */
   touch: Record<string, boolean> = {};
   edge: Edges = freshEdges();
+  /** gear up (Shift, RB, ▲ GEAR), gear down (Ctrl, LB, ▼ GEAR), a hop (J, with the kit) and the Drift button's pull, waiting for a physics step */
+  readonly actions = new Actions();
 
   private readonly out: Input = { ...NO_INPUT };
   private readonly gpPrev: Record<number, boolean> = {};
@@ -79,9 +78,8 @@ export class InputMap {
   private buttons: { b: HTMLElement; k: string; down: (e: PointerEvent) => void }[] = [];
   /** which button each finger is on (by pointer id); a finger that slid off every button is kept, on null */
   private fingers = new Map<number, string | null>();
-  /** the phone's Drift button: was it held on the last step, and how many steps of hand brake are left from pressing it */
+  /** the phone's Drift button was held on the last frame */
   private driftWas = false;
-  private kick = 0;
 
   constructor(private readonly opts: { manual: () => boolean; hydraulics: () => boolean }) {}
 
@@ -165,10 +163,10 @@ export class InputMap {
   private letGo(k: string): void { for (const v of this.fingers.values()) if (v === k) return; this.setTouch(k, false); }
   private paint(): void { for (const { b, k } of this.buttons) b.classList.toggle('on', k !== 'up' && k !== 'dn' && !!this.touch[k]); }
 
-  /** A touch button changed: `up` / `dn` raise gear edges on press, the rest are held. */
+  /** A touch button changed: `up` / `dn` ask for a gear on press, the rest are held. */
   setTouch(k: string, on: boolean): void {
-    if (k === 'up') { if (on) this.edge.shiftUp = true; return; }
-    if (k === 'dn') { if (on) this.edge.shiftDn = true; return; }
+    if (k === 'up') { if (on) this.actions.shift(1); return; }
+    if (k === 'dn') { if (on) this.actions.shift(-1); return; }
     if (on && !this.touch[k]) { if (k === 'left') this.edge.laneL = true; if (k === 'right') this.edge.laneR = true; }
     this.touch[k] = on;
   }
@@ -176,8 +174,8 @@ export class InputMap {
   /** every edge, whatever edges there are (one left out would fire on every frame after its key) */
   clearEdges(): void { const e = this.edge as unknown as Record<string, boolean>; for (const k in e) e[k] = false; }
 
-  /** Release every held key and button (blur, pause). */
-  readonly releaseAll = (): void => { for (const k in this.keys) this.keys[k] = false; for (const k in this.touch) this.touch[k] = false; this.fingers.clear(); this.paint(); releaseSticks(); this.driftWas = false; this.kick = 0; };
+  /** Release every held key and button, and forget the presses still waiting (blur, pause). */
+  readonly releaseAll = (): void => { for (const k in this.keys) this.keys[k] = false; for (const k in this.touch) this.touch[k] = false; this.fingers.clear(); this.paint(); releaseSticks(); this.driftWas = false; this.actions.clear(); };
 
   readonly onKeyDown = (e: KeyboardEvent): void => {
     if (typingTarget(e.target)) return;
@@ -185,8 +183,8 @@ export class InputMap {
     if (k) {
       if (!this.keys[k]) {
         this.keys[k] = true;
-        if (k === 'shiftK') this.edge.shiftUp = true;
-        if (k === 'ctrlK') this.edge.shiftDn = true;
+        if (k === 'shiftK') this.actions.shift(1);
+        if (k === 'ctrlK') this.actions.shift(-1);
         if (k === 'left') this.edge.laneL = true;
         if (k === 'right') this.edge.laneR = true;
         if (k === 'look') this.edge.lookBack = true;
@@ -195,6 +193,7 @@ export class InputMap {
       e.preventDefault(); return;
     }
     if (e.repeat) return;
+    if (e.code === 'KeyJ') { if (this.opts.hydraulics()) this.actions.hop(); e.preventDefault(); return; }
     const ed = EDGE_KEYS[e.code];
     if (!ed) return;
     this.edge[ed] = true; e.preventDefault();
@@ -211,8 +210,8 @@ export class InputMap {
     const gp = pad(); if (!gp) return;
     const E = this.edge;
     if (this.padEdge(gp, 3)) E.camera = true;
-    if (this.padEdge(gp, 5)) E.shiftUp = true;
-    if (this.padEdge(gp, 4)) E.shiftDn = true;
+    if (this.padEdge(gp, 5)) this.actions.shift(1);
+    if (this.padEdge(gp, 4)) this.actions.shift(-1);
     if (this.padEdge(gp, 8)) E.map = true;
     if (this.padEdge(gp, 0)) E.enter = true;
     if (this.padEdge(gp, 9)) E.pause = true;
@@ -224,7 +223,7 @@ export class InputMap {
   /** The phone's Drift button is held: the scene drives in drift mode while it is. */
   driftHeld(): boolean { return touchSticks.drift; }
 
-  /** Night Tuner's buildInput. Returns one reused object: copy it if you keep it past the step. */
+  /** Night Tuner's buildInput: what is held now (gears and hops are in `actions`). Returns one reused object: copy it if you keep it past the frame. */
   build(): Input {
     const I = Object.assign(this.out, NO_INPUT), K = this.keys, T = this.touch, kit = this.opts.hydraulics();
     const hyd = !!(K.hyd && kit);
@@ -232,19 +231,17 @@ export class InputMap {
     I.steer = (((K.right && !hyd) || T.right) ? 1 : 0) - (((K.left && !hyd) || T.left) ? 1 : 0);
     I.nos = !!(K.nos || T.nos); I.hb = !!(K.hb || T.hb); I.manual = !!this.opts.manual();
     I.hyd = hyd; I.hydF = !!K.fwd; I.hydR = !!K.back; I.hydL = !!K.left; I.hydRt = !!K.right;
-    I.shiftUp = this.edge.shiftUp; I.shiftDn = this.edge.shiftDn; I.hop = this.edge.hop && kit;
     // the phone's sticks and hold buttons, merged with the rest (the larger wins)
     const S = touchSticks, st = stickToInput(S.steerX, S.gasY);
     if (st.steer !== 0 && Math.abs(st.steer) >= Math.abs(I.steer)) I.steer = st.steer;
     I.fwd = Math.max(I.fwd, st.fwd); I.back = Math.max(I.back, st.back);
     if (S.nos) I.nos = true;
-    if (S.drift && !this.driftWas) this.kick = DRIFT_KICK_STEPS; // pressing Drift pulls the hand brake briefly
+    if (S.drift && !this.driftWas) this.actions.pull(DRIFT_KICK_STEPS); // pressing Drift pulls the hand brake briefly
     this.driftWas = S.drift;
-    if (this.kick > 0) { this.kick--; I.hb = true; }
     if (S.laneL) { this.edge.laneL = true; S.laneL = false; }
     if (S.laneR) { this.edge.laneR = true; S.laneR = false; }
-    if (S.shiftUp) { this.edge.shiftUp = I.shiftUp = true; S.shiftUp = false; }
-    if (S.shiftDn) { this.edge.shiftDn = I.shiftDn = true; S.shiftDn = false; }
+    for (; S.shiftUp > 0; S.shiftUp--) this.actions.shift(1);
+    for (; S.shiftDn > 0; S.shiftDn--) this.actions.shift(-1);
     const gp = pad();
     if (gp) {
       const ax = gp.axes[0] || 0; if (Math.abs(ax) > .15) I.steer = Math.sign(ax) * Math.min(1, (Math.abs(ax) - .15) / .85);
