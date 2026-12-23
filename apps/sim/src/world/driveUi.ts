@@ -3,18 +3,20 @@ import type { PauseCard } from './results';
 // nitrous vignette), kept apart from the game store: the 3D view writes it only when something
 // changes, and the React layer (DriveLayer.tsx) reads it. No three.js here, so App can import it.
 import { create } from 'zustand';
+import type { CounterMode } from './counter';
 
 export type District = 'town' | 'strip';
 /** lap races add `gap` (to the winner), `best` (lap), `fastest` (the race's fastest lap) and the car's paint `color` */
 export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string };
 /** `pending`: a challenge race the others are still driving: the rows fill in, and Continue waits for the race to close */
-export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean };
+/** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays */
+export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean; pays?: number; practice?: boolean };
 export type EventReward = { cash: number; octane: number; rep: number; stamps: string[] };
 /** the Strip's stamps (payout.ts awards them), by name, for the results card */
 export const STAMP_NAME: Readonly<Record<string, string>> = { 'strip:first-win': 'First win', 'strip:drag': 'Drag winner', 'strip:drift': 'Drift winner', 'strip:outrun': 'Outrun' };
 export const stampName = (id: string): string => STAMP_NAME[id] ?? id.replace(/^strip:/, '').replace(/-/g, ' ');
 /** what a tap on the layer asks the 3D view to do */
-export type DriveTap = 'enter' | 'continue' | 'again' | 'resume' | 'town' | 'restart' | 'quit' | 'pause' | 'reset' | 'map' | 'signout' | 'garage' | 'swapcar' | 'races';
+export type DriveTap = 'enter' | 'continue' | 'again' | 'resume' | 'town' | 'restart' | 'quit' | 'pause' | 'reset' | 'map' | 'signout' | 'garage' | 'swapcar' | 'races' | 'counter';
 
 /** Night Tuner's controls help line (#help), for the HUD on getting in and the pause menu */
 export const HELP: Record<District, string> = {
@@ -57,6 +59,10 @@ type DriveUi = {
   lobby: boolean;
   /** the rental counter menu is open (in the lobby) */
   counter: boolean;
+  /** what the counter last showed this session (counter.ts), null until a tab is picked */
+  counterMode: CounterMode | null;
+  /** the car being driven is a practice car: nothing is paid or recorded */
+  practice: boolean;
   /** the Account panel is asked for (Task 5 draws it) */
   account: boolean;
   /** a rental went back: the money on hand after the payout, for the results card (null: none) */
@@ -79,7 +85,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, gears: false, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, gears: false, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

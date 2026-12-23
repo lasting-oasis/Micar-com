@@ -77,11 +77,37 @@ export function heldLoan(player: Pick<Player, 'inventory'>): Car | undefined {
   return player.inventory.find(c => !!c?.loan);
 }
 
-/** Takes the lent car back, and its part record with it. */
-export function returnLoan(player: Player): Car | undefined {
-  const car = heldLoan(player);
+/** A lent car goes back, and its part record with it. */
+function takeBack(player: Player, car: Car | undefined): Car | undefined {
   if (!car) return undefined;
   player.inventory = player.inventory.filter(c => c !== car);
   if (player.strip?.cars) delete player.strip.cars[car.id];
   return car;
+}
+export const returnLoan = (player: Player): Car | undefined => takeBack(player, heldLoan(player));
+
+/** The fleet car lent to a Strip visitor to practise in: free, as often as they like. Nothing driven in it is paid or
+ *  recorded, and the server knows it by the car alone (`practice`), never by what the page says: while one is held,
+ *  enter_event, finish_outrun and refuel are refused (server.ts). `rental` too, so it can be neither sold, tuned nor
+ *  saved to an account. It is kept from race to race, until it is handed back. */
+export function lendPractice(player: Player, key: RentalKey, now: number): Car {
+  const car = fleetCar(player, key, now, 'PRACTICE' + String(now % 1e9).padStart(9, '0'));
+  car.practice = true;
+  return car;
+}
+export function heldPractice(player: Pick<Player, 'inventory'>): Car | undefined {
+  return player.inventory.find(c => !!c?.practice);
+}
+export const returnPractice = (player: Player): Car | undefined => takeBack(player, heldPractice(player));
+
+/** A practice car is for a Strip visitor with no car in hand (a dealer practises in a car of their own, for free). */
+export function canPractice(player: Player): { ok: true } | { ok: false; reason: 'That car is not for rent.' | 'You already have a rental' } {
+  if (!isVisitor(player)) return { ok: false, reason: 'That car is not for rent.' };
+  if (player.inventory.some(c => isRental(c) || !!c?.testCar)) return { ok: false, reason: 'You already have a rental' };
+  return { ok: true };
+}
+
+/** The fleet's entry for a rental, a loan or a practice car. */
+export function fleetOf(car: Pick<Car, 'make' | 'model'> | undefined): (typeof RENTAL_FLEET)[number] | undefined {
+  return car && RENTAL_FLEET.find(f => f.make === car.make && f.model === car.model);
 }

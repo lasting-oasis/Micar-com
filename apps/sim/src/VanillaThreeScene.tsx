@@ -37,7 +37,7 @@ import { CarFeelAdapter } from './scene/carFeelAdapter';
 import { useDriveUi, type ShownResults } from './world/driveUi';
 import { racesAllowed } from './world/raceMenu';
 import { DriveLayer } from './world/DriveLayer';
-import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canRent, heldRental, isVisitor } from './world/rental';
+import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRental, isVisitor } from './world/rental';
 import { heldTestCar, testCarDef } from './world/tester';
 import { SLOT_COLORS, roundPose, type RoomView } from './world/race';
 import { remotes, serverNow } from './world/raceNet';
@@ -654,6 +654,7 @@ export function VanillaThreeScene() {
         let rentalId: string | null = null;  // the rental (or a tester's car) being driven
         let drivingTestCar = false;          // it is a tester's car: kept across events, given back only by a swap
         let drivingLoan = false;             // it is lent by a challenge room: it goes back with no word about a rental
+        let drivingPractice = false;         // it is lent to practise in: no word of its races goes to the server, its tank stays full, and it is kept until handed back
         // The challenge race this view is driving (world/race.ts has the rules, the store has the room): its room and race
         // number, the racers already reported home or out to the runner, and the room objects last read (the store makes a
         // new one for every message from the server).
@@ -700,7 +701,7 @@ export function VanillaThreeScene() {
         const isDrag = () => district === 'strip' && strip?.runner.active?.type === 'drag';
         const manualNow = () => getOptions().manual || isDrag();
         const im = new InputMap({ manual: manualNow, hydraulics: () => !!(localDrivingCarId && buildOf(localDrivingCarId).cfg.hydraulics) });
-        type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean };
+        type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean; practice?: boolean };
         const styleOf = (car: InvCar) => (car.bodyStyle || deriveStyle(car.model)) as BodyStyle;
         const meNow = () => { const st = stateRef.current; return st.gameState?.players[st.playerId || '']; };
         const drivenCar = (): InvCar | undefined => meNow()?.inventory.find(c => c.id === localDrivingCarId);
@@ -732,6 +733,9 @@ export function VanillaThreeScene() {
         };
         const say = (txt: string, bad = false, hold = false) => useDriveUi.setState({ banner: { txt, bad, hold, id: ++bannerId } });
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
+        /** a paid run's word to the server (entered, finished, quit, an outrun): practice has none to send */
+        const emitRun = (ev: string, payload: unknown) => { if (!drivingPractice) socketEmit(ev, payload); };
+        const styleNow = () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0;
 
         // ---- the Strip
         const stripExit = buildStripExit();
@@ -741,27 +745,27 @@ export function VanillaThreeScene() {
             onBanner: (txt, bad, hold) => say(txt, !!bad, !!hold),
             onSfx: n => audio.sfx(n),
             stage: stripStage,
-            styleRating: () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0,
+            styleRating: styleNow,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else socketEmit('enter_event', { eventId: ev.id }); },
+            onEventStart: (ev, PV) => { if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else emitRun('enter_event', { eventId: ev.id }); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
             onResults: r => {
                 resultsShown = true;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                socketEmit('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: !!r.failed });
+                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: !!r.failed });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
-                useDriveUi.setState({ results: shownResults(r, getLang()), reward: null });
+                useDriveUi.setState({ results: shownResults(r, getLang(), { stage: stripStage(), style: styleNow(), practice: drivingPractice }), reward: null });
             },
             // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
-            onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else socketEmit('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
+            onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
             remotePose: (pid, route) => remotes.get(pid)?.pose(serverNow(), route) ?? null,
-            onOutrun: won => socketEmit('finish_outrun', { won }),
+            onOutrun: won => emitRun('finish_outrun', { won }),
             // Night Tuner's near-miss cash is not ported (onNearMiss)
         });
         // a drag can blow the engine: it is fixed when the run is over (the event's cleanup does not touch the car)
@@ -992,7 +996,7 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState();
             st.setDrivingCarId(null); st.setDrivingFuel(null);
             hud?.clear();
-            useDriveUi.setState({ driving: false, prompt: '', nos: false, paused: false, eventLive: false, gears: false, mapOpen: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
+            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, gears: false, mapOpen: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
         };
 
         // ---- the rental lobby: a Strip visitor's "on foot" (Strip loaded, the camera on the bay, the counter open)
@@ -1028,7 +1032,7 @@ export function VanillaThreeScene() {
             if (!S || !mesh || driver || !beginDriving(carId)) return false;
             const D = driver as Driver | null; if (!D) return false;
             const held = meNow()?.inventory.find(c => c.id === carId);
-            lobby = false; S.leaveLobby(); rentalId = carId; drivingTestCar = !!held?.testCar; drivingLoan = !!held?.loan;
+            lobby = false; S.leaveLobby(); rentalId = carId; drivingTestCar = !!held?.testCar; drivingLoan = !!held?.loan; drivingPractice = !!held?.practice;
             // the server's driven car: an event locks it, and closing the event hands it back
             socketEmit('sync_car_pos', { carId, district: 'strip' });
             D.place(RENTAL_BAY.x, RENTAL_BAY.z, RENTAL_BAY.h);
@@ -1036,7 +1040,8 @@ export function VanillaThreeScene() {
             driveCam.fov = 62; driveCam.updateProjectionMatrix(); // from the lobby's narrower view
             paused = false; resultsShown = false; driftMode = false;
             chase.reset(D.V);
-            useDriveUi.setState({ lobby: false, counter: false, paused: false, results: null, returned: null });
+            useDriveUi.setState({ lobby: false, counter: false, paused: false, results: null, returned: null, practice: drivingPractice });
+            if (drivingPractice) say(t(getLang(), 'practice.tag'));
             sendPlayerPos();
             return true;
         };
@@ -1047,11 +1052,11 @@ export function VanillaThreeScene() {
             mendEngine();
             dropCar();
             // on the results card when one is up; else (an outrun, a quit, a card already closed) as a banner.
-            // A tester's car was swapped, not returned from a rental, and a challenge's car was lent: nothing to say.
-            if (drivingTestCar || drivingLoan) useDriveUi.setState({ returned: null });
+            // A tester's car was swapped, not returned from a rental, and a challenge's or a practice car was lent: nothing to say.
+            if (drivingTestCar || drivingLoan || drivingPractice) useDriveUi.setState({ returned: null });
             else if (resultsShown) useDriveUi.setState({ returned: money });
-            else { useDriveUi.setState({ returned: null }); say(`Rental returned — $${Math.round(money).toLocaleString('en-US')} on hand`); }
-            drivingTestCar = false; drivingLoan = false;
+            else { useDriveUi.setState({ returned: null }); say(t(getLang(), 'res.returned').replace('{money}', '$' + Math.round(money).toLocaleString('en-US'))); }
+            drivingTestCar = false; drivingLoan = false; drivingPractice = false;
             enterLobby();
             // A challenge's car went back with no card up. The race closed while this driver was still out: the card, now.
             // Or this driver quit, was left behind at the start, or the start was called off: the waiting room says which.
@@ -1088,7 +1093,7 @@ export function VanillaThreeScene() {
 
         // ---- the per-frame step
         const fuelNow = () => localFuel ?? 100;
-        const burnFuel = (f: number) => { localFuel = Math.max(0, (localFuel ?? 100) - f); };
+        const burnFuel = (f: number) => { if (!drivingPractice) localFuel = Math.max(0, (localFuel ?? 100) - f); };
         const townOpts: DriveOpts = { drift: false, fuel: fuelNow, burn: burnFuel, collide: townCollider(staticCollisionBoxes) };
         // Each step of the car in the Strip moves the traffic, the race and the outrun on by the same step (StripSim), unless
         // they stand still: behind the results card or the Garage.
@@ -1169,6 +1174,7 @@ export function VanillaThreeScene() {
                 } else if (resultsShown) {
                     const ui2 = useDriveUi.getState();
                     if (tapped === 'again' && lastRun && !challenge && !ui2.results?.pending && ui2.returned == null) { const run = lastRun; closeResults(); startEventById(run.id, run.quick); }
+                    else if (tapped === 'counter' && drivingPractice) { closeResults(); st.returnPractice(); }
                     else if ((enter || tapped === 'continue') && !ui2.results?.pending) closeResults();
                 } else if (paused) {
                     if (pauseK || tapped === 'resume') paused = false;
@@ -1179,6 +1185,8 @@ export function VanillaThreeScene() {
                     // under the Garage), or back to the counter for another one
                     else if (tapped === 'garage' && meNow()?.tester && !a) { paused = false; im.releaseAll(); D.place(V.x, V.z, V.h); st.openGarage(id); }
                     else if (tapped === 'swapcar' && meNow()?.tester && !a) { paused = false; st.returnTestCar(); }
+                    // a practice car goes back whenever its driver says so, a race in it or not (nothing is lost by it)
+                    else if (tapped === 'counter' && drivingPractice) { paused = false; if (a && !a.results) S.runner.quit(); st.returnPractice(); }
                 } else {
                     if (pauseK) paused = true;
                     else if (mapK && free) S.toggleMap(true);
@@ -1293,6 +1301,9 @@ export function VanillaThreeScene() {
             pixelRatio: () => renderer.getPixelRatio(),
             /** rent a car at the counter (the same call the counter's buttons make) */
             rent: (key: string): boolean => { const me = meNow(); if (!me || !RENTAL_FLEET.some(f => f.key === key) || !canRent(me, key as RentalKey).ok) return false; useGameStore.getState().rentCar(key); return true; },
+            /** a car to practise in, free (the same call the counter's Practice tab makes), and handing it back */
+            practice: (key: string): boolean => { const me = meNow(); if (!me || !RENTAL_FLEET.some(f => f.key === key) || !canPractice(me).ok) return false; useGameStore.getState().practiceCar(key); return true; },
+            endPractice: (): boolean => { if (!drivingPractice) return false; useGameStore.getState().returnPractice(); return true; },
             /** tester mode: take a car from the test list (the same call the tester's counter makes) */
             testCar: (make: string, model: string): boolean => { if (!meNow()?.tester || !testCarDef(make, model)) return false; useGameStore.getState().takeTestCar(make, model); return true; },
             /** in the rental lobby (a Strip visitor without a car) */

@@ -10,6 +10,9 @@ import { useGameStore } from '../store';
 import { AccountPanel } from '../strip/AccountPanel';
 import { ReplacePrompt } from '../strip/ReplacePrompt';
 import { RENTAL_FLEET, canRent, isVisitor } from './rental';
+import { CHEAPEST, counterModes, openingMode, rentRows, type CounterMode } from './counter';
+import { winRange } from './prizes';
+import { stageOf } from './data';
 import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
 import { TouchSticks } from './TouchSticks';
@@ -43,7 +46,8 @@ const Flag = () => (
 const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 const rowBtn = 'w-full min-h-[44px] rounded-lg px-4 py-2 text-left font-cond uppercase italic';
 
-/** The Strip's rental counter (the lobby): the fleet, the allowance, the way to an account. */
+/** The Strip's rental counter (the lobby): free practice, a rental for one paid event, races against people; the
+ *  allowance and the way to an account. */
 function Counter() {
   const lang = useLang();
   const me = useGameStore(s => (s.playerId ? s.gameState?.players[s.playerId] : undefined));
@@ -52,6 +56,9 @@ function Counter() {
   // a rent in flight: the buttons stay disabled until the server answers (the next update, or a refusal)
   const [pending, setPending] = useState(false);
   useEffect(() => { setPending(false); }, [me, notice]);
+  const rep = useGameStore(s => s.strip?.rep ?? 0);
+  const [mode, setMode] = useState<CounterMode>(() => me ? openingMode(useDriveUi.getState().counterMode, rep, me.money, counterModes(me)) : 'practice');
+  const pickMode = (m: CounterMode) => { setMode(m); useDriveUi.setState({ counterMode: m }); };
   if (!me) return null;
   const ok = canRent(me);
   const broke = !account && !ok.ok && ok.reason === 'Not enough money';
@@ -84,26 +91,38 @@ function Counter() {
       </div>
     );
   }
+  // the fleet, free to practise in or rented for one paid event; or a race against people
+  const modes = counterModes(me), prize = mode === 'prize', win = winRange(stageOf(rep)), rows = rentRows(me.money);
   return (
-    <div className="pointer-events-auto absolute inset-x-4 bottom-6 md:inset-x-auto md:left-auto md:right-20 md:bottom-auto md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" role="dialog" aria-label={t(lang, 'strip.counter')}>
+    <div className="pointer-events-auto absolute inset-x-4 top-[76px] md:inset-x-auto md:left-auto md:right-20 md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] [@media(max-height:480px)]:inset-x-auto [@media(max-height:480px)]:right-20 [@media(max-height:480px)]:top-3 [@media(max-height:480px)]:w-[340px] [@media(max-height:480px)]:max-h-[calc(100dvh-1.5rem)] [@media(max-height:480px)]:p-4 overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" role="dialog" aria-label={t(lang, 'strip.counter')} data-counter={mode}>
       <div className="flex items-baseline justify-between gap-4 mb-3">
-        <div className="font-cond italic font-black uppercase text-2xl md:text-3xl leading-none text-market">{t(lang, 'strip.counter')}</div>
+        <div className="font-cond italic font-black uppercase text-2xl md:text-3xl [@media(max-height:480px)]:text-2xl leading-none text-market">{t(lang, 'strip.counter')}</div>
         <div className="font-cond font-bold text-lg tabular-nums">{money(me.money)}</div>
       </div>
+      <div role="group" aria-label={t(lang, 'strip.ways')} className="flex gap-1.5 mb-2.5">
+        {modes.map(m => (
+          <button key={m} type="button" data-way={m} aria-pressed={mode === m} onClick={() => pickMode(m)}
+            className="flex-1 min-w-0 min-h-[48px] rounded-lg border border-market/60 px-1 py-1 text-center hover:border-market aria-pressed:bg-market aria-pressed:text-night">
+            <span className="block font-cond font-extrabold uppercase italic text-[15px] leading-tight truncate">{t(lang, 'strip.way.' + m)}</span>
+            <span className="block font-sans text-[11px] leading-tight opacity-80 truncate">{m === 'prize' ? t(lang, 'strip.from').replace('{price}', money(CHEAPEST)) : t(lang, 'strip.free')}</span>
+          </button>
+        ))}
+      </div>
+      <p className="font-sans text-[13px] leading-snug text-white/80 mb-2.5">{t(lang, `strip.${mode}Line`).replace('{n}', String(stageOf(rep))).replace('{low}', money(win.low)).replace('{high}', money(win.high))}</p>
       <div className="flex flex-col gap-2">
-        <ChallengeButton />
-        {RENTAL_FLEET.map(f => (
-          <button key={f.key} type="button" disabled={!canRent(me, f.key).ok || pending} onClick={() => { setPending(true); useGameStore.getState().rentCar(f.key); }}
-            className={`${rowBtn} flex items-center gap-3 border border-market/60 enabled:hover:bg-market enabled:hover:text-night disabled:opacity-45 disabled:cursor-not-allowed`}>
+        {mode === 'online' ? <ChallengeButton /> : RENTAL_FLEET.map((f, i) => (
+          <button key={f.key} type="button" disabled={pending || (prize && !canRent(me, f.key).ok)} onClick={() => { setPending(true); const s = useGameStore.getState(); if (prize) s.rentCar(f.key); else s.practiceCar(f.key); }}
+            className={`${rowBtn} group flex items-center gap-3 border border-market/60 enabled:hover:bg-market enabled:hover:text-night disabled:opacity-45 disabled:cursor-not-allowed`}>
             <span className="w-4 h-4 rounded-full border border-white/30 flex-none" style={{ background: f.color }} aria-hidden="true" />
             <span className="flex-1 min-w-0">
               <span className="block font-extrabold text-lg leading-tight truncate">{f.make} {f.model}</span>
-              <span className="block not-italic normal-case font-sans text-[13px] text-white/80">{t(lang, f.blurb)}</span>
-              <span className="block not-italic normal-case font-sans text-[13px] text-haze">{t(lang, 'strip.oneEvent').replace('{price}', money(f.price))}</span>
+              {/* on a phone on its side the row is a name and one line, so more than one car shows */}
+              <span className={`block not-italic normal-case font-sans text-[13px] text-white/80 group-[:enabled:hover]:text-night/80 [@media(max-height:480px)]:truncate ${prize ? '[@media(max-height:480px)]:hidden' : ''}`}>{t(lang, f.blurb)}</span>
+              {prize && <span className="block not-italic normal-case font-sans text-[13px] text-haze group-[:enabled:hover]:text-night/80">{t(lang, rows[i].short ? 'strip.rentShort' : 'strip.rentLeft').replace('{price}', money(rows[i].price)).replace('{left}', money(rows[i].left)).replace('{short}', money(rows[i].short))}</span>}
             </span>
           </button>
         ))}
-        {!ok.ok && <p className="font-sans text-[13px] text-[#ff8a96]">{t(lang, ok.reason === 'Not enough money' ? 'strip.noMoney' : 'strip.hasRental')}</p>}
+        {prize && !ok.ok && <p className="font-sans text-[13px] text-[#ff8a96]">{t(lang, ok.reason === 'Not enough money' ? 'strip.noMoney' : 'strip.hasRental')}</p>}
         {account && (account.allowanceToday
           ? <div className={`${rowBtn} border border-white/15 text-white/50 font-bold`}>{t(lang, 'strip.collected')}</div>
           : <button type="button" onClick={() => useGameStore.getState().claimAllowance()} className={`${rowBtn} bg-market text-night font-extrabold`}>{t(lang, 'strip.collect')}</button>)}
@@ -135,6 +154,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
   const returned = useDriveUi(s => s.returned);
+  const practice = useDriveUi(s => s.practice);
   // a challenge race: its card in the lobby (making a room, or the host changing the race), the room, no restart
   const challenge = useDriveUi(s => s.challenge);
   const quickRace = useDriveUi(s => s.quickRace);
@@ -197,9 +217,9 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
             </button>
           )}
 
-          {reward && !results && (
+          {reward && !results && !lobby && (
             <div className="absolute left-1/2 -translate-x-1/2 top-24 px-5 py-2 rounded-lg bg-night/90 border border-line border-l-4 border-l-market text-white font-cond font-bold text-lg">
-              {reward.cash > 0 ? <span className="text-market">+${reward.cash.toLocaleString('en-US')}</span> : 'No prize'}
+              {reward.cash > 0 ? <span className="text-market">+${reward.cash.toLocaleString('en-US')}</span> : t(lang, 'res.noPrize')}
               {reward.octane > 0 && <span className="ml-3 text-[#79a6ff]">+{reward.octane} Octane</span>}
               {reward.rep > 0 && <span className="ml-3 text-white/70">+{reward.rep} REP</span>}
             </div>
@@ -207,8 +227,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {results && (
             <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
-              <div className={`${results.rows.some(r => r.best !== undefined) ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 text-white shadow-2xl`}>
-                <div className="h-1 w-14 bg-market mb-3" />
+              <div className={`${results.rows.some(r => r.best !== undefined) ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
+                <div className="h-1 w-14 bg-market mb-3 [@media(max-height:480px)]:hidden" />
                 <div className="font-cond italic font-black uppercase text-3xl text-market">{results.title}</div>
                 <div className="text-xs text-haze mb-3 uppercase tracking-widest">{results.sub}</div>
                 {results.rows.some(r => r.best !== undefined) ? (
@@ -240,14 +260,18 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                     {reward.stamps.length > 0 && <span className="ml-3 text-white/70">Stamp{reward.stamps.length > 1 ? 's' : ''}: {reward.stamps.map(stampName).join(', ')}</span>}
                   </div>
                 )}
-                {returned !== null && <div className="font-cond text-lg mb-3 text-white/80">Rental returned — {money(returned)} on hand</div>}
+                {results.practice
+                  ? <div className="font-sans text-[13px] leading-snug mb-3 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
+                  : !reward && !!results.pays && <div className="font-cond text-lg mb-3 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
+                {returned !== null && <div className="font-cond text-lg mb-3 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
                 <QuickCountdown className="mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
-                  : <div className="flex gap-2">
+                  : <div className="flex flex-wrap gap-2">
                       {/* not in a room: the room races again by itself, and Race again would do nothing there */}
-                      {district === 'strip' && !netRace && !inRoom && returned === null && <button onClick={() => tap('again')} className="flex-1 min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
-                      <button onClick={() => tap('continue')} className="flex-1 min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')} [Enter]</button>
+                      {district === 'strip' && !netRace && !inRoom && returned === null && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
+                      <button onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')} [Enter]</button>
+                      {results.practice && practice && <button onClick={() => tap('counter')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 px-2 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                     </div>}
               </div>
             </div>
@@ -259,9 +283,11 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
               <div className="w-[300px] max-w-full rounded-xl border border-line bg-night/95 p-5 flex flex-col gap-2">
                 <div className="h-1 w-14 bg-market" />
                 <div className="font-cond italic font-black uppercase text-3xl text-market mb-1">{t(lang, 'pause.title')}</div>
+                {practice && <p className="font-sans text-[13px] text-white/80">{t(lang, 'practice.tag')}</p>}
                 <button onClick={() => tap('resume')} className="min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'pause.resume')}</button>
                 {eventLive && !netRace && <button onClick={() => tap('restart')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'pause.restart')}</button>}
                 {eventLive && <button onClick={() => tap('quit')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'pause.quit')}</button>}
+                {practice && <button onClick={() => tap('counter')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                 {tester && !lobby && !eventLive && <button onClick={() => tap('garage')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Garage</button>}
                 {tester && !lobby && !eventLive && <button onClick={() => tap('swapcar')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Swap car</button>}
                 {!visitor && <button onClick={() => tap('town')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Back to town</button>}
@@ -286,7 +312,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {lobby && counter && !results && !paused && (challenge ? <ChallengeSetup /> : quickRace ? <QuickRace /> : inRoom ? <WaitingRoom /> : <Counter />)}
           {/* the lobby's pause button (Esc on a keyboard) */}
-          <div className="absolute right-3 top-[38%]" style={{ display: touch && lobby && !results && !paused ? undefined : 'none' }}>
+          <div className="absolute right-3 top-3" style={{ display: touch && lobby && !results && !paused ? undefined : 'none' }}>
             <TapBtn t="pause" label="II" aria="Pause" />
           </div>
 

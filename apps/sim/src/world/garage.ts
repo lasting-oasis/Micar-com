@@ -5,10 +5,11 @@
    sells cars), "Reset progress" is gone, "Free roam" is "Drive" (it closes the garage), money, stage,
    buying, equipping and tuning go through the ctx callbacks. The dyno sliders move a preview and the
    tune is saved once on leaving the dyno (Night Tuner saved on every tick). */
-import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, withV, type CarCfg, type PartValue, type EventDef } from './data';
+import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
 import { carParams, clamp, dynoCurve, simStats, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
 import { routeFor, trackLoaded, TRACKS } from './strip/district';
 import { OPTION_DEFAULTS } from './options';
+import { awardFor } from './prizes';
 
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const money = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
@@ -180,7 +181,7 @@ export class GarageModel {
       return OPTS.map(o => { const vi = Math.max(0, o.vals.indexOf(this.opt(o.k))); return { id: o.k, label: o.n, status: { text: o.lab[vi], tone: 'muted' }, chevron: true }; });
     }
     if (k === 'quick') {
-      return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(r.prize * (1 + .25 * (stage - 1))), tone: 'price' } }));
+      return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
     }
     return MENU[t.id!].items!.map(r => ({
       id: r.to ?? r.cat ?? r.act ?? '', label: r.cat ? CATS[r.cat].n : r.n!,

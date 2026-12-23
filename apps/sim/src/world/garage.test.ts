@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GarageModel, lenOf } from './garage';
-import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, withV, okey, type CarCfg, type PartValue } from './data';
+import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
+import { awardFor } from './prizes';
 import type { Tune } from './physics';
 
 // Array#at is ES2022 (the app targets ES2020); Node runs it, the brief's tests use it.
@@ -86,3 +87,13 @@ describe('the Options menu', () => {
   });
 });
 
+
+describe('the quick races', () => {
+  it('show what a win pays at this stage in this car, its style included', () => {
+    const g = model({ stage: 2 }); g.car().state.cfg = withV(withV(STOCK_CFG, 'spoiler', 3), 'neon', '#22e5ff');
+    const style = visualRating(g.car().state.cfg); expect(style).toBeGreaterThan(0);
+    g.enterPath(['quick']);
+    const ids = g.rowIds(), rows = g.rows();
+    for (const e of EVENTS.filter(x => x.stage <= 2)) expect(JSON.stringify(rows[ids.indexOf(e.id)]), e.id).toContain('$' + awardFor(e, 1, 2, style).cash.toLocaleString('en-US') + '"');
+  });
+});

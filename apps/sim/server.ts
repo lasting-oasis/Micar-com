@@ -15,7 +15,7 @@ import { explainCondition, overallCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
 import { REPAIR_JOBS, repairJobFor } from './src/bay/catalog.js';
 import { GATE_RETURN } from './src/scene/world/gateSpot.js';
-import { RENTAL_FLEET, canRent, heldLoan, heldRental, isRental, isVisitor, lend, rent, returnLoan, type RentalKey } from './src/world/rental.js';
+import { RENTAL_FLEET, canPractice, canRent, heldLoan, heldPractice, heldRental, isRental, isVisitor, lend, lendPractice, rent, returnLoan, returnPractice, type RentalKey } from './src/world/rental.js';
 import { QUICK_CAR, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, markReady, mergeQuick, missedLoad, normalizeCode, quickEventOf, quickWaiting, quitRace, roomView, setRace, startRace, sweep, tick, type DenyWhy, type Room } from './src/world/race.js';
 import { MAGIC_TTL_MS, allowSend, clientIp, newSendLog, pruneSendLog, applyRecord, attachAccount, liveHolder, bootState, claimAllowance, findAccount, linkGuest, saveRecord, signMagic, signSession, utcDay, verifyGoogle, verifyMagic, verifySession, type Account, type Identity, type Jwk } from './src/world/accounts.js';
 import { RENTAL_DENIED, STRIP_LIMIT, VISITOR_DENIED, VISITOR_EVENTS, closeEvent, guestPlayer, hostIsVacant, isUntouchedGuest, linkTarget, pickHost, quitEvent, sanitizePosition } from './src/world/stripFlow.js';
@@ -1400,7 +1400,7 @@ io.on('connection', (socket) => {
       const player = gameState.players[socket.id];
       if (!player) return;
       const car = player.inventory.find(c => c.id === carId);
-      if (!car) return;
+      if (!car || car.practice) return; // a practice car's tank never empties: nothing to sell
       const current = car.fuel ?? 100;
       const needed = 100 - current;
       if (needed <= 0.5) return; // already full
@@ -1418,6 +1418,8 @@ io.on('connection', (socket) => {
   // A run is paid only against a live entry (enter_event), at the stage and style of
   // the player's stored record and build, never figures from the client.
   const stripOf = (player: Player) => ensureStrip(player).strip!;
+  /** The car this socket is driving, while the player still holds it: what is paid is won in it. */
+  const carInHand = (player: Player): Car | undefined => { const id = drivenCar.get(socket.id); return id === undefined ? undefined : player.inventory.find(c => c?.id === id); };
   const ownsCar = (player: Player, carId: unknown): carId is string => typeof carId === 'string' && player.inventory.some(c => c.id === carId);
 
   socket.on('enter_event', ({ eventId } = {} as any) => {
@@ -1428,7 +1430,9 @@ io.on('connection', (socket) => {
       if (!ev) { activeEvents.delete(socket.id); return; }
       const ok = validateEnter(player.worldPosition?.district, ev, stageOf(stripOf(player).rep));
       if (!ok.ok) { activeEvents.delete(socket.id); deny(ok.reason === 'not in the Strip' ? 'Events are raced inside the Strip.' : ok.reason); return; }
-      activeEvents.set(socket.id, { eventId: ev.id, startedAt: Date.now(), carId: drivenCar.get(socket.id) }); // the car is locked for the style bonus
+      const car = carInHand(player);
+      if (!car || heldPractice(player)) { activeEvents.delete(socket.id); deny('Rent a car to race for a prize.'); return; } // no car, or one lent to practise in: no paid entry
+      activeEvents.set(socket.id, { eventId: ev.id, startedAt: Date.now(), carId: car.id }); // the car is locked for the style bonus
   });
 
   socket.on('finish_event', (msg: any) => {
@@ -1470,7 +1474,7 @@ io.on('connection', (socket) => {
   socket.on('finish_outrun', ({ won } = {} as any) => {
       const player = gameState.players[socket.id];
       if (!player) return;
-      if (heldLoan(player)) return; // in a challenge: no outrun is paid, and the lent car stays where the room put it
+      if (heldLoan(player) || heldPractice(player) || !carInHand(player)) return; // in a challenge or practising, or with no car at all: no outrun is paid, and a lent car stays
       const now = Date.now();
       // An outrun (won or lost) ends the run in a rental, unless it happened inside a live event.
       const returned = !liveEntry(now) && endEvent(socket.id, drivenCar.get(socket.id));
@@ -1571,6 +1575,27 @@ io.on('connection', (socket) => {
       const ok = canRent(player, key as RentalKey);
       if (!ok.ok) { deny(ok.reason); return; }
       rent(player, key as RentalKey, Date.now());
+      broadcastState(io, gameState);
+  });
+
+  // A car to practise in, free and as often as they like, kept until it is handed back. No event entry can be open with
+  // one in hand (enter_event refuses it, and this refuses an open entry), so nothing driven in it is ever paid.
+  socket.on('practice_car', (msg: any) => {
+      const player = gameState.players[socket.id], key = msg?.key;
+      if (!player) return;
+      if (!RENTAL_FLEET.some(f => f.key === key)) { deny('That car is not for rent.'); return; }
+      if (raceOf.has(socket.id)) { deny('Leave the challenge first.'); return; }
+      if (activeEvents.has(socket.id)) { deny('Finish or quit the event first.'); return; }
+      const ok = canPractice(player);
+      if (!ok.ok) { deny(ok.reason); return; }
+      lendPractice(player, key as RentalKey, Date.now());
+      drivenCar.delete(socket.id);
+      broadcastState(io, gameState);
+  });
+  socket.on('practice_return', () => {
+      const player = gameState.players[socket.id];
+      if (!player || !returnPractice(player)) return;
+      drivenCar.delete(socket.id);
       broadcastState(io, gameState);
   });
 

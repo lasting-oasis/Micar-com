@@ -4,6 +4,7 @@
 import tracksJson from './strip/tracks.json';
 import { EVENTS, EV_COL, TRACK_NAMES, stageOf, type EventDef, type EventType, type StripRecord } from './data';
 import type { TrackId } from './strip/district';
+import { awardFor, raceQuote } from './prizes';
 import { t, type Lang } from '../i18n';
 
 /** src/world/strip/circuitMaps.json (tools/blender/circuit_maps.py): outlines in game metres, from the start line */
@@ -64,15 +65,32 @@ export function circuitView(id: TrackId, lang: Lang, rec: StripRecord, units: Un
 }
 
 export type EventView = { id: string; type: EventType; name: string; col: string; detail: string; prize: string; best: string | null; locked: boolean; stage: number };
-export function eventViews(id: TrackId, lang: Lang, rec: StripRecord, units: Units): EventView[] {
+/** The stage an event's prize is shown at: the driver's own, or for one still locked the stage that opens it. */
+const paysAt = (e: EventDef, rec: StripRecord) => Math.max(stageOf(rec.rep), e.stage);
+/** `prize`: what a win pays at the driver's stage in a car of this `style` (prizes.ts: the rule the server pays by). */
+export function eventViews(id: TrackId, lang: Lang, rec: StripRecord, units: Units, style = 0): EventView[] {
   const lens = INDEX.find(x => x.id === id)!.routeLenM;
   return eventsOf(id).map(e => {
     const len = lens[e.id] ?? 0;
     const detail = e.type === 'drag'
       ? (units === 'mph' ? (len > 600 ? '1/2 mi' : '1/4 mi') : Math.round(len) + ' m')
       : e.loop && e.laps ? `${e.laps} ${t(lang, e.laps === 1 ? 'races.lap' : 'races.laps')} · ${dist(len, units)}` : dist(len, units);
-    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(e.prize), best: rec.best[e.id] != null ? fmtTime(rec.best[e.id]) : null, locked: locked(e, rec), stage: e.stage };
+    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(awardFor(e, 1, paysAt(e, rec), style).cash), best: rec.best[e.id] != null ? fmtTime(rec.best[e.id]) : null, locked: locked(e, rec), stage: e.stage };
   });
+}
+
+/** An event's prize table: a line that says what the figures are, and for each place what it pays and what is on hand
+ *  after it (null where that cannot be said: the event is locked, the rental costs more than there is, or `wallet` is
+ *  null). `wallet`: null for a driver whose money moves by more than the race (a dealer's business, a tester's refill).
+ *  `price`: in a practice car, what renting that car for a paid race costs. */
+export type PrizeView = { line: string; places: { pos: number; prize: string; hand: string | null }[] };
+export function prizeView(e: EventDef, lang: Lang, rec: StripRecord, o: { style: number; wallet: number | null; price?: number }): PrizeView {
+  const q = raceQuote(e, { stage: paysAt(e, rec), style: o.style, wallet: o.wallet ?? 0, price: o.price }), shut = locked(e, rec);
+  const line = shut ? t(lang, 'races.then').replace('{n}', String(e.stage))
+    : o.price === undefined ? t(lang, 'races.now').replace('{n}', String(stageOf(rec.rep))) + (o.wallet === null ? '' : ' ' + t(lang, 'races.have').replace('{money}', money(o.wallet)))
+    : q.short ? t(lang, 'races.rentShort').replace('{price}', money(q.price)).replace('{short}', money(q.short))
+    : t(lang, 'races.rentFirst').replace('{price}', money(q.price));
+  return { line, places: q.places.map(p => ({ pos: p.pos, prize: p.award.cash ? money(p.award.cash) : '—', hand: shut || q.short || o.wallet === null ? null : money(p.wallet) })) };
 }
 
 /** The circuit to show first: the one last raced, else the first with an unwon unlocked lapped event, else the first. */

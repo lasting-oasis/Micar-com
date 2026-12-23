@@ -50,6 +50,7 @@ async function enter(d, name) {
   await d.p.fill('input[type=text]', name);
   await d.p.getByRole('button', { name: /Race as guest/i }).click();
   await d.p.waitForSelector('[aria-label="Rental counter"]', { timeout: 120000 });
+  await d.p.click('[data-way="online"]'); // the counter opens on free practice
 }
 /** Quick race at the counter, then a circuit: into its quick room. */
 async function quickRace(d, track) {

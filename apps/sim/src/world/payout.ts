@@ -1,6 +1,7 @@
 /* What a Strip run pays, and the checks the server makes before paying it.
    Pure (no I/O): the server calls these on its own player records; applyPayout mutates the Player it is given. */
-import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, prizeFor, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
+import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
+import { OUTRUN_ID, awardFor } from './prizes';
 import { routeFor } from './strip/district';
 import type { Tune } from './physics';
 import type { Player } from '../types';
@@ -18,7 +19,7 @@ export const COUNTDOWN_S = 3.0;
 export const PAID_COOLDOWN_MS = 10 * 1000;
 /** An entry older than this is abandoned (above the longest race cap, raceCapS: about 30 min on the Ardennes GP). */
 export const ENTRY_TTL_MS = 45 * 60 * 1000;
-export const OUTRUN_ID = 'outrun';
+export { OUTRUN_ID };
 /** A won outrun takes well over this long; one is paid at most this often, starting from entering the Strip. */
 export const OUTRUN_MIN_MS = 20 * 1000;
 
@@ -96,14 +97,8 @@ export function applyPayout(player: Player, ev: EventDef, pos: number, failed: b
   const rec = player.strip!;
   const stage = stageOf(rec.rep);
   const won = !failed && pos === 1;
-  let cash: number, rep: number, octane: number;
-  if (ev.id === OUTRUN_ID) {
-    cash = won ? ev.prize : 0; rep = won ? ev.rep : 0; octane = Math.round(25 * rep / 100);
-  } else {
-    const cfg = opts.carId ? rec.cars[opts.carId]?.cfg : undefined;
-    const pr = prizeFor(ev, pos, stage, cfg ? visualRating(cfg) : 0, failed);
-    cash = pr.cash + pr.styleBonus; rep = pr.rep; octane = pr.octane;
-  }
+  const cfg = opts.carId ? rec.cars[opts.carId]?.cfg : undefined;
+  const { cash, rep, octane } = awardFor(ev, pos, stage, cfg ? visualRating(cfg) : 0, failed); // the rule every preview reads (prizes.ts)
   const stamps: string[] = [];
   if (won) {
     const firstEver = !Object.values(rec.wins).some(n => n > 0);

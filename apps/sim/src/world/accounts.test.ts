@@ -74,6 +74,7 @@ describe('linking and the allowance', () => {
   });
   it('saveRecord drops rentals; a live account cannot attach twice; boot keeps accounts and drops players', () => {
     expect(saveRecord(guest()).inventory).toEqual([{ id: 'own-1' }]);
+    const lent = guest(); lent.inventory.push({ id: 'rental-1-civet', rental: true, practice: true } as any); expect(saveRecord(lent).inventory).toEqual([{ id: 'own-1' }]); // nor a practice car
     const live = guest(), rec = saveRecord(live); live.stamps.push('x'); live.strip.rep = 999; live.inventory[1].id = 'changed';
     expect(rec.stamps).toEqual(['strip:first-win']); expect(rec.strip?.rep).toBe(150); expect(rec.inventory).toEqual([{ id: 'own-1' }]);
     expect(attachAccount('acct-1', [{ accountId: 'acct-1' } as any])).toEqual({ ok: false, reason: 'already signed in' });

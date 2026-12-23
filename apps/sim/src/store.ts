@@ -74,6 +74,9 @@ interface StoreState {
   /** why the server refused the join from the Strip's entry card (a tester key it did not take); cleared by the next join */
   joinRefused: string | null;
   rentCar: (key: string) => void;
+  /** a fleet car to practise in, free, and handing it back (world/rental.ts lendPractice) */
+  practiceCar: (key: string) => void;
+  returnPractice: () => void;
   /** tester mode: take a car from the test list (it replaces the one held), or give the held one back */
   takeTestCar: (make: string, model: string) => void;
   returnTestCar: () => void;
@@ -581,7 +584,11 @@ export const useGameStore = create<StoreState>((set, get) => ({
     });
     socket.on('time_update', (timeOfDay) => set({ timeOfDay }));
     socket.on('refuel_denied', () => set({ driveNotice: 'Not enough cash to refuel.' }));
-    socket.on('strip_denied', (d: { reason?: string }) => set({ driveNotice: d?.reason || 'The Strip refused that.', orderPending: false }));
+    socket.on('strip_denied', (d: { reason?: string }) => {
+        const card = useDriveUi.getState().results; // a refused run pays nothing: its card stops saying what it would
+        if (card?.pays && !card.practice) useDriveUi.setState({ results: { ...card, pays: 0 } });
+        set({ driveNotice: d?.reason || 'The Strip refused that.', orderPending: false });
+    });
     socket.on('bay_result', (d: { order?: unknown }) => set(isWorkOrder(d?.order) ? { lastOrder: d.order, orderPending: false } : { orderPending: false }));
     // The server's answer to finish_event / finish_outrun (Task 11): what the run paid
     socket.on('event_result', (r: EventReward) => useDriveUi.setState({ reward: { cash: r?.cash ?? 0, octane: r?.octane ?? 0, rep: r?.rep ?? 0, stamps: r?.stamps ?? [] } }));
@@ -597,6 +604,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     set({ socket });
   },
   rentCar: (key) => { const s = get().socket; if (s) s.emit('rent_car', { key }); },
+  practiceCar: (key) => { const s = get().socket; if (s) s.emit('practice_car', { key }); },
+  returnPractice: () => { const s = get().socket; if (s) s.emit('practice_return'); },
   takeTestCar: (make, model) => { const s = get().socket; if (s) s.emit('test_car', { make, model }); },
   returnTestCar: () => { const s = get().socket; if (s) s.emit('test_car_return'); },
   requestLink: (email) => { const s = get().socket; if (s) s.emit('request_link', { email }); set({ linkSent: false }); },

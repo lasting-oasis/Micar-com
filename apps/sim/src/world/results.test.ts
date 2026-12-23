@@ -25,6 +25,15 @@ describe('shownResults', () => {
     expect(r.rows[1]).toMatchObject({ gap: '+1.25', best: fmtT(51.9), fastest: true, color: '#f00' });
   });
 
+  it('says what the finish pays by the prize rule; in practice, what a win in a prize race pays', () => {
+    const run = { stage: 2, style: 0, practice: false };
+    expect(shownResults(res(), 'en', run)).toMatchObject({ practice: false, pays: 1875 });
+    expect(shownResults(res({ pos: 2 }), 'en', run).pays).toBe(750); expect(shownResults(res({ pos: 4 }), 'en', run).pays).toBe(0);
+    expect(shownResults(res({ pos: 1, failed: 'Gate missed' }), 'en', run).pays).toBe(0);
+    expect(shownResults(res({ pos: 4 }), 'en', { ...run, practice: true })).toMatchObject({ practice: true, pays: 1875 });
+    expect(shownResults(res(), 'en').pays).toBeUndefined(); // a challenge: no prize to speak of
+  });
+
   it('an estimated finish keeps its asterisk; no finish reads DNF', () => {
     const r = shownResults(res(), 'en');
     expect(r.rows[2].txt.endsWith('*')).toBe(true);

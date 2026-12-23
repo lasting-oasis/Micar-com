@@ -771,6 +771,60 @@ describe('server wiring', () => {
     await close(s, h.s);
   }, 40_000);
 
+  it('a guest who has lost practises for free, and nothing driven in practice is paid', async () => {
+    const g = await guest('Practice'), refused = async (ev: string, msg?: unknown) => { const d = next<any>(g.s, 'strip_denied'); g.s.emit(ev, msg); return (await d).reason as string; };
+    const worth = (p: any) => ({ money: p.money, octane: p.octane, stamps: p.stamps, strip: p.strip }), holds = (n: number) => mineAfter(g.s, g.id, p => p.inventory.length === n);
+    let upd = holds(1); g.s.emit('rent_car', { key: 'civet' }); const rental = (await upd).inventory[0];
+    g.s.emit('sync_car_pos', { carId: rental.id, district: 'strip' }); g.s.emit('enter_event', { eventId: 'royal_drag' });
+    expect(await refused('practice_car', { key: 'civet' })).toBe('Finish or quit the event first.');
+    upd = holds(0); g.s.emit('finish_event', { eventId: 'royal_drag', pos: 4, time: null, score: 0, failed: true }); const lost = await upd;
+    expect(lost.money).toBe(200); expect(await refused('rent_car', { key: 'civet' })).toBe('Not enough money');
+    // any car of the five, whatever it costs to rent
+    upd = holds(1); g.s.emit('practice_car', { key: 'brute' }); const p = await upd, car = p.inventory[0];
+    expect(car).toMatchObject({ make: 'Brute', practice: true, rental: true }); expect(worth(p)).toEqual(worth(lost));
+    g.s.emit('sync_car_pos', { carId: car.id, district: 'strip' });
+    expect(await refused('enter_event', { eventId: 'royal_drag' })).toBe('Rent a car to race for a prize.');
+    expect(await refused('finish_event', { eventId: 'royal_drag', pos: 1, time: 8.2, score: 0, failed: false })).toBe('That run could not be verified, so it paid nothing.');
+    // an outrun and a fill are answered with nothing at all: no prize, no charge, and no refusal for a clock to lift
+    const quiets = [quiet(g.s, 'event_result'), quiet(g.s, 'strip_denied')];
+    g.s.emit('consume_fuel', { carId: car.id, fuel: 95 }); g.s.emit('finish_outrun', { won: true }); g.s.emit('finish_outrun', { won: false }); g.s.emit('refuel', { carId: car.id }); /* 5 units: $45, which they have */ expect(await Promise.all(quiets)).toEqual([true, true]);
+    for (const [ev, msg] of [['strip_buy_part', { carId: car.id, key: 'perf.engine', v: 1, price: 900 }], ['strip_equip', { carId: car.id, key: 'tint', v: 1 }], ['strip_tune', { carId: car.id, tune: {} }]] as const) expect(await refused(ev, msg), ev).toBe(RENTAL_DENIED);
+    expect(await refused('scrap_car', car.id)).toBe(VISITOR_DENIED); expect(await refused('test_car', { make: 'Chevy', model: 'Corvette' })).toBe('That car is not for rent.');
+    // one at a time, and nothing is rented until it is handed back
+    expect(await refused('practice_car', { key: 'civet' })).toBe('You already have a rental'); expect(await refused('rent_car', { key: 'civet' })).toBe('You already have a rental');
+    upd = holds(0); g.s.emit('practice_return'); expect(worth(await upd)).toEqual(worth(lost));
+    for (const junk of [undefined, null, 7, {}, { key: 'coupe' }]) expect(await refused('practice_car', junk)).toBe('That car is not for rent.');
+    // and as often as they like
+    for (let i = 0; i < 3; i++) { upd = holds(1); g.s.emit('practice_car', { key: 'civet' }); await upd; upd = holds(0); g.s.emit('practice_return'); expect(worth(await upd)).toEqual(worth(lost)); }
+    await close(g.s);
+  }, 30_000);
+
+  it('no car, no paid race: an entry needs a car of the player\'s, in hand and being driven', async () => {
+    const g = await guest('NoCar'), enter = () => { const d = next<any>(g.s, 'strip_denied'); g.s.emit('enter_event', { eventId: 'royal_drag' }); return d.then(x => x.reason); };
+    expect(await enter()).toBe('Rent a car to race for a prize.');
+    const paid = quiet(g.s, 'event_result'), silent = quiet(g.s, 'strip_denied'); g.s.emit('finish_outrun', { won: true }); expect([await paid, await silent]).toEqual([true, true]); // nor an outrun: not refused for its timing, not paid
+    const upd = mineAfter(g.s, g.id, p => p.inventory.length === 1); const car = await rentOne(g.s, g.id); expect((await upd).money).toBe(0); expect(await enter()).toBe('Rent a car to race for a prize.'); // rented, and nobody at its wheel yet
+    g.s.emit('sync_car_pos', { carId: 'someone-elses', district: 'strip' }); expect(await enter()).toBe('Rent a car to race for a prize.');
+    g.s.emit('sync_car_pos', { carId: car.id, district: 'strip' }); const none = quiet(g.s, 'strip_denied'); g.s.emit('enter_event', { eventId: 'royal_drag' }); expect(await none).toBe(true);
+    await close(g.s);
+  }, 30_000);
+
+  it('practice and a challenge keep apart, and a dealer practises in a car of their own', async () => {
+    const h = await guest('PracHost'), f = await guest('PracFriend'), refused = async (key: string) => { const d = next<any>(h.s, 'strip_denied'); h.s.emit('practice_car', { key }); return (await d).reason; };
+    // with a practice car in hand no room is made or joined
+    let upd = mineAfter(h.s, h.id, p => p.inventory.length === 1); h.s.emit('practice_car', { key: 'civet' }); await upd;
+    let no = raceDenied(h.s); h.s.emit('race_create', { eventId: 'royal_drag', car: 'ronin' }); expect((await no).why).toBe('holding');
+    upd = mineAfter(h.s, h.id, p => p.inventory.length === 0); h.s.emit('practice_return'); await upd;
+    // waiting in a room, or racing in its car: no practice car, and the loan is not what goes back
+    const code = (await makeRoom(h)).code; expect(await refused('civet')).toBe('Leave the challenge first.');
+    await joinRoomAs(f, code); upd = mineAfter(h.s, h.id, p => p.inventory.length === 1); h.s.emit('race_start'); const loan = (await upd).inventory[0]; expect(loan.loan).toBe(true);
+    expect(await refused('civet')).toBe('Leave the challenge first.');
+    h.s.emit('practice_return'); const still = next<any>(h.s, 'strip_denied'); h.s.emit('enter_event', { eventId: 'royal_drag' }); expect((await still).reason).toBe('Finish the challenge first.'); // only said with the lent car in hand
+    upd = mineAfter(h.s, h.id, p => p.inventory.length === 0); h.s.emit('race_leave'); await upd;
+    const d = client(), di = await join(d, { name: 'PracDealer', lotScale: 'Small' }), dealer = next<any>(d, 'strip_denied'); d.emit('practice_car', { key: 'civet' }); expect((await dealer).reason).toBe('That car is not for rent.'); expect(di.state.players[di.id].money).toBe(25000);
+    await close(h.s, f.s, d);
+  }, 40_000);
+
   it('five wrong keys from one address shut the key out, the right one included (this test must stay the last to use the key)', async () => {
     for (let i = 0; i < ATTEMPTS_PER_IP; i++) {
       const s = client(); const refused = next<any>(s, 'join_refused');
