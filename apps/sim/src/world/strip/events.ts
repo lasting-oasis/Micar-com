@@ -2,7 +2,7 @@
    A pure state machine in metres: no THREE, no DOM. Banners, sounds, racer meshes, the checkpoint mark,
    the career stage and the style rating come in through `EventFx`. Racer meshes are opaque handles;
    the renderer places them from the AI / drag-car state. Payout is not here (server side, later). */
-import { clamp, makeVehicle, NO_INPUT, resetVehicle, simStats, stepVehicle, type Input, type Params, type Vehicle } from '../physics';
+import { clamp, makeVehicle, NO_INPUT, simStats, startVehicle, stepVehicle, type Input, type Params, type Vehicle } from '../physics';
 import { CATS, PALETTE, STOCK_CFG, type CarCfg, type EventDef, type EventType, type VisualCfg } from '../data';
 import { cpPoint, routePoint, routeProgress, snapToRoad, type RoadData, type Route } from './routes';
 import { HUB, routeFor } from './district';
@@ -105,11 +105,11 @@ export class EventRunner {
     if (ev.type === 'drag') {
       a.drag.dir = dir; a.drag.fwd = fwd; a.drag.right = right; a.drag.p0 = p0;
       const slots = [0, 1, 2, 3]; const my = net ? NET_LANES[gridOf(net.slot)] : Math.floor(Math.random() * 4); a.drag.lane = my;
-      const pp = place(DRAG_LANES[my], 0); resetVehicle(PV, pp.x, pp.z, dir); PV.nos = PV.P.nos.cap;
+      const pp = place(DRAG_LANES[my], 0); startVehicle(PV, pp.x, pp.z, dir);
       if (net) for (const o of net.others) this.addPerson(a, o, place(DRAG_LANES[NET_LANES[gridOf(o.slot)]], 0), dir);
       else for (const li of slots) {
         if (li === my) continue;
-        const P = { ...this.playerParams() }; P.tqMul *= (.86 + .05 * st + Math.random() * .06); P.peakT *= P.tqMul; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); resetVehicle(AV, pp2.x, pp2.z, dir);
+        const P = { ...this.playerParams() }; P.tqMul *= (.86 + .05 * st + Math.random() * .06); P.peakT *= P.tqMul; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
         const m = fx.spawnRacerMesh(randomCfg());
         a.drag.ai.push({ V: AV, m, lane: li, s: 0, ft: null, react: .15 + Math.random() * .4, name: AI_NAMES[(li * 2 + Math.random() * 2) | 0], crash: false });
       }
@@ -118,7 +118,7 @@ export class EventRunner {
       for (const A of tr) { A.parked = false; A.hold = true; a.drag.trafficA.push({ A, s, lane: Math.floor(Math.random() * 4), v: 10 + Math.random() * 3 }); s += 55 + Math.random() * 50; }
     } else {
       const slots = [[-3, 0], [3, 0], [-3, -8], [3, -8]]; const my = net ? gridOf(net.slot) : Math.floor(Math.random() * 4);
-      const pp = place(slots[my][0], slots[my][1]); resetVehicle(PV, pp.x, pp.z, dir); PV.nos = PV.P.nos.cap;
+      const pp = place(slots[my][0], slots[my][1]); startVehicle(PV, pp.x, pp.z, dir);
       const top = playerTopMs(PV.P), acc = playerAccel(PV.P);
       if (net) for (const o of net.others) { const sl = slots[gridOf(o.slot)]; this.addPerson(a, o, place(sl[0], sl[1]), dir); }
       else slots.forEach((sl, i) => {
@@ -275,7 +275,7 @@ export class EventRunner {
       AV.x = p0.x + d.fwd[0] * o.s + d.right[0] * DRAG_LANES[o.lane]; AV.z = p0.z + d.fwd[1] * o.s + d.right[1] * DRAG_LANES[o.lane];
       if (o.s >= a.route.len) o.ft = a.time;
     }
-    if ((PV.perfectN || 0) !== (d.perfSeen || 0)) { d.perfSeen = PV.perfectN; fx.banner('Perfect shift'); fx.sfx('perfect'); }
+    if (PV.perfectN !== (d.perfSeen || 0)) { d.perfSeen = PV.perfectN; fx.banner('Perfect shift'); fx.sfx('perfect'); }
     if (s >= a.route.len) return this.dragEnd();
   }
   private dragEnd(): void {

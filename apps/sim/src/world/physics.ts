@@ -1,6 +1,8 @@
 /* Night Tuner 04-physics.js — vehicle dynamics (no DOM, no THREE), ported verbatim.
    Two-axle model: longitudinal load transfer, friction ellipse per axle, nonlinear lateral tire curve,
-   engine torque curve → gearbox → wheels, turbo spool, nitrous bottle, hand brake, counter-steer assist. */
+   engine torque curve → gearbox → wheels, turbo spool, nitrous bottle, hand brake, counter-steer assist.
+   Changed since: the nitrous is paid for by the second (engineStep), and a car put back on the road is told apart from
+   one at the start of a run (resetVehicle, startVehicle). */
 
 export type Drive = 'FWD' | 'RWD' | 'AWD';
 export type VehicleSpec = { id: string; name: string; drive: Drive; mass: number; a: number; b: number; h: number; cd: number; area: number; redline: number; r: number; fin: number; gears: number[]; tq: [number, number][]; gripMul?: number };
@@ -25,11 +27,17 @@ export type Hydraulics = { f: number; r: number; l: number; vf: number; vr: numb
 
 export type Vehicle = {
   P: Params; x: number; z: number; h: number; u: number; v: number; w: number; vx: number; vz: number; ax: number;
-  rpm: number; gear: number; shift: number; boost: number; nos: number; nosOn: boolean; spinF: number; spinR: number;
+  rpm: number; gear: number; shift: number; boost: number;
+  /** the nitrous bottle: seconds of flow left; it is pushing now; it ran out and is not back yet; the button has been up since it last fired;
+   *  seconds since it last pushed (it refills after NOS_REST of them); how many times it has fired */
+  nos: number; nosOn: boolean; nosDry: boolean; nosFree: boolean; nosRest: number; nosFires: number;
+  spinF: number; spinR: number;
   hand: boolean; beta: number; steer: number; delta: number;
-  perfectT: number; perfect: boolean; perfectN?: number; overRev: number; revHold: number; Fdrive: number; thr: number; brk: number;
+  perfectT: number; perfect: boolean; perfectN: number; overRev: number; revHold: number; Fdrive: number; thr: number; brk: number;
   odo: number; top: number; shiftFlash: number; bov: number; blown: boolean; hit: number; lights: boolean; high: boolean;
   hyd: Hydraulics;
+  /** how many times the car has been put somewhere (resetVehicle, startVehicle): what follows a car (the presses waiting for it, a recording) starts again when this changes */
+  placed: number;
 };
 
 export type Input = {
@@ -43,6 +51,10 @@ export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 const G9 = 9.81;
 export function curveAt(tbl: [number, number][], x: number): number { if (x <= tbl[0][0]) return tbl[0][1]; for (let i = 1; i < tbl.length; i++) { if (x <= tbl[i][0]) { const [x0, y0] = tbl[i - 1], [x1, y1] = tbl[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } } return tbl[tbl.length - 1][1]; }
 export function tireCurve(a: number, B: number): number { const C = 1.45, E = .6, Bx = B * a; return Math.sin(C * Math.atan(Bx - E * (Bx - Math.atan(Bx)))); }
+/** An emptied bottle fires again once the button has been let go and this share of its charge is back. */
+export const NOS_REARM = .25;
+/** The bottle refills only after this long without pushing (s): longer than a gear change, so none of it comes back in the middle of a pull. */
+export const NOS_REST = 1;
 const NOS_CAP = [0, 4, 6, 8], NOS_POW = [0, .3, .42, .55], SHIFT_T = [.42, .32, .24, .17], DT_EFF = [.86, .89, .92, .94];
 
 export function carParams(spec: VehicleSpec, perf: PerfCfg, tune: Tune): Params {
@@ -71,9 +83,9 @@ export function launchRpm(P: Params): number {
 }
 export function makeVehicle(P: Params): Vehicle {
   return {
-    P, x: 0, z: 0, h: 0, u: 0, v: 0, w: 0, vx: 0, vz: 0, ax: 0, rpm: P.idle, gear: 1, shift: 0, boost: 0, nos: P.nos.cap, nosOn: false, spinF: 0, spinR: 0, hand: false, beta: 0, steer: 0, delta: 0,
-    perfectT: 0, perfect: false, overRev: 0, revHold: 0, Fdrive: 0, thr: 0, brk: 0, odo: 0, top: 0, shiftFlash: 0, bov: 0, blown: false, hit: 0, lights: true, high: false,
-    hyd: { f: 0, r: 0, l: 0, vf: 0, vr: 0, vl: 0, hop: 0 },
+    P, x: 0, z: 0, h: 0, u: 0, v: 0, w: 0, vx: 0, vz: 0, ax: 0, rpm: P.idle, gear: 1, shift: 0, boost: 0, nos: P.nos.cap, nosOn: false, nosDry: false, nosFree: true, nosRest: NOS_REST, nosFires: 0, spinF: 0, spinR: 0, hand: false, beta: 0, steer: 0, delta: 0,
+    perfectT: 0, perfect: false, perfectN: 0, overRev: 0, revHold: 0, Fdrive: 0, thr: 0, brk: 0, odo: 0, top: 0, shiftFlash: 0, bov: 0, blown: false, hit: 0, lights: true, high: false,
+    hyd: { f: 0, r: 0, l: 0, vf: 0, vr: 0, vl: 0, hop: 0 }, placed: 0,
   };
 }
 export const NO_INPUT: Input = { fwd: 0, back: 0, steer: 0, nos: false, hb: false, manual: false, shiftUp: false, shiftDn: false, hyd: false, hydF: false, hydR: false, hydL: false, hydRt: false, hop: false };
@@ -86,7 +98,7 @@ function engineStep(V: Vehicle, I: Input, dt: number): number {
   V.thr = thr; V.brk = brk; V.perfect = false;
   if (V.shift > 0) V.shift -= dt;
   if (I.manual) {
-    if (I.shiftUp) { if (V.gear === -1) V.gear = 1; else if (V.gear < nG && V.shift <= 0) { if (V.rpm > P.redline * .9 && V.rpm <= P.redline + 150) { V.perfectT = 1.2; V.perfect = true; V.perfectN = (V.perfectN || 0) + 1; } V.gear++; V.shift = P.shiftT; V.shiftFlash = .25; } }
+    if (I.shiftUp) { if (V.gear === -1) V.gear = 1; else if (V.gear < nG && V.shift <= 0) { if (V.rpm > P.redline * .9 && V.rpm <= P.redline + 150) { V.perfectT = 1.2; V.perfect = true; V.perfectN++; } V.gear++; V.shift = P.shiftT; V.shiftFlash = .25; } }
     if (I.shiftDn && V.shift <= 0) { if (V.gear > 1) { V.gear--; V.shift = P.shiftT * .8; } else if (V.gear === 1 && Math.abs(V.u) < 1.5) V.gear = -1; }
   } else if (V.gear > 0 && V.shift <= 0) {
     if (V.rpm > P.redline * .96 && V.gear < nG && thr > 0) { V.gear++; V.shift = P.shiftT; V.shiftFlash = .25; }
@@ -104,9 +116,16 @@ function engineStep(V: Vehicle, I: Input, dt: number): number {
   else V.boost = 0; // no turbo, no boost: the Garage can take one off a moving car (Driver.rebuild keeps the state)
   if (V.bov > 0) V.bov -= dt;
   let Tq = torqueAt(P, V.rpm, V.boost);
-  const nosOn = !!(I.nos && V.nos > 0 && thr > .1 && V.gear > 0 && V.shift <= 0);
-  if (nosOn) { V.nos = Math.max(0, V.nos - dt); Tq *= 1 + P.nos.pow; } else V.nos = Math.min(P.nos.cap, V.nos + P.nos.regen * dt);
-  V.nosOn = nosOn;
+  // Nitrous: the bottle holds seconds of flow, and a step's push is paid for with that step's flow, so the last of the charge pushes only as long as it lasts.
+  if (!I.nos) V.nosFree = true;
+  if (V.nosDry && V.nosFree && P.nos.cap > 0 && V.nos >= P.nos.cap * NOS_REARM) V.nosDry = false;
+  const flow = I.nos && !V.nosDry && thr > .1 && V.gear > 0 && V.shift <= 0 ? Math.min(V.nos, dt) : 0;
+  if (flow > 0) {
+    if (V.nosFree) { V.nosFree = false; V.nosFires++; } // a new press; not the flow coming back after a gear change
+    V.nos -= flow; V.nosRest = 0; Tq *= 1 + P.nos.pow * (flow / dt);
+    if (V.nos < 1e-9) { V.nos = 0; V.nosDry = true; }
+  } else { V.nosRest += dt; if (V.nosRest > NOS_REST) V.nos = Math.min(P.nos.cap, V.nos + P.nos.regen * dt); }
+  V.nosOn = flow > 0;
   if (V.rpm > P.redline + 150) Tq = 0;
   V.overRev = clamp(V.overRev + ((V.rpm > P.redline + 100 && thr > 0 && V.shift <= 0) ? dt : -dt * 2), 0, 3);
   if (V.perfectT > 0) { V.perfectT -= dt; Tq *= 1.1; }
@@ -172,7 +191,23 @@ export function stepVehicle(V: Vehicle, I: Input, dt: number, drift: boolean): v
   hydStep(V, I, dt);
 }
 export function syncBody(V: Vehicle): void { const sh = Math.sin(V.h), ch = Math.cos(V.h); V.u = V.vx * sh + V.vz * ch; V.v = V.vx * ch - V.vz * sh; }
-export function resetVehicle(V: Vehicle, x: number, z: number, h: number): void { V.x = x; V.z = z; V.h = h; V.u = V.v = V.w = V.vx = V.vz = V.ax = 0; V.gear = 1; V.shift = 0; V.rpm = V.P.idle; V.steer = V.delta = V.beta = 0; V.boost = 0; V.overRev = 0; V.blown = false; V.hit = 0; }
+/** Put the car somewhere (a tow back to the road or the route, the rental bay): stopped, level and in first, a blown engine mended, and nothing
+ *  under way: no gear change, boost, blow-off, bonus from a perfect shift, or half-held reverse. What the run has used up or earned stays: the
+ *  charge in the bottle (and that it ran out), the count of perfect shifts, the distance and the top speed; and the lights as the driver set them. */
+export function resetVehicle(V: Vehicle, x: number, z: number, h: number): void {
+  V.x = x; V.z = z; V.h = h; V.u = V.v = V.w = V.vx = V.vz = V.ax = 0; V.steer = V.delta = V.beta = 0;
+  V.gear = 1; V.shift = 0; V.shiftFlash = 0; V.rpm = V.P.idle; V.boost = 0; V.bov = 0; V.Fdrive = 0; V.thr = V.brk = 0; V.revHold = 0;
+  V.perfect = false; V.perfectT = 0; V.overRev = 0; V.blown = false; V.spinF = V.spinR = 0; V.hand = false; V.hit = 0;
+  V.nosOn = false; V.nosFree = !V.nosDry; V.nosRest = NOS_REST;
+  const H = V.hyd; H.f = H.r = H.l = H.vf = H.vr = H.vl = H.hop = 0;
+  V.placed++;
+}
+/** The start of a run, the first try or a restart: put on the grid as above, with nothing left of any run before it either: a full bottle, no
+ *  perfect shifts yet, the top speed at nothing. (The fuel is the scene's: a restart gives back what the run it ends had burnt.) */
+export function startVehicle(V: Vehicle, x: number, z: number, h: number): void {
+  resetVehicle(V, x, z, h);
+  V.nos = V.P.nos.cap; V.nosDry = false; V.nosFree = true; V.nosFires = 0; V.perfectN = 0; V.top = 0;
+}
 
 /* straight-line simulation for the garage stat bars and the AI's idea of how fast the player is */
 export function simStats(P: Params): { t100: number | null; t200: number | null; top: number; hp: number; hpRpm: number; grip: number; brake: number } {
