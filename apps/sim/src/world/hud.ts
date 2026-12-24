@@ -81,6 +81,13 @@ const ACCENT = '#ffd23f', ACCENT_HI = '#fff1b0', BLUE = '#79a6ff', CHROME = '#f3
 const edged = (hx: CanvasRenderingContext2D, text: string, x: number, y: number): void => { hx.strokeStyle = EDGE; hx.lineWidth = 3; hx.lineJoin = 'round'; hx.strokeText(text, x, y); hx.fillText(text, x, y); };
 const DF = "'Barlow Condensed','Arial Narrow',sans-serif", UF = "'Barlow',sans-serif";
 
+/** The foot of the big map, in the 40 px under it: what is chosen, and beside it which keys choose, set and close; where a screen is too narrow for both, those below it and smaller. */
+export function mapFoot(hx: CanvasRenderingContext2D, w: number, h: number, name: string, help: string): void {
+  const all = [name, help].filter(Boolean).join('   ·   '); hx.fillStyle = ACCENT; hx.textAlign = 'center'; hx.textBaseline = 'alphabetic'; hx.font = `italic 800 20px ${DF}`;
+  if (!help || hx.measureText(all).width <= w - 24) { hx.fillText(all, w / 2, h - 16, w - 16); return; }
+  hx.fillText(name, w / 2, h - 23, w - 16); hx.fillStyle = INK; hx.font = `600 13px ${UF}`; hx.fillText(help, w / 2, h - 7, w - 16);
+}
+
 /** how long (ms) the gear stays red after a press the car could not take */
 export const REFUSED_MS = 220;
 /** a gear press was just refused */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Hud, REFUSED_MS, gpsReached, fmtT, nearPolyline, nosColour, type HudState } from './hud';
+import { Hud, REFUSED_MS, gpsReached, fmtT, nearPolyline, nosColour, mapFoot, type HudState } from './hud';
 import { carParams, makeVehicle, resetVehicle } from './physics';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { makeAI } from './strip/ai';
@@ -12,6 +12,7 @@ import { newSlip } from './strip/dragSlip';
 import { routeFor, TRACKS } from './strip/district';
 import { readTrackSync } from './strip/districtNode';
 import type { ActiveEvent } from './strip/events';
+import { t } from '../i18n';
 
 /** `log`, when given, records every call (name and arguments) and every property set ('set:' + name, value), in order */
 function stubCanvas(w = 1280, h = 720, top = 0, log?: unknown[][]) {
@@ -346,5 +347,17 @@ describe('the best run and the outrun on the HUD', () => {
       for (const [q, i, l, s] of [[on, 0, 'en', 'KIRA  -25 m'], [on, 0, 'en', 'FINISH  500 m'], [off, 3, 'es', 'VUELVA A LA RUTA: 5']] as const) expect(draw(w, h, true, i, l, 'Kira', true).x(s), s).toBe(q.x(s));
       expect(on.x('KIRA')).toBeGreaterThan(w / 2 - 88); // right of the arrow
     }
+  });
+});
+
+describe('the foot of the big map', () => {
+  const foot = (w: number, name: string, help: string) => { const log: unknown[][] = [], C = stubCanvas(w, 667, 0, log); mapFoot(C.canvas.getContext('2d')!, w, 667, name, help); return C.texts.map((s, i) => ({ s, x: C.xs[i], y: C.ys[i], to: C.xs[i] + s.length * 6 })); };
+  it('has the choice and what the keys do in one line where there is room, else in two, each whole on the screen and under the map', () => {
+    for (const l of ['en', 'es'] as const) {
+      const help = t(l, 'map.help').replace('{move}', '↑↓').replace('{ok}', 'Enter').replace('{shut}', 'Esc'), name = l === 'es' ? 'Carrera por vueltas: Gran Premio del Puerto' : 'Lap race: Harbour Grand Prix';
+      expect(foot(1280, name, help).map(x => x.s)).toEqual([name + '   ·   ' + help]);
+      for (const w of [320, 360, 375, 414]) { const two = foot(w, name, help); expect(two.map(x => x.s), `${w}`).toEqual([name, help]); expect(two[1].y - two[0].y).toBeGreaterThanOrEqual(14); for (const x of two) { expect(x.x).toBeGreaterThanOrEqual(8); expect(x.to).toBeLessThanOrEqual(w - 8); expect(x.y).toBeGreaterThan(667 - 40 + 12); expect(x.y).toBeLessThan(667 - 4); } }
+    }
+    expect(foot(375, 'Warm-up', '').map(x => x.s)).toEqual(['Warm-up']); // a finger: nothing to press for it
   });
 });

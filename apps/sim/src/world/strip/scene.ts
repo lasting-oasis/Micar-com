@@ -728,7 +728,9 @@ export class StripScene {
     const PV = this.PV, st = this.stage(), z = this.zone;
     const b = zoneBounds(z), M = 40, bw = b.maxX - b.minX + 2 * M, bh = b.maxZ - b.minZ + 2 * M;
     const sc = Math.min(w / bw, h / bh);
-    g.save(); g.textBaseline = 'alphabetic'; g.translate((w - bw * sc) / 2 - (b.minX - M) * sc, (h - bh * sc) / 2 - (b.minZ - M) * sc); g.scale(sc, sc);
+    const px = (n: number) => n / sc, ox = (w - bw * sc) / 2 - (b.minX - M) * sc; g.save(); g.textBaseline = 'alphabetic'; g.translate(ox, (h - bh * sc) / 2 - (b.minZ - M) * sc); g.scale(sc, sc);
+    /** words on the map, round x: edged in the dark, as they may lie on a road, and inside the screen */
+    const words = (text: string, x: number, y: number): void => { const half = g.measureText(text).width / 2, lo = px(6 - ox) + half, hi = px(w - 6 - ox) - half; g.textAlign = 'center'; g.strokeStyle = 'rgba(5,7,10,.85)'; g.lineWidth = px(3); const at = clamp(x, lo, Math.max(lo, hi)); g.strokeText(text, at, y); g.fillText(text, at, y); };
     g.fillStyle = '#1b2a1b'; g.fillRect(b.minX - M, b.minZ - M, bw, bh);
     g.strokeStyle = 'rgba(200,205,215,.8)'; g.lineJoin = 'round';
     for (const r of zoneRoads(z)) {
@@ -751,15 +753,14 @@ export class StripScene {
     const gps = this.gpsTarget;
     if (gps && gps.path.length) { g.strokeStyle = ACCENT; g.lineWidth = 5; g.setLineDash([10, 8]); g.beginPath(); gps.path.forEach((n, i) => i ? g.lineTo(n[0], n[1]) : g.moveTo(n[0], n[1])); g.stroke(); g.setLineDash([]); }
     if (z.kind === 'hub') { // what each portal leads to: all of them where there is room, else the chosen one
-      const px = (n: number) => n / sc; g.textAlign = 'center';
-      for (const m of this.markers) { const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 11 : 7; if (m.kind !== 'portal' || (!hot && sc < 1.3)) continue; const [name, sub, grey] = this.signOf(m.id); g.fillStyle = grey ? '#9aa6b8' : ACCENT; g.font = `700 ${px(12)}px ` + MAP_FONT; g.fillText(name, m.x, m.z - r - px(5)); g.fillStyle = 'rgba(223,231,242,.8)'; g.font = `600 ${px(10)}px ` + MAP_FONT; g.fillText(sub, m.x, m.z + r + px(13)); }
+      for (const m of this.markers) { const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 11 : 7; if (m.kind !== 'portal' || (!hot && sc < 1.3)) continue; const [name, sub, grey] = this.signOf(m.id); g.fillStyle = grey ? '#9aa6b8' : ACCENT; g.font = `700 ${px(12)}px ` + MAP_FONT; words(name, m.x, m.z - r - px(5)); g.fillStyle = 'rgba(223,231,242,.8)'; g.font = `600 ${px(10)}px ` + MAP_FONT; words(sub, m.x, m.z + r + px(13)); }
     }
-    for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); if (c.kind === 'rival' && c.trip) { g.font = `600 ${11 / sc}px ` + MAP_FONT; g.textAlign = 'center'; g.fillText(c.name + ' ' + this.bound(c), c.x, c.z + 7 + 14 / sc); } }
+    for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); if (c.kind === 'rival' && c.trip) { g.font = `600 ${px(11)}px ` + MAP_FONT; words(c.name + ' ' + this.bound(c), c.x, c.z + 7 + px(14)); } }
     g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();
     g.restore();
     // the circuits and the hub are drawn from OpenStreetMap data (ODbL): credited on the map in both zones
-    g.save(); g.font = '11px ' + MAP_FONT; g.fillStyle = 'rgba(223,231,242,.6)'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    g.fillText(OSM_CREDIT, w / 2, h - 6); g.restore();
+    g.save(); g.font = '11px ' + MAP_FONT; g.fillStyle = 'rgba(223,231,242,.8)'; g.strokeStyle = 'rgba(5,7,10,.7)'; g.lineWidth = 3; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    g.strokeText(OSM_CREDIT, w / 2, h - 6); g.fillText(OSM_CREDIT, w / 2, h - 6); g.restore();
   }
 
   /** Free everything the Strip made (leaves first if the player is in it). */

@@ -59,9 +59,11 @@ function setup(extra: object = {}) {
   return { S, PV, town, car, banners };
 }
 // a 2D context stub that counts every method call (and swallows property writes)
+/** a drawing context's measureText, at 6 px a letter */
+const measureText = (t: string) => ({ width: t.length * 6 });
 const ctxStub = () => {
   const calls: Record<string, number> = {};
-  const ctx = new Proxy({}, { get: (_t, k: string) => (..._a: unknown[]) => { calls[k] = (calls[k] ?? 0) + 1; }, set: () => true }) as unknown as CanvasRenderingContext2D;
+  const ctx = new Proxy({}, { get: (_t, k: string) => k === 'measureText' ? measureText : (..._a: unknown[]) => { calls[k] = (calls[k] ?? 0) + 1; }, set: () => true }) as unknown as CanvasRenderingContext2D;
   return { ctx, calls };
 };
 
@@ -364,7 +366,7 @@ describe('StripScene', () => {
       let s = f * L, i = 1; for (; i < way.length - 1; i++) { const d = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]); if (s <= d) break; s -= d; }
       const d = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]), x = way[i - 1][0] + (way[i][0] - way[i - 1][0]) * s / d, z = way[i - 1][1] + (way[i][1] - way[i - 1][1]) * s / d;
       resetVehicle(PV, x, z, 0); S.update(1 / 60, true);
-      const g = S.gpsTarget!, P = pieces(), calls: unknown[][] = [], map = new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => { calls.push([k, ...a]); }, set: () => true }) as unknown as CanvasRenderingContext2D;
+      const g = S.gpsTarget!, P = pieces(), calls: unknown[][] = [], map = new Proxy({}, { get: (_t, k: string) => k === 'measureText' ? measureText : (...a: unknown[]) => { calls.push([k, ...a]); }, set: () => true }) as unknown as CanvasRenderingContext2D;
       near(g.path[0], [x, z], 1e-6); near(g.path[g.path.length - 1], HUB.portals.bathurst, 1e-6); // the way: from the car to the portal
       expect(P.length).toBe(g.path.length - 1); near(P[0][0], g.path[0], .6); near(P[P.length - 1][1], HUB.portals.bathurst, .6); P.forEach((q, k) => near(q[1], g.path[k + 1], .6)); // the ribbon: the same
       S.drawMapInto(map, 800, 600); const at = calls.findIndex(c => c[0] === 'moveTo' && c[1] === g.path[0][0] && c[2] === g.path[0][1]); expect(at).toBeGreaterThan(-1); // the map: the same
@@ -398,9 +400,19 @@ describe('StripScene', () => {
     const { S, PV, car } = setup({ stage: () => 1 }); S.enter(PV, car); S.toggleMap(true); S.mapSel = S.mapItems().findIndex(i => i.ev?.id === 'royal_drag'); const [x, z] = HUB.portals.monza;
     for (const [w, h, all] of [[1120, 526, true], [1900, 960, true], [844, 286, false]] as const) {
       const said = new Map<string, { y: number; px: number; base: unknown }>(), sq: number[][] = [], o: Record<string, unknown> = { textBaseline: 'top' }; // as the HUD leaves it
-      S.drawMapInto(new Proxy(o, { get: (_t, k: string) => k === 'fillText' ? (t: string, _x: number, y: number) => { said.set(t, { y, px: Number(/([\d.]+)px/.exec(String(o.font))![1]), base: o.textBaseline }); } : k === 'fillRect' ? (...a: number[]) => { sq.push(a); } : k in o ? o[k] : () => {}, set: (_t, k: string, v) => { o[k] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h);
+      S.drawMapInto(new Proxy(o, { get: (_t, k: string) => k === 'fillText' ? (t: string, _x: number, y: number) => { said.set(t, { y, px: Number(/([\d.]+)px/.exec(String(o.font))![1]), base: o.textBaseline }); } : k === 'fillRect' ? (...a: number[]) => { sq.push(a); } : k === 'measureText' ? measureText : k in o ? o[k] : () => {}, set: (_t, k: string, v) => { o[k] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h);
       const box = sq.find(q => Math.abs(q[0] + q[2] / 2 - x) < 1e-6 && Math.abs(q[1] + q[3] / 2 - z) < 1e-6)!, name = said.get('Royal Park')!, races = said.get('Drag')!; expect([name.base, races.base]).toEqual(['alphabetic', 'alphabetic']);
       expect(name.y + .25 * name.px).toBeLessThan(box[1]); expect(races.y - .8 * races.px).toBeGreaterThan(box[1] + box[3]); expect(said.has('Harbour')).toBe(all);
+    }
+    S.dispose();
+  });
+
+  it('on the big map every name can be read: edged in the dark, for it may lie on a road, and whole on the screen however narrow that is', () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); S.toggleMap(true); S.mapSel = S.mapItems().findIndex(i => i.ev?.id === 'royal_drag'); const R = S.ais.find(A => A.kind === 'rival')!; for (const A of S.ais) if (A !== R) parkAI(A);
+    for (const [w, h] of [[375, 627], [320, 528], [844, 350], [1366, 728]] as const) for (const [x, z] of HUB.roads[0].pts.filter((_, i) => i % 9 === 0)) {
+      R.parked = false; R.x = x; R.z = z; let sc = 1, ox = 0, edge = ''; const o: Record<string, unknown> = {}, cut: string[] = [], bare: string[] = []; let said = 0;
+      const g = new Proxy(o, { get: (_t, k: string) => k === 'translate' ? (a: number) => { if (!ox) ox = a; } : k === 'scale' ? (a: number) => { sc = a; } : k === 'measureText' ? (t: string) => ({ width: t.length * 6 / sc }) : k === 'strokeText' ? (t: string) => { edge = t; } : k === 'fillText' ? (t: string, at: number) => { if (edge !== t) bare.push(t); if (t.includes('©')) return; said++; const m = ox + at * sc, hw = t.length * 3; if (m - hw < 0 || m + hw > w) cut.push(`${t} at ${(m - hw).toFixed(0)} to ${(m + hw).toFixed(0)} of ${w}`); } : k in o ? o[k] : () => {}, set: (_t, k: string, v) => { o[k] = v; return true; } });
+      S.drawMapInto(g as unknown as CanvasRenderingContext2D, w, h); expect(cut).toEqual([]); expect(bare).toEqual([]); expect(said).toBeGreaterThanOrEqual(3); // (the chosen portal's two and the rival's)
     }
     S.dispose();
   });
@@ -458,7 +470,7 @@ describe('StripScene', () => {
   it('the map credits OpenStreetMap in both zones', async () => {
     const { OSM_CREDIT } = await import('./scene');
     const texts: string[] = [];
-    const ctx = new Proxy({}, { get: (_t, k: string) => k === 'fillText' ? (t: string) => { texts.push(t); } : () => {}, set: () => true }) as unknown as CanvasRenderingContext2D;
+    const ctx = new Proxy({}, { get: (_t, k: string) => k === 'measureText' ? measureText : k === 'fillText' ? (t: string) => { texts.push(t); } : () => {}, set: () => true }) as unknown as CanvasRenderingContext2D;
     const { S, PV, car } = setup(); S.enter(PV, car);
     S.drawMapInto(ctx, 300, 300); expect(texts).toContain(OSM_CREDIT);
     texts.length = 0; await S.enterTrack('monza');

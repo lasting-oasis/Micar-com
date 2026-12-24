@@ -25,7 +25,7 @@ import { StripScene, STRIP_SPAWN } from './world/strip/scene';
 import type { StripDrive } from './world/strip/sim';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
-import { Hud, kmhOf, spdNum, type HudState } from './world/hud';
+import { Hud, kmhOf, mapFoot, spdNum, type HudState } from './world/hud';
 import { Shed } from './world/shed';
 import { forget } from './world/strip/warm';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
@@ -1203,9 +1203,8 @@ export function VanillaThreeScene() {
             g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.textBaseline = 'alphabetic'; // (the HUD leaves it at 'top': the line under the map was cut off by the screen's edge)
             S.drawMapInto(g, w, h - 40);
             const items = S.mapItems(), it = items[S.mapSel];
-            g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.font = "italic 800 20px 'Barlow Condensed','Arial Narrow',sans-serif";
             const l = getLang(), k = menuNames(im.device, padKind(im.padId), l); // whatever "start, confirm" and "map" were put on: the InputMap keeps these for a menu
-            g.fillText((it ? inWords(l, it.n) : '') + (im.device === 'touch' ? '' : '   ·   ' + t(l, 'map.help').replace('{move}', im.device === 'pad' ? '✚↑↓' : '↑↓').replace('{ok}', k.ok).replace('{shut}', k.back)), w / 2, h - 16);
+            mapFoot(g, w, h, it ? inWords(l, it.n) : '', im.device === 'touch' ? '' : t(l, 'map.help').replace('{move}', im.device === 'pad' ? '✚↑↓' : '↑↓').replace('{ok}', k.ok).replace('{shut}', k.back));
         };
         /** `delta`: the frame's time, at most a tenth of a second (what the clocks on the screen run on); `real`: all of it. */
         const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
