@@ -34,6 +34,8 @@ import type { Sample } from './remote';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
 import { makeAI, parkAI, setWallZone, type AI } from './ai';
 import { onLoop } from './traffic';
+import { LAP, leftWarmup, resultOf, startWarmup, stepWarmup, WARM, wayOn, type Run, type Warmup, type WarmNote } from './warmup';
+import { WarmupView } from './warmupView';
 import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
 import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun, type Racer } from './events';
 import { StripSim } from './sim';
@@ -60,7 +62,9 @@ export const LOBBY_FOV = 44;
 
 /** The way being driven to a portal (nav.ts), and what it leads to: the ribbon, the map, the minimap and the arrow all draw this. */
 export type Gps = Nav & { label: string };
-export type MapItem = { n: string; clear?: true; ev?: EventDef };
+/** the two practice goals (warmup.ts): on the map, before the races */
+export type Goal = 'warmup' | 'lap';
+export type MapItem = { n: string; clear?: true; ev?: EventDef; goal?: Goal };
 const evOf = (id: string): EventDef | undefined => EVENTS.find(e => e.id === id);
 
 export type StripSceneOpts = {
@@ -210,6 +214,7 @@ export class StripScene {
     const hub = this.hub = buildHub(this.parkOpts);
     this.scene = hub.scene;
     this.lot = buildRentalLot(); this.scene.add(this.lot.group);
+    this.warmView = new WarmupView(); this.scene.add(this.warmView.group);
     this.markers = hub.markers;
     setWallZone(zoneWalls(this.zone));
     if (this.opts.renderer) { this.env = { hub: makeEnv(this.opts.renderer, 'hub'), circuit: makeEnv(this.opts.renderer, 'circuit') }; this.scene.environment = this.env.hub.texture; }
@@ -372,7 +377,7 @@ export class StripScene {
     setWallZone(zoneWalls(this.zone));
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.hold = true; parkAI(A); } }
     this.sim.endOutrun();
-    this.setGps(null);
+    this.setGps(null); this.endWarmup(true);
     if (this.entered) this.placePlayer(track.lobby.x + track.offset[0], track.lobby.z + track.offset[1], track.lobby.h);
     this.opts.onZone?.(this.zone, this.PV);
   }
@@ -437,7 +442,7 @@ export class StripScene {
     if (this.runner.active) this.runner.cleanup();
     this.sim.reported = null;
     this.sim.endOutrun();
-    this.setGps(null); this.mapOpen = false;
+    this.setGps(null); this.endWarmup(true); this.mapOpen = false;
     const g = this.carGroup;
     if (g) { if (this.prevParent) this.prevParent.add(g); else g.removeFromParent(); }
     if (this.prevShadow) attachCarShadows(this.prevShadow);
@@ -478,6 +483,7 @@ export class StripScene {
     for (const A of this.ais) { const tag = A.tag as THREE.Sprite | undefined, to = tag && A.trip ? this.bound(A) : ''; if (to && tag!.userData.to !== to) { tag!.userData.to = to; rewriteSign(tag, A.name, to); } }
     const key = (this.opts.lang?.() ?? 'en') + this.stage(); if (key === this.signKey) return; this.signKey = key;
     for (const m of this.markers) if (m.kind === 'portal' && m.sign) rewriteSign(m.sign, ...this.signOf(m.id));
+    const l = this.opts.lang?.() ?? 'en'; this.warmView?.write(t(l, 'warm.name'), t(l, 'warm.free'));
   }
   /** What Enter would do here (empty when nothing; nothing while an event or an outrun runs). */
   promptText(): string {
@@ -485,6 +491,7 @@ export class StripScene {
     const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) return 'Enter · ' + EV_NAME[ev.type] + ': ' + ev.name;
     const p = this.nearMarker('portal'); if (p) { const from = trackOffer(p.id, this.stage()).from; return 'Enter · ' + (p.label ?? p.id) + (from ? ' · races from stage ' + from : ''); }
     if (this.nearMarker('return')) return 'Enter · Back to the paddock';
+    if (this.atWarmup()) return 'Enter · ' + (this.firstRun ? 'Second pass, beside your first line' : 'Warm-up · free');
     const q = this.offered(); if (q) return 'Enter · Outrun ' + q.r.name;
     return '';
   }
@@ -494,6 +501,7 @@ export class StripScene {
     const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) { void this.startEvent(ev, o); return true; }
     const p = this.nearMarker('portal'); if (p) { void this.enterTrack(p.id); return true; }
     if (this.nearMarker('return')) { this.returnToHub(); return true; }
+    if (this.atWarmup()) { this.beginWarmup(); return true; }
     const q = this.offered(); if (q) { const P = this.PV.P; this.outrun = startOutrun(q.r, playerTopMs(P), playerAccel(P), this.stage(), this.fx, { mu: P.mu, v: this.PV.u, route: q.route }); this.markOutrun(this.outrun); return true; }
     return false;
   }
@@ -550,6 +558,53 @@ export class StripScene {
     if (!this.runner.active) this.placeCp(null);
   }
 
+  // ------------------------------------------------------------------------------ practice goals: they cost, pay and record nothing, and the server hears nothing of them
+  private warmView: WarmupView | null = null; private warm: Warmup | null = null;
+  /** the first pass, while the second is to be driven beside its line */
+  private firstRun: Run | null = null;
+  /** the leg of the first lap being driven (-1: none) */
+  private lap = -1;
+  /** for how much longer a pass's result stays up (s): on a phone no Enter button shows under a banner */
+  private told = 0;
+  private atWarmup(): boolean { return this.zone.kind === 'hub' && !this.warm && Math.hypot(this.PV.x - WARM.START.x, this.PV.z - WARM.START.z) < NEAR_M; }
+  /** The way to a practice goal: to the warm-up's ring, or out on the first lap. */
+  goTo(goal: Goal): void {
+    this.setGps(null); if (this.zone.kind !== 'hub') return;
+    if (goal === 'lap') { this.lap = 0; this.leadTo(LAP[0], 'First lap'); } else this.leadTo([WARM.START.x, WARM.START.z], 'Warm-up');
+  }
+  private leadTo(to: Pt, label: string): void { this.gpsTarget = Object.assign(startNav(this.PV.x, this.PV.z, to), { label }); this.drawWay(); }
+  /** The way's end: the first lap's next leg, or the Enter prompt takes over. */
+  private arrived(): void {
+    if (this.lap >= 0 && ++this.lap < LAP.length) { this.leadTo(LAP[this.lap], 'First lap'); return; }
+    if (this.lap >= 0) this.opts.onBanner('First lap done: the races are on the map'); this.setGps(null);
+  }
+  private beginWarmup(): void {
+    this.setGps(null); this.warmView?.stand(); this.placePlayer(WARM.START.x, WARM.START.z, WARM.START.h); this.opts.onZone?.(this.zone, this.PV);
+    this.warm = startWarmup(); this.warmSays('launch'); this.opts.onSfx('go');
+  }
+  /** what to do at each stage of it: said until the next */
+  private warmSays(at: WarmNote | 'launch'): void {
+    const say = (txt: string, bad = false): void => { this.opts.onBanner(txt, bad, true); if (at !== 'launch') this.opts.onSfx(bad ? 'no' : 'cp'); };
+    if (at === 'launch') say('Full throttle to the white line'); else if (at === 'brake') say('Brake: stop inside the box'); else if (at === 'over') say('Too far: back up into the box', true);
+    else if (at === 'slalom') say('Off again: between the cones'); else if (at === 'home') say('Back to the ring');
+  }
+  /** The warm-up ends unfinished (the driver went elsewhere); `all`: and the first pass is forgotten with it. */
+  private endWarmup(all = false): void {
+    if (this.warm) { this.warm = null; this.warmView?.stand(); if (this.gpsTarget?.label === 'Warm-up') this.setGps(null); this.opts.onBanner('Warm-up ended'); }
+    if (all && this.firstRun) { this.firstRun = null; this.warmView?.trace(null); } if (all && this.told > 0) { this.told = 0; this.opts.onBanner(''); }
+  }
+  /** After the box the GPS leads round and through the gates, and home; on the second pass the first one's line does. */
+  private leadOn(w: Warmup): void { this.gpsTarget = Object.assign(startNav(this.PV.x, this.PV.z, [WARM.START.x, WARM.START.z], wayOn(w, this.PV)), { label: 'Warm-up' }); this.drawWay(); }
+  private stepWarm(dt: number): void {
+    const w = this.warm, V = this.PV; if (this.told > 0) { if (w || this.runner.active || this.outrun) this.told = 0; else if ((this.told -= dt) <= 0) this.opts.onBanner(''); }
+    if (!w) return; if (this.runner.active || this.outrun || leftWarmup(V)) { this.endWarmup(true); return; }
+    const n = w.down.size, note = stepWarmup(w, V, dt); if (w.down.size > n) { for (const i of [...w.down].slice(n)) this.warmView?.fall(i, V.h); this.opts.onSfx('no'); }
+    if (note) this.warmSays(note); if (note === 'slalom' && !this.firstRun) this.leadOn(w); if (note !== 'done') return;
+    const r = resultOf(w), first = this.firstRun, line = (first ? 'Second pass ' : 'First pass ') + r.t.toFixed(1) + ' s' + (r.cones ? ' · cones down ' + r.cones : '') + (r.missed ? ' · gates missed ' + r.missed : '') + (first ? ' · first ' + first.t.toFixed(1) + ' s' : ''); this.warm = null; this.told = WARM.TOLD_S; this.opts.onBanner(line, false, true); this.opts.onSfx('finish');
+    if (!first) { this.firstRun = r; this.warmView?.trace(r.line); return; }
+    this.firstRun = null; this.warmView?.trace(null); this.goTo('lap');
+  }
+
   // ------------------------------------------------------------------------------ frame
   /** A frame with no car of the player's to step it (the rental lobby): the Strip's own time, then the drawing. */
   update(dt: number, live: boolean): void { if (!this.ready) return; if (live) this.sim.run(dt); this.draw(dt, live); }
@@ -561,9 +616,9 @@ export class StripScene {
       this.placePeople(run.active);
       run.people();
       this.lightGantry();
-      const g = this.gpsTarget;
-      if (g && !run.active && stepNav(g, PV.x, PV.z, PV.u, dt) === 'there' && !this.outrun) this.setGps(null); // in the ring: the Enter prompt takes over
-      this.drawWay();
+      const g = this.gpsTarget, at = g && !run.active ? stepNav(g, PV.x, PV.z, PV.u, dt) : null;
+      if (at === 'there' && !this.outrun) this.arrived(); else if (at === 'new' && this.warm?.stage === 'slalom' && g!.label === 'Warm-up') this.leadOn(this.warm); // strayed: on through the gates that are left
+      this.drawWay(); this.stepWarm(dt);
     }
     const d = live ? dt : 0;
     for (const A of this.ais) this.drawAI(A, d);
@@ -573,7 +628,7 @@ export class StripScene {
       m.position.set(o.V.x * W, 0, o.V.z * W); m.rotation.y = a.drag.dir + Math.PI;
       this.roll(m, o.V.u, d, 0);
     }
-    this.updateMarkers(performance.now()); this.writeSigns();
+    const now = performance.now(); this.updateMarkers(now); this.warmView?.frame(now, this.zone.kind === 'hub' && !a && !this.outrun, !this.warm || this.warm.stage === 'home'); this.writeSigns();
     this.drawGhost();
     if (this.gpsMesh) this.gpsMesh.visible = !a && !this.outrun;
     for (const g of this.kitted) syncKitLod(g);
@@ -611,6 +666,7 @@ export class StripScene {
   // ------------------------------------------------------------------------------ GPS and the world map
   /** In the hub, route the GPS from the player to the portal of this event's circuit (null clears it; on a circuit it clears). */
   setGps(ev: EventDef | null): void {
+    this.lap = -1;
     this.gpsTarget = ev && this.zone.kind === 'hub' ? Object.assign(startNav(this.PV.x, this.PV.z, HUB.portals[trackOfEvent(ev.id)]), { label: (EV_NAME[ev.type] + ': ' + ev.name).toUpperCase() }) : null;
     this.drawWay();
   }
@@ -624,10 +680,10 @@ export class StripScene {
     (at.array as Float32Array).set(quad(g.path[0], g.path[1], GPS_W, GPS_Y), k * 12); at.needsUpdate = true; geo.setDrawRange(k * 6, Infinity);
   }
   toggleMap(force?: boolean): void { this.mapOpen = force ?? !this.mapOpen; if (this.mapOpen) this.mapSel = 0; }
-  mapItems(): MapItem[] { const st = this.stage(); return [{ n: 'Clear GPS', clear: true }, ...EVENTS.filter(e => e.stage <= st).map(e => ({ n: EV_NAME[e.type] + ': ' + e.name, ev: e }))]; }
+  mapItems(): MapItem[] { const st = this.stage(); return [{ n: 'Clear GPS', clear: true }, ...(this.zone.kind === 'hub' ? [{ n: 'Warm-up', goal: 'warmup' as const }, { n: 'First lap', goal: 'lap' as const }] : []), ...EVENTS.filter(e => e.stage <= st).map(e => ({ n: EV_NAME[e.type] + ': ' + e.name, ev: e }))]; }
   mapMove(dir: -1 | 1): void { const n = this.mapItems().length; this.mapSel = (this.mapSel + dir + n) % n; }
   /** Enter on the map: set (or clear) the GPS and close the map. */
-  mapActivate(): void { const it = this.mapItems()[this.mapSel]; this.setGps(it && !it.clear && it.ev ? it.ev : null); this.toggleMap(false); this.opts.onSfx('ok'); }
+  mapActivate(): void { const it = this.mapItems()[this.mapSel]; if (it?.goal) this.goTo(it.goal); else this.setGps(it && !it.clear && it.ev ? it.ev : null); this.toggleMap(false); this.opts.onSfx('ok'); }
   /** The zone's map into a 2D context sized w x h (CSS pixels; the caller sets up the device-pixel transform and clears). */
   drawMapInto(g: CanvasRenderingContext2D, w: number, h: number): void {
     const PV = this.PV, st = this.stage(), z = this.zone;
@@ -647,6 +703,7 @@ export class StripScene {
       g.fillStyle = ACCENT;
       for (const m of this.markers) { if (m.kind !== 'portal') continue; const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 22 : 14; g.fillRect(m.x - r / 2, m.z - r / 2, r, r); }
     }
+    if (sel?.goal === 'warmup') { g.fillStyle = CHROME; g.beginPath(); g.arc(WARM.START.x, WARM.START.z, 9, 0, 7); g.fill(); }
     for (const m of this.hudMarkers()) {
       if (m.ev.stage > st) continue; const hot = !!sel && sel.ev === m.ev;
       g.fillStyle = EV_COL[m.ev.type]; g.beginPath(); g.arc(m.x, m.z, hot ? 16 : 10, 0, 7); g.fill();
@@ -674,7 +731,7 @@ export class StripScene {
     for (const A of this.ais) this.disposeCar(A.m as THREE.Group | undefined);
     this.ais.length = 0;
     this.dropRibbon(); this.dropGate();
-    this.setGps(null); this.gpsMat?.dispose(); this.gpsMat = null;
+    this.setGps(null); this.gpsMat?.dispose(); this.gpsMat = null; this.warmView?.dispose(); this.warmView = null;
     if (this.env) { this.env.hub.dispose(); this.env.circuit.dispose(); this.env = null; }
     this.lot?.dispose(); this.lot = null; this.inLobby = false;
     if (this.mounted) { this.mounted.dispose(); this.mounted = null; }

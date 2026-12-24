@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { OPTIONS_KEY, OPTION_DEFAULTS, STEER_CURVE, captionsOn, getOption, getOptions, lowMotion, onOptions, parseOptions, resetOptions, resetOptionsCache, setOption } from './options';
+import { OPTIONS_KEY, OPTION_DEFAULTS, STEER_CURVE, captionsOn, firstTime, getOption, getOptions, lowMotion, onOptions, parseOptions, resetOptions, resetOptionsCache, setOption } from './options';
 
 const g = globalThis as { localStorage?: unknown };
 const memStore = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m }; };
@@ -30,6 +30,10 @@ describe('drive options', () => {
     expect(parseOptions(JSON.stringify({ manual: true, units: 'kmh', cam: 1, mute: false, controls: 'sticks' })).models).toBe(true);
     expect(parseOptions(JSON.stringify({ models: 'off' })).models).toBe(true);
     expect(parseOptions(JSON.stringify({ models: false })).models).toBe(false);
+  });
+  it('something offered once per device: true the first time and never again, and never where nothing can be kept', () => {
+    expect(firstTime('micar.x')).toBe(false); const s = memStore(); g.localStorage = s; expect([firstTime('micar.x'), firstTime('micar.x'), firstTime('micar.y')]).toEqual([true, false, true]); expect(s.m.get(OPTIONS_KEY)).toBeUndefined(); // no option is touched by it
+    g.localStorage = { getItem: () => null, setItem: () => { throw new Error('full'); } }; expect(firstTime('micar.x')).toBe(false); g.localStorage = { getItem: () => null, setItem: () => {} }; expect(firstTime('micar.x')).toBe(false); // a private window that forgets
   });
   it('ignores a bad value and keeps working when storage throws', () => {
     g.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };

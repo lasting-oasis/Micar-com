@@ -22,6 +22,7 @@ describe('the driving layer speaks both languages', () => {
       if (/^(Lap|Split|Outrun: get|Rental returned|Back on the road|\+)/.test(x)) continue; expect(say('en', x).toLowerCase(), x).toBe(x.toLowerCase()); expect(say('es', x), x).not.toBe(say('en', x)); }
   });
   it('lines with a number or a name in them', () => {
+    expect(say('es', 'First pass 41.0 s · cones down 2 · gates missed 1')).toBe('Primera pasada 41.0 s · conos caídos 2 · puertas falladas 1'); expect(say('es', 'First pass 41.0 s')).toBe('Primera pasada 41.0 s'); for (const x of ['First pass 41.0 s · gates missed 1', 'Second pass 36.2 s · cones down 1 · first 41.0 s']) expect(say('en', x)).toBe(x); expect(say('es', 'Second pass 36.2 s · first 41.0 s')).toBe('Segunda pasada 36.2 s · primera 41.0 s');
     expect(say('es', 'Lap 2/3')).toBe('Vuelta 2/3'); expect(say('en', 'Lap 2/3')).toBe('Lap 2/3'); expect(say('es', 'Rental returned — $1,240 on hand')).toBe('Auto devuelto: tiene $1,240'); expect(say('en', 'Rental returned — $1,240 on hand')).toBe('Rental returned — $1,240 on hand');
     expect(say('es', '+1,234  x3')).toBe('+1,234  x3'); expect(say('es', '3')).toBe('3'); expect(say('es', 'something new')).toBe('something new');
   });

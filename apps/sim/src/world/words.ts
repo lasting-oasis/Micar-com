@@ -10,6 +10,8 @@ const SAID: Readonly<Record<string, string>> = {
   GO: 'msg.go', 'Wrong way': 'msg.wrongWay', 'Checkpoint missed': 'msg.missedCp', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
   'False start': 'msg.falseStart', 'Perfect shift': 'msg.perfect', 'Outrun won': 'msg.outrunWon', 'Outrun lost': 'msg.outrunLost', 'Outrun lost: off the route': 'msg.outrunOff', 'Could not load the circuit': 'msg.noCircuit', 'Loading the circuit…': 'msg.loading',
   'Drift mode': 'msg.driftMode', 'Grip mode': 'msg.gripMode', 'Drive onto the gate ring to leave the Strip': 'msg.leaveStrip',
+  'Warm-up': 'warm.name', 'First lap': 'warm.lap', 'Warm-up · free': 'warm.enter', 'Second pass, beside your first line': 'warm.again', 'Warm-up ended': 'warm.ended', 'First lap done: the races are on the map': 'warm.lapDone',
+  'Full throttle to the white line': 'warm.launch', 'Brake: stop inside the box': 'warm.brake', 'Too far: back up into the box': 'warm.over', 'Off again: between the cones': 'warm.slalom', 'Back to the ring': 'warm.home',
   'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',
 };
 const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] = [
@@ -20,9 +22,13 @@ const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] 
   [/^Outrun: get (\d+) m ahead$/, (m, l) => t(l, 'msg.outrunGo').replace('{n}', m[1])],
   [/^Rental returned — (\$[\d,]+) on hand$/, (m, l) => t(l, 'res.returned').replace('{money}', m[1])],
   [/^(.+) · races from stage (\d)$/, (m, l) => t(l, 'route.closed').replace('{place}', say(l, m[1])).replace('{n}', m[2])],
+  [/^First pass ([\d.]+) s(?: · cones down (\d+))?(?: · gates missed (\d+))?$/, (m, l) => t(l, 'warm.first').replace('{t}', m[1]) + extra(l, m[2], m[3])],
+  [/^Second pass ([\d.]+) s(?: · cones down (\d+))?(?: · gates missed (\d+))? · first ([\d.]+) s$/, (m, l) => t(l, 'warm.second').replace('{t}', m[1]) + extra(l, m[2], m[3]) + ' · ' + t(l, 'warm.before').replace('{t}', m[4])],
   [/^Outrun (.+)$/, (m, l) => t(l, 'msg.outrun').replace('{name}', m[1])],
   [/^(Sprint|Circuit|Street X|Drag|Drift): (.+)$/i, (m, l) => eventName(l, m[1]) + ': ' + m[2]],
 ];
+/** the warm-up's cones knocked over and gates missed, when there are any */
+const extra = (l: Lang, cones?: string, missed?: string): string => (cones ? ' · ' + t(l, 'warm.cones').replace('{n}', cones) : '') + (missed ? ' · ' + t(l, 'warm.missed').replace('{n}', missed) : '');
 const TRACKS = new Map(Object.values(TRACK_NAMES).map(n => [n.en, n]));
 /** An event type's name from its English one ("Drag"). */
 export const eventName = (lang: Lang, en: string): string => t(lang, 'ev.' + en.toLowerCase().replace(' ', ''));

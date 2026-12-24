@@ -44,6 +44,11 @@ const storage = (): Storage | null => {
   try { return (globalThis as { localStorage?: Storage }).localStorage ?? null; } catch { return null; }
 };
 
+/** True once for each `key` on this device; never where nothing can be kept (so nothing is offered again and again there). */
+export function firstTime(key: string): boolean {
+  const s = storage(); if (!s) return false; try { if (s.getItem(key)) return false; s.setItem(key, '1'); return s.getItem(key) === '1'; } catch { return false; }
+}
+
 /** Parse a stored value: anything missing or of the wrong kind is the default. */
 export function parseOptions(raw: string | null | undefined): DriveOptions {
   const o = { ...OPTION_DEFAULTS } as Record<string, unknown>; let v: unknown;

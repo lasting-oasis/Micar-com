@@ -14,6 +14,8 @@ const RING_M = NEAR_M + 1;
 /** off the way by more than OFF_M for OFF_S seconds: a new one, at most every REPLAN_S; the line joins the way JOIN_M ahead of the car */
 export const OFF_M = 12, OFF_S = .6, REPLAN_S = 1;
 const JOIN_M = 8, SCAN_M = 40, LOOK_M = 20, BEND_M = 2;
+/** the same three on a course laid out beforehand, which is to be driven as it is: between cones no corner is cut by 2 m */
+const LAID = { JOIN: 2, LOOK: 5, BEND: .6 };
 
 // ---- the apron: the ground inside the fence
 const FENCE = HUB.walls[0], xs = FENCE.map(p => p[0]), zs = FENCE.map(p => p[1]);
@@ -123,6 +125,8 @@ export type Nav = {
   /** the way as planned (another array for each new one), the distance along it of each point, the first point still ahead, and how far along the car is */
   way: Pt[]; cum: number[]; next: number; s: number;
   off: number; wait: number;
+  /** it was laid out beforehand (startNav's `way`), until the car leaves it */
+  laid: boolean;
 };
 function lay(n: Nav, way: Pt[]): void {
   n.way = way; n.cum = [0]; for (let i = 1; i < way.length; i++) n.cum.push(n.cum[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]));
@@ -130,18 +134,18 @@ function lay(n: Nav, way: Pt[]): void {
 }
 /** Start on the way to `target` (`way`: a course laid out beforehand instead of the shortest one). */
 export function startNav(x: number, z: number, target: Pt, way?: Pt[]): Nav {
-  const n: Nav = { target, path: [], left: 0, aim: target, way: [], cum: [], next: -1, s: 0, off: 0, wait: 0 };
+  const n: Nav = { target, path: [], left: 0, aim: target, way: [], cum: [], next: -1, s: 0, off: 0, wait: 0, laid: !!way };
   lay(n, way ?? planRoute([x, z], target)); trim(n, x, z, 0); return n;
 }
 function trim(n: Nav, x: number, z: number, v: number): void {
-  const last = n.way.length - 1; let k = Math.max(1, n.next); while (k < last && n.cum[k] < n.s + JOIN_M) k++;
+  const last = n.way.length - 1; let k = Math.max(1, n.next); while (k < last && n.cum[k] < n.s + (n.laid ? LAID.JOIN : JOIN_M)) k++;
   if (k !== n.next) { n.next = k; n.path = [[x, z], ...n.way.slice(k)]; } else { n.path[0][0] = x; n.path[0][1] = z; }
   const p = n.path; n.left = Math.hypot(p[1][0] - x, p[1][1] - z) + n.cum[last] - n.cum[k];
   // look ahead along it, but not round a corner: the straight line there may not leave the way by more than BEND_M
-  let look = LOOK_M + Math.abs(v); n.aim = p[1];
+  let look = (n.laid ? LAID.LOOK : LOOK_M) + Math.abs(v); const most = n.laid ? LAID.BEND : BEND_M; n.aim = p[1];
   for (let i = 1; i < p.length && look > 0; i++) {
     const [ax, az] = p[i - 1], d = Math.hypot(p[i][0] - ax, p[i][1] - az), t = d > look ? look / d : 1, q: Pt = [ax + (p[i][0] - ax) * t, az + (p[i][1] - az) * t];
-    let bend = false; for (let j = 1; j < i && !bend; j++) bend = segDist(p[j][0], p[j][1], x, z, q[0], q[1]) > BEND_M;
+    let bend = false; for (let j = 1; j < i && !bend; j++) bend = segDist(p[j][0], p[j][1], x, z, q[0], q[1]) > most;
     if (bend) break;
     n.aim = q; look -= d;
   }
@@ -156,7 +160,7 @@ export function stepNav(n: Nav, x: number, z: number, v: number, dt: number): 'o
     if (d < bd) { bd = d; bs = s; }
   }
   n.off = bd > OFF_M ? n.off + dt : 0;
-  const fresh = n.off > OFF_S && n.wait <= 0; if (fresh) lay(n, planRoute([x, z], n.target)); else n.s = bs;
+  const fresh = n.off > OFF_S && n.wait <= 0; if (fresh) { lay(n, planRoute([x, z], n.target)); n.laid = false; } else n.s = bs;
   trim(n, x, z, v);
   return Math.hypot(x - n.target[0], z - n.target[1]) < NEAR_M ? 'there' : fresh ? 'new' : 'on';
 }

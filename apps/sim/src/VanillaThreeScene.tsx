@@ -27,7 +27,7 @@ import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
-import { STEER_CURVE, captionsOn, getOptions, lowMotion, reducedMotion } from './world/options';
+import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
 import { keyLabel, padKind, padLabel } from './world/bindings';
 import { shownHolds } from './world/optionRows';
 import { say as inWords } from './world/words';
@@ -1084,6 +1084,8 @@ export function VanillaThreeScene() {
             useDriveUi.setState({ district: 'town', lobby: false, counter: false, paused: false });
             sendPlayerPos();
         };
+        /** The first drive in the Strip on this device is led to the warm-up (strip/warmup.ts), once; from then on it is on the map. Not into a challenge, which begins at once. */
+        const firstDrive = (S: StripScene) => { if (!drivingLoan && firstTime('micar.warmup')) S.goTo('warmup'); };
         /** The rental just arrived in the inventory: into it, at the bay, nose toward the exit ring at node [8, 8]. */
         const driveRental = (carId: string): boolean => {
             const S = strip, mesh = carMeshes[carId];
@@ -1100,6 +1102,7 @@ export function VanillaThreeScene() {
             chase.reset(D.V);
             useDriveUi.setState({ lobby: false, counter: false, paused: false, results: null, returned: null, practice: drivingPractice });
             if (drivingPractice) say(t(getLang(), 'practice.tag'));
+            firstDrive(S);
             sendPlayerPos();
             return true;
         };
@@ -1272,7 +1275,7 @@ export function VanillaThreeScene() {
                 mapFwd = fwdK; mapBack = backK;
             } else if (!garageOpen) {
                 if (backspaceTap || tapped === 'reset') { D.place(V.x, V.z, V.h); }
-                if (gate.isOnGate(mesh.position.x, mesh.position.z)) { prompt = '[Enter] THE STRIP'; if (enter) enterStrip(); }
+                if (gate.isOnGate(mesh.position.x, mesh.position.z)) { prompt = '[Enter] THE STRIP'; if (enter && enterStrip()) firstDrive(strip!); }
                 else if (me.lotPosition && onLot(me.lotPosition, mesh.position) && Math.abs(V.u) < 1.5) {
                     prompt = '[Enter] GARAGE';
                     if (enter) { im.releaseAll(); st.openGarage(id); }
