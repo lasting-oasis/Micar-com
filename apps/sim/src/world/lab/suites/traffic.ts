@@ -4,7 +4,7 @@ import { STEP } from '../../driver';
 import { seedWorld } from '../../random';
 import { HUB } from '../../strip/district';
 import { FENCES, SOLIDS, segDist, type Solid } from '../../strip/nav';
-import { bodyOf, makeAI, type AI } from '../../strip/ai';
+import { bodyOf, makeAI, parkAI, type AI } from '../../strip/ai';
 import { nearestRoadPoint, roadRoute, routePoint } from '../../strip/routes';
 import { Traffic, type Mover } from '../../strip/traffic';
 import { Report, type Suite } from '../suite';
@@ -25,10 +25,10 @@ export const PLACES: Record<string, (t: number) => Mover | null> = {
 export const cars = (): AI[] => [...Array.from({ length: 14 }, (_, k) => makeAI({ vmax: 11 + k * 5 / 13, acc: 4, brk: 7, kind: 'traffic', name: 'car ' + k, ...bodyOf(STYLES[k % STYLES.length]) })), ...['Kira', 'Dex', 'Mako'].map((name, k) => makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name, ...bodyOf(STYLES[k * 2]) }))];
 export type Watch = { /** longest a car stood, s; how many stood over 5 and over 15 s; how many stand for good: standing at the end, and not moving in the minute after it */ longest: number; over5: number; over15: number; stuck: number; /** pairs of cars that came to touch; and with the player's */ contacts: number; bumps: number;
   /** journeys begun; ways round something taken; cars that had to start afresh */ trips: number; rounds: number; afresh: number; slips: number; /** least room to the fence and to what stands on the apron, m; furthest from the middle of a road, m; mean speed, m/s */ fence: number; solid: number; off: number; speed: number };
-/** The hub's traffic for `seconds`, looked at ten times a second. */
-export function watch(seed: number, seconds: number, place: keyof typeof PLACES = 'not there', dt = STEP): Watch {
-  seedWorld(seed); const ais = cars(), T = new Traffic(ais), P = PLACES[place], w: Watch = { longest: 0, over5: 0, over15: 0, stuck: 0, contacts: 0, bumps: 0, trips: 0, rounds: 0, afresh: 0, slips: 0, fence: 99, solid: 99, off: 0, speed: 0 };
-  T.scatter(P(0)); const stood = ais.map(() => 0), trip = ais.map(A => A.trip), every = Math.round(.1 / dt), n = Math.round(seconds / dt); let touching = new Set<string>(), seen = 0;
+/** The hub's traffic for `seconds`, looked at ten times a second. `together`: so many cars and no more, which all leave their portals in the same second, so that on the apron every way crosses another's. */
+export function watch(seed: number, seconds: number, place: keyof typeof PLACES = 'not there', dt = STEP, together = 0): Watch {
+  seedWorld(seed); const ais = together ? cars().slice(0, together) : cars(), T = new Traffic(ais), P = PLACES[place], w: Watch = { longest: 0, over5: 0, over15: 0, stuck: 0, contacts: 0, bumps: 0, trips: 0, rounds: 0, afresh: 0, slips: 0, fence: 99, solid: 99, off: 0, speed: 0 };
+  if (together) ais.forEach(parkAI); else T.scatter(P(0)); const stood = ais.map(() => 0), trip = ais.map(A => A.trip), every = Math.round(.1 / dt), n = Math.round(seconds / dt); let touching = new Set<string>(), seen = 0;
   for (let i = 0; i < n; i++) {
     const V = P(i * dt); T.step(dt, V); if (i % every) continue; const now = new Set<string>();
     ais.forEach((A, k) => {
@@ -58,6 +58,9 @@ export const suite: Suite = {
       const touches = sum('contacts') + (moving ? 0 : sum('bumps')), hours = N * seconds * 17 / 3600; R.check(place + ': hardly anything touches', touches / hours < .1, touches + ' in ' + hours.toFixed(0) + ' h of driving', '<1 in 10 h');
       R.check(place + ': clear of the fence and of what stands on the apron', Math.min(least('fence'), least('solid')) > .2, Math.min(least('fence'), least('solid')).toFixed(2) + ' m', '>.2 m'); // (a way round is planned with .32 m to spare)
     }
+    { const N = full ? 50 : 3, all = Array.from({ length: N }, (_, k) => watch(k + 1, 30, 'not there', STEP, 8)), touches = all.reduce((s, w) => s + w.contacts, 0), longest = Math.max(...all.map(w => w.longest)); // with nobody giving way something touches in every one of them
+      R.row({ 'the player\'s car': 'not there; eight set off at once', seeds: N, 'longest stop s': +longest.toFixed(1), contacts: touches, 'mean m/s': +(all.reduce((s, w) => s + w.speed, 0) / N).toFixed(2) });
+      R.check('eight set off at once: each gives way to another, and nothing touches', touches === 0, touches, '0'); R.check('eight set off at once: and nobody waits long for it', longest < 8, longest.toFixed(1) + ' s', '<8 s'); }
     return R;
   },
 };
