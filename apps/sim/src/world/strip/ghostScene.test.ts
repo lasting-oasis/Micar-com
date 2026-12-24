@@ -36,6 +36,12 @@ describe('the ghost in the scene', () => {
     PV.x = p.x; PV.z = p.z; S.update(0, true); expect(m.visible).toBe(false); // on top of the player it is not drawn
     S.returnToHub(); expect(named(S, 'ghost')).toEqual([]); S.dispose();
   });
+  it('goes, and comes back, as soon as the driver turns it off or on, in the middle of a race too', async () => {
+    let wanted = true; const { S } = setup({ best: () => ({ slot: 2, g: trace(), style: 'sedan' }), ghost: () => wanted }); await S.startEvent(ev); const [m] = named(S, 'ghost');
+    for (let i = 0; i < 1200 && S.runner.active!.state !== 'race'; i++) S.update(1 / 60, true); for (let i = 0; i < 300; i++) S.update(1 / 60, true); expect(m.visible).toBe(true);
+    wanted = false; S.update(0, true); expect(m.visible).toBe(false); expect(S.ghostShown).toBe(false); for (let i = 0; i < 60; i++) S.update(1 / 60, true); expect(m.visible).toBe(false);
+    wanted = true; S.update(0, true); expect(m.visible).toBe(true); S.dispose();
+  });
   it('is not there in a race without a best, nor in a challenge', async () => { const a = setup(); await a.S.startEvent(ev); expect(named(a.S, 'ghost')).toEqual([]); a.S.dispose(); });
 });
 describe('an outrun in the scene', () => {

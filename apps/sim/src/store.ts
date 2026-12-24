@@ -150,7 +150,7 @@ interface StoreState {
   setMyWorldPos: (p: { x: number; z: number }) => void;
   drivingFuel: number | null; // live tank level of the car being driven (0-100), for the HUD gauge
   setDrivingFuel: (fuel: number | null) => void;
-  drivingSpeed: number; // live speed of the car being driven, mph (updated with the fuel gauge, 5x/s)
+  drivingSpeed: number; // live speed of the car being driven, in the driver's unit (updated with the fuel gauge, 5x/s)
   consumeFuel: (carId: string, fuel: number) => void;
   refuel: (carId: string, delivery?: boolean) => void;
 

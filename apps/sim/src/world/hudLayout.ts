@@ -3,7 +3,7 @@
 // messages (DriveLayer.tsx) their places from the functions, and hudLayout.test.ts checks every combination of phone,
 // build, hand and event: nothing may cover the road ahead (centreRegion), and nothing may cover anything else.
 // Every function lays out for a right-handed driver; the left-handed layout is its mirror image (mirror, mirrored).
-// No runtime import here, so App's own bundle can take FUEL_LOW and messageFoot without the drawing code.
+// No runtime import here, so App's own bundle can take what it places by it without the drawing code.
 import type { Box, RaceLayout, RaceLayoutIn } from './raceHud';
 
 /** the HUD canvas starts this far down the page (DriveLayer's top-16), under the top bar */
@@ -13,10 +13,12 @@ export const HUD_TOP = 64;
 export const FUEL_LOW = 20;
 /** a page at least this wide is a phone on its side: the dash and the messages go between the thumbs */
 export const WIDE = 560;
-/** the touch controls (px): the stick, its margins, the rows above it, the gear taps, the old round buttons */
+/** the touch controls (px): the stick, its margins, the rows above it, the gear taps, the old round buttons (at most: oldSize) */
 export const TC = { stick: 140, side: 20, bottom: 24, row: 12, hold: 56, tapW: 56, tapH: 48, gap: 10, old: 68, oldSide: 16, driftGrow: 1.35, col: 168 } as const;
-export const DASH = { w: 210, h: 70, min: 170 } as const;
-export const MESSAGE_H = 42;
+/** low: the least height its two rows need; slim: about the height of one row (dashBox) */
+export const DASH = { w: 210, h: 70, min: 170, low: 58, slim: 34 } as const;
+/** a message's height, and on a page with no such line free between the road ahead and the controls (messageH) */
+export const MESSAGE_H = 42, MESSAGE_LOW = 34;
 
 /** the page (px) and its safe-area insets; top: where the HUD canvas starts on it (HUD_TOP in the app) */
 export type Page = { W: number; H: number; top?: number; insT?: number; insB?: number; insL?: number; insR?: number };
@@ -37,12 +39,27 @@ export function centreRegion(p: Page): Box {
   return { x: p.W / 2 - hw, y: .408 * p.H, w: 2 * hw, h: .108 * p.H };
 }
 
+/** The first line in use on the HUD canvas, under the top bar. A browser's own bars leave a phone on its side as few as 300 px:
+ *  there all that is over the road ahead starts up to 8 px higher, so that a lap race's timer (64 px) ends above it. */
+const firstLine = (p: Page): number => p.W < WIDE ? 10 : Math.max(2, Math.min(10, Math.floor(centreRegion(p).y - head(p) - 64)));
+
+/** App's car panel (25 px while it is the fuel pill), and with it the arrow or an outrun's lead (30 px) under it: down to
+ *  the road ahead at most. */
+export const panelTop = (p: Page): number => (p.W < WIDE ? 76 : Math.max(HUD_TOP + 1, Math.min(76, Math.floor(centreRegion(p).y - 25 - 4 - 30))));
+
+/** An old round button's size: smaller where three rows of them would reach the top bar, or upright leave no line for a message
+ *  under the road ahead. */
+export function oldSize(p: Page): number {
+  const road = centreRegion(p), over = p.W >= WIDE ? HUD_TOP + (p.insT ?? 0) + 4 : road.y + road.h + 2 + MESSAGE_H;
+  return Math.min(TC.old, Math.floor((p.H - (p.insB ?? 0) - TC.bottom - 2 * TC.gap - over) / 3));
+}
+
 /** How far up from the bottom of the page each side's controls reach: the wheel's side and the pedals' side. */
 export function touchReach(p: Page, c: Touch): { wheel: number; pedals: number } {
   const ins = (p.insB ?? 0) + TC.bottom;
   if (c.sticks) return { wheel: ins + TC.stick + (c.gears ? TC.row + TC.tapH : 0), pedals: ins + TC.stick + (c.nos || c.drift ? TC.row + TC.hold : 0) };
-  const rows = 1 + (c.nos || c.drift ? 1 : 0) + (c.gears ? 1 : 0);
-  return { wheel: ins + TC.old, pedals: ins + TC.old * rows + TC.gap * (rows - 1) };
+  const rows = 1 + (c.nos || c.drift ? 1 : 0) + (c.gears ? 1 : 0), old = oldSize(p);
+  return { wheel: ins + old, pedals: ins + old * rows + TC.gap * (rows - 1) };
 }
 
 /** Every touch control's box, as TouchSticks and DriveLayer lay them out. */
@@ -57,7 +74,7 @@ export function touchBoxes(p: Page, c: Touch): Part[] {
     if (c.drift) out.push({ id: 'drift', b: { x: gx + dx, y: hy, w: T.stick - dx, h: T.hold } });
     return c.left ? out.map(o => ({ ...o, b: mirror(o.b, p.W) })) : out;
   }
-  const b = T.old, g = T.gap, y = foot - b, blk = 2 * b + g, px = p.W - T.oldSide - blk, up = c.nos || c.drift ? 2 : 1;
+  const b = oldSize(p), g = T.gap, y = foot - b, blk = 2 * b + g, px = p.W - T.oldSide - blk, up = c.nos || c.drift ? 2 : 1;
   const at = (id: string, x: number, col: number, row: number) => out.push({ id, b: { x: x + col * (b + g), y: y - row * (b + g), w: b, h: b } });
   at('gas', px, 1, 0); at('brake', px, 0, 0); if (c.drift) at('ebrake', px, 1, 1); if (c.nos) at('nos', px, 0, 1);
   if (c.gears) { at('gearUp', px, 1, up); at('gearDn', px, 0, up); }
@@ -66,54 +83,86 @@ export function touchBoxes(p: Page, c: Touch): Part[] {
   return out;
 }
 
+/** A message's height on this page: the usual, or the lower one where the usual has no line of its own over the controls. */
+export function messageH(p: Page, c: Touch): number {
+  if (p.W >= WIDE) return MESSAGE_H;
+  const { wheel, pedals } = touchReach(p, c), road = centreRegion(p); return p.H - Math.max(wheel, pedals) - road.y - road.h < MESSAGE_H + 1 ? MESSAGE_LOW : MESSAGE_H;
+}
+/** The highest a message may have its bottom edge (from the bottom of the page): just under the road ahead. */
+const messageMost = (p: Page, c: Touch): number => { const road = centreRegion(p); return Math.floor(p.H - road.y - road.h - 1 - messageH(p, c)); };
+
 /** The dash, in every mode: on its side at the bottom edge between the thumbs, under the car's rear bumper; upright over
- *  the wheel's controls, beside the pedals' (or over both, on a page too narrow for DASH.min of it there). */
+ *  the wheel's controls, beside the pedals' (or over both, on a page too narrow for DASH.min of it there). Upright on a low
+ *  page it gives up some of its height, so that a message has a line between it and the road ahead; and where the gear
+ *  taps leave no room for its two rows it is one row (DASH.slim), and a message covers it for its moment. */
 export function dashBox(p: Page, c: Touch): Box {
   if (p.W >= WIDE) return { x: p.W / 2 - DASH.w / 2, y: p.H - (p.insB ?? 0) - 8 - DASH.h, w: DASH.w, h: DASH.h };
-  const { wheel, pedals } = touchReach(p, c), w = Math.min(DASH.w, p.W - TC.col - 6 - 8), beside = w >= DASH.min;
-  return { x: 8, y: p.H - (beside ? wheel + 8 : Math.max(wheel, pedals) + 6) - DASH.h, w: beside ? w : DASH.w, h: DASH.h };
+  const { wheel, pedals } = touchReach(p, c), w = Math.min(DASH.w, p.W - TC.col - 6 - 8), beside = w >= DASH.min, road = centreRegion(p);
+  const foot = beside ? wheel + 8 : Math.max(wheel, pedals) + 6, room = Math.floor(p.H - foot - road.y - road.h - 1), under = messageMost(p, c) - 2 - foot; // under the road ahead, and under a message there
+  const h = under >= DASH.low ? Math.min(DASH.h, under) : room >= DASH.low ? Math.min(DASH.h, room) : Math.min(DASH.slim, room);
+  return { x: 8, y: p.H - foot - h, w: beside ? w : DASH.w, h };
 }
 
 /** Where the messages go (the banners, and the Enter prompt while there is no banner): their bottom edge's distance from
  *  the bottom of the page. Just over the dash (`dash` false: a drag has none), and upright over both columns of controls;
  *  but never up on the road ahead: a short phone with the gear buttons has them over the dash for their 1.6 s instead. */
 export function messageFoot(p: Page, c: Touch, dash = true): number {
-  const { wheel, pedals } = touchReach(p, c), d = dash ? p.H - dashBox(p, c).y : 0, road = centreRegion(p);
-  return Math.min(4 + Math.max(d, p.W >= WIDE ? 0 : Math.max(wheel, pedals)), Math.floor(p.H - road.y - road.h - 4 - MESSAGE_H));
+  const { wheel, pedals } = touchReach(p, c), d = dash ? p.H - dashBox(p, c).y : 0;
+  return Math.min(4 + Math.max(d, p.W >= WIDE ? 0 : Math.max(wheel, pedals)), messageMost(p, c));
 }
 
 /** The messages' box: up to 460 px across, between the thumbs on a phone on its side. */
 export function messageBox(p: Page, c: Touch, dash = true): Box {
-  const w = Math.min(p.W >= WIDE ? p.W - 2 * 176 : p.W - 24, 460);
-  return { x: p.W / 2 - w / 2, y: p.H - messageFoot(p, c, dash) - MESSAGE_H, w, h: MESSAGE_H };
+  const w = Math.min(p.W >= WIDE ? p.W - 2 * 176 : p.W - 24, 460), h = messageH(p, c);
+  return { x: p.W / 2 - w / 2, y: p.H - messageFoot(p, c, dash) - h, w, h };
+}
+/** A message's type (px) by how many letters it has, so that it fits the box (6 px of which are its edge): one row up to 34; a whole
+ *  sentence has two, each half as high as the box, however close that is: they are capitals. */
+export function messageType(p: Page, c: Touch, letters: number): { size: number; row: number } {
+  const h = messageH(p, c); return letters > 34 ? { size: 14, row: (h - 6) / 2 } : h < MESSAGE_H || letters > 22 ? { size: 18, row: 28 } : { size: 24, row: 32 };
 }
 
 /** What the race asks for, on its grid: the distance of its bottom edge from the bottom of the page. A lap race counts with
  *  its lights, so the line has the messages' own place; a drag or a drift counts 3, 2, 1 there, so it goes in a row over
- *  them. null where that would be on the road ahead or over the dash (short upright phones): the menu has said it already. */
+ *  them, or on a low page on its side to the top, where a drift has nothing yet. null where that would be on the road ahead or
+ *  over the dash (short upright phones): the menu has said it already. */
 export const GOAL_H = 32;
 export function goalFoot(p: Page, c: Touch, event: 'lap' | 'drift' | 'drag'): number | null {
   const foot = messageFoot(p, c, event !== 'drag'), road = centreRegion(p);
   if (event === 'lap') return p.H - foot <= dashBox(p, c).y ? foot : null;
-  const up = foot + MESSAGE_H + 4; return p.H - up - GOAL_H >= road.y + road.h ? up : null;
+  const up = foot + messageH(p, c) + 4; return p.H - up - GOAL_H >= road.y + road.h ? up : p.W >= WIDE && event === 'drift' ? p.H - head(p) - firstLine(p) - GOAL_H : null;
 }
 
-/** Where a drift's score and a drag's place start, from the wheel's side: the corner, or beside the gear taps when they
- *  reach up into it (a short phone on its side). */
-export const infoX = (p: Page, c: Touch): number => (p.W >= WIDE && p.H - touchReach(p, c).wheel < head(p) + 68 ? TC.col + 6 : 16);
+/** What stands on the wheel's side outside a lap race: the cash, a drift's score, a drag's place and time. In the corner, or
+ *  beside the gear taps when they reach up into it (a short phone on its side). */
+const INFO = { free: { w: 60, h: 22 }, drift: { w: 168, h: 50 }, drag: { w: 56, h: 50 } } as const;
+export function infoBox(p: Page, c: Touch, event: keyof typeof INFO): Box {
+  const { w, h } = INFO[event], y = head(p) + firstLine(p) + 4;
+  return { x: p.W >= WIDE && p.H - touchReach(p, c).wheel < y + h + 4 ? TC.col + 6 : 16, y, w, h };
+}
 
 /** The low-fuel chip during an event: in the top bar, right of the MiCar link. */
 export const fuelChip = (p: Page): Box => ({ x: 84 + (p.insL ?? 0), y: 19 + (p.insT ?? 0), w: 64, h: 32 });
 
-/** The drag's rev strip: over the horizon in the middle; upright under the place and the time. */
-export function tachBox(p: Page): Box {
-  const w = Math.min(p.W - 24, 328);
-  return { x: p.W / 2 - w / 2, y: head(p) + (p.W >= WIDE ? 6 : 104), w, h: 68 };
+/** The drag's rev strip: over the horizon in the middle; upright under the place and the time. Always above the road ahead:
+ *  on a low page less high (its row of numbers goes), and right of the place and the time where they are in its row beside
+ *  the gear taps, narrower only when it would reach the nitrous button there. */
+export function tachBox(p: Page, c: Touch): Box {
+  const road = centreRegion(p), full = Math.min(p.W - 24, 328);
+  if (p.W < WIDE) return { x: p.W / 2 - full / 2, y: Math.min(head(p) + 104, Math.floor(road.y) - 4 - 68), w: full, h: 68 };
+  const y = head(p) + Math.max(0, firstLine(p) - 4), h = Math.min(68, Math.floor(road.y - y)), info = infoBox(p, c, 'drag');
+  const from = info.x > 16 ? info.x + info.w + 6 : 12, to = p.H - touchReach(p, c).pedals < y + h + 4 ? p.W - TC.col : p.W - 12, w = Math.min(full, to - from);
+  return { x: Math.max(from, Math.min(to - w, p.W / 2 - w / 2)), y, w, h };
 }
 
 /** The checkpoint or GPS arrow with its label beside it, outside a lap race (there it rides in the timer): one row,
  *  26 px high, under the fuel panel, and upright under an event's score; the middle of the row. */
-export const cueY = (p: Page, event: boolean, panelBottom: number): number => Math.max(head(p) + (event && p.W < WIDE ? 70 : 10), panelBottom + 4) + 13;
+export const cueY = (p: Page, event: boolean, panelBottom: number): number => Math.max(head(p) + (event && p.W < WIDE ? 70 : firstLine(p)), panelBottom + 4) + 13;
+/** The middle of that row, and of the drift that is running under it, across the page: right of a drift's score that stands
+ *  beside the gear taps. */
+export function cueX(p: Page, c: Touch, event: boolean): number { const i = infoBox(p, c, 'drift'); return Math.max(p.W / 2, event && p.W >= WIDE ? i.x + i.w + 6 + 90 : 0); }
+/** The points of the drift that is running: under the arrow. */
+export const driftBox = (p: Page, c: Touch): Box => ({ x: cueX(p, c, true) - 50, y: cueY(p, true, 0) + 17, w: 100, h: 24 });
 
 /** An outrun's one panel, in the arrow's place under App's car panel: the lead, with the arrow and the way to the finish in it. A row
  *  for each would end over the road ahead on a phone on its side, and over the radar upright. */
@@ -123,8 +172,8 @@ export const outrunBox = (p: Page, panelBottom: number): Box => ({ x: p.W / 2 - 
  *  else (and upright) under the cash or the score, above the road ahead; null when neither has room. A drag has none:
  *  it is one straight line. */
 export function radar(p: Page, c: Touch, event: boolean): { cx: number; cy: number; r: number } | null {
-  const top = head(p) + 10, { wheel, pedals } = touchReach(p, c), wide = p.W >= WIDE, y = wide ? top + (event ? 60 : 34) : cueY(p, event, event ? 0 : 101) + 19;
-  const fit = (from: number, to: number) => Math.min(56, Math.floor((to - from - 6) / 2)), a = wide ? fit(top, p.H - pedals) : 0, b = fit(y, wide ? p.H - wheel : centreRegion(p).y);
+  const top = head(p) + firstLine(p), { wheel, pedals } = touchReach(p, c), wide = p.W >= WIDE, y = wide ? top + (event ? 60 : 34) : cueY(p, event, event ? 0 : 101) + 19;
+  const most = event && !wide ? Math.min(56, Math.floor((driftBox(p, c).x - 16) / 2)) : 56, fit = (from: number, to: number) => Math.min(most, Math.floor((to - from - 6) / 2)), a = wide ? fit(top, p.H - pedals) : 0, b = fit(y, wide ? p.H - wheel : centreRegion(p).y);
   return a >= 28 ? { cx: p.W - 12 - a, cy: top + a, r: a } : b >= 28 ? { cx: 16 + b, cy: y + b, r: b } : null;
 }
 
@@ -135,7 +184,7 @@ export function phoneRaceIn(p: Page, c: Touch, s: { rows: number; laps: boolean;
   // the tower (208 px across) ends over the road ahead, and over the messages, where it would reach into them: it drops
   // rows, never the player's
   const m = messageBox(p, c), floor = Math.min(H - wheel, road.x < 208 ? road.y - up + 6 : Infinity, m.x < 208 ? m.y - up : Infinity);
-  return { W: p.W, H, insT: p.insT ?? 0, insB: p.insB ?? 0, inset: q ? Math.max(0, q.bottom - up) : 0, small: true, rows: s.rows, laps: s.laps, lapDone: s.lapDone, cx: d.x + d.w / 2, cy: d.y + d.h / 2 - up, leftTop: floor, rightTop: H - pedals, colL: TC.col, colR: TC.col, roadTop: road.y - up, ...(q ? { panelL: q.left, panelR: q.right } : {}) };
+  return { W: p.W, H, insT: p.insT ?? 0, insB: p.insB ?? 0, inset: q ? Math.max(0, q.bottom - up) : 0, small: true, top: firstLine(p), dashH: d.h, rows: s.rows, laps: s.laps, lapDone: s.lapDone, cx: d.x + d.w / 2, cy: d.y + d.h / 2 - up, leftTop: floor, rightTop: H - pedals, colL: TC.col, colR: TC.col, roadTop: road.y - up, ...(q ? { panelL: q.left, panelR: q.right } : {}) };
 }
 
 /** A race layout for a left-handed driver: every box mirrored, the arrow still at the left of the timer's first row. */
@@ -144,24 +193,27 @@ export function mirrored(l: RaceLayout, W: number): RaceLayout {
   return { ...l, tower: l.tower && m(l.tower), timer, lights: m(l.lights), dash: m(l.dash), card: l.card && m(l.card), arrow: { ...l.arrow, x: timer.x + l.arrow.x - l.timer.x }, map: l.map && { ...l.map, cx: W - l.map.cx } };
 }
 
-export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean };
+export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean; /** a race of people waits for the others: who is ready, as a message (DriveLayer) */ staging?: boolean };
 /** Everything on a phone's screen while driving, for the layout test and the browser check (which compares these boxes
  *  with the page's). `lay`: the lap race's layout, raceLayout(phoneRaceIn(...)). */
 export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] {
-  const out: Part[] = [], iT = p.insT ?? 0, live = s.event !== 'free', add = (id: string, b: Box | null | undefined, dy = 0) => { if (b) out.push({ id, b: { ...b, y: b.y + dy } }); };
+  const out: Part[] = [], iT = p.insT ?? 0, live = s.event !== 'free', panel = panelTop(p) + 25, add = (id: string, b: Box | null | undefined, dy = 0) => { if (b) out.push({ id, b: { ...b, y: b.y + dy } }); };
   const disc = (m: { cx: number; cy: number; r: number } | null | undefined): Box | null => m ? { x: m.cx - m.r, y: m.cy - m.r, w: 2 * m.r, h: 2 * m.r } : null;
   if (s.event === 'lap' && lay) { add('tower', lay.tower, HUD_TOP); add(s.count ? 'lights' : 'timer', s.count ? lay.lights : lay.timer, HUD_TOP); add('dash', lay.dash, HUD_TOP); add('map', disc(lay.map), HUD_TOP); }
   else {
-    add('info', { x: live ? infoX(p, c) : 16, y: 78 + iT, w: s.event === 'drift' ? 152 : live ? 80 : 60, h: live ? 50 : 22 }); // the score or the place, or the cash
-    if (s.event === 'drag') add('tach', tachBox(p)); // its start tree and the reaction are in it
-    else { add('dash', dashBox(p, c)); add('map', disc(radar(p, c, live))); if (s.outrun) add('lead', outrunBox(p, 101)); else add('cue', { x: p.W / 2 - (live ? 90 : 120), y: cueY(p, live, live ? 0 : 101) - 13, w: live ? 180 : 240, h: 26 }); }
+    if (!s.count) add('info', infoBox(p, c, s.event === 'lap' ? 'free' : s.event)); // the score or the place, from the start on, or the cash
+    if (s.event === 'drag') add('tach', tachBox(p, c)); // its start tree and the reaction are in it
+    else {
+      add('dash', dashBox(p, c)); add('map', disc(radar(p, c, live)));
+      if (s.outrun) add('lead', outrunBox(p, panel)); else if (!s.count) { const w = live ? 180 : 240; add('cue', { x: cueX(p, c, live) - w / 2, y: cueY(p, live, live ? 0 : panel) - 13, w, h: 26 }); if (live) add('running', driftBox(p, c)); }
+    }
   }
   if (c.left) out.forEach(o => { o.b = mirror(o.b, p.W); });
   out.push(...touchBoxes(p, c));
   add('brand', { x: 16, y: 16, w: 60, h: 38 }); // the top bar and the messages are the same in either hand
   for (let i = 0; i < (live ? 2 : 4); i++) add('top' + i, { x: p.W - 64 - i * 60, y: 16 + iT, w: 48, h: 48 });
-  if (!live) add('fuel', { x: p.W / 2 - 76, y: 76, w: 152, h: 25 }); else if ((s.fuel ?? 100) <= FUEL_LOW) add('fuel', fuelChip(p));
-  const msg = messageBox(p, c, s.event !== 'drag'); if (s.banner || s.prompt) add(s.banner ? 'banner' : 'prompt', msg);
-  const goal = s.goal && s.event !== 'free' ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
+  if (!live) add('fuel', { x: p.W / 2 - 76, y: panelTop(p), w: 152, h: 25 }); else if ((s.fuel ?? 100) <= FUEL_LOW) add('fuel', fuelChip(p));
+  const msg = messageBox(p, c, s.event !== 'drag'); if (s.banner || s.prompt || s.staging) add(s.banner ? 'banner' : s.staging ? 'staging' : 'prompt', msg);
+  const goal = s.goal && s.event !== 'free' && !(s.event === 'lap' && (s.banner || s.staging)) ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
   return out;
 }

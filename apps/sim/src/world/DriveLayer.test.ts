@@ -1,0 +1,75 @@
+import { createElement, createRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RoomView } from './race';
+import { t } from '../i18n';
+import { useGameStore } from '../store';
+import { useDriveUi } from './driveUi';
+import { DriveLayer } from './DriveLayer';
+import { goalFoot, messageBox, messageFoot, messageType, type Touch } from './hudLayout';
+
+vi.mock('react-dom', async real => ({ ...await real<typeof import('react-dom')>(), createPortal: (x: unknown) => x })); // (a server render has no portals)
+
+// The driving layer as the page draws it with `ui` and `game` in the stores (a server render reads a store's first state): what lies on the
+// road, under App's own panels, and what lies over them.
+const stores = [useDriveUi.getInitialState(), useGameStore.getInitialState()] as const, clean = stores.map(s => ({ ...s }));
+function drawn(W: number, H: number, ui: object, game: object = {}): { road: string; over: string } {
+  Object.assign(stores[0], clean[0], ui); Object.assign(stores[1], clean[1], { playerId: 'b' }, game);
+  vi.stubGlobal('window', { innerWidth: W, innerHeight: H, location: { origin: 'http://localhost' } }); vi.stubGlobal('document', { hidden: false, body: {}, activeElement: null });
+  const [, road, over] = renderToStaticMarkup(createElement(DriveLayer, { canvasRef: createRef<HTMLCanvasElement>() })).split('<div data-drive-layer'); return { road, over };
+}
+afterEach(() => { stores.forEach((s, i) => Object.assign(s, clean[i])); vi.unstubAllGlobals(); });
+const says = (key: string, s: string, over = {}) => ({ txt: t('en', key).replace('{s}', s), bad: false, hold: false, id: 1, ...over }), PHONES = [[667, 331], [740, 304], [812, 331], [375, 553], [360, 604], [340, 700]] as const;
+
+describe('what is said on the road, on a phone', () => {
+  it("has the layout's box, between the thumbs, in the type that fits it; the prompt and the goal's line are no wider", () => {
+    const back = says('strip.away.back', '12'), on = { driving: true, district: 'strip' };
+    for (const [W, H] of PHONES) for (const gears of [false, true]) {
+      const p = { W, H }, c: Touch = { sticks: true, gears, nos: false, drift: true }, w = messageBox(p, c).w, f = messageType(p, c, back.txt.length), place = `style="top:auto;bottom:${messageFoot(p, c)}px;max-width:${w}px"`, at = `${W}x${H}${gears ? ' gears' : ''}`;
+      expect(drawn(W, H, { ...on, gears, banner: back }).road, at).toMatch(new RegExp(`${place}><div data-banner="true"[^>]* style="font-size:${f.size}px;line-height:${f.row}px">${back.txt}<`));
+      expect(drawn(W, H, { ...on, gears, prompt: '[Enter] Circuit: Harbour GP' }).over, at).toContain(`<button data-prompt="true" ${place}`);
+      const up = goalFoot(p, c, 'lap'), goal = drawn(W, H, { ...on, gears, goal: 'circuit', evType: 'circuit' }).over;
+      if (up === null) expect(goal, at).not.toContain('data-goal'); else expect(goal, at).toMatch(new RegExp(`data-goal="true"[^>]* style="bottom:${up}px;max-width:${w}px"`));
+    }
+  });
+});
+
+describe('what is said in the lobby', () => {
+  const member = (id: string, state: string, slot: number) => ({ id, name: id.toUpperCase(), slot, state, time: null, score: 0, why: null }), out = says('strip.away.out', '30', { bad: true, hold: true });
+  const race = { code: 'K7M2QX', eventId: 'harbour_gp', car: 'ronin', hostId: 'a', phase: 'racing', raceNo: 1, max: 4, members: [member('a', 'racing', 0), member('b', 'dnf', 1)], goAt: 0, closesAt: null, last: null, note: null } as unknown as RoomView;
+  const lobby = { lobby: true, counter: true, driving: false, district: 'strip', banner: out }, card = { title: 'Did not finish', sub: '', pos: 2, failed: null, rows: [] };
+  it('lies over its cards: a driver taken out of a race of people for being away reads why, with the waiting room or that race\'s card already up', () => {
+    for (const [W, H] of [...PHONES, [1280, 720]]) for (const [name, ui] of [['Waiting room', lobby], ['Did not finish', { ...lobby, results: card }]] as const) {
+      const { road, over } = drawn(W, H, ui, { race }), at = over.indexOf(`aria-label="${name}"`);
+      expect(road, `${W}x${H}`).not.toContain(out.txt); expect(at, name).toBeGreaterThan(0); expect(over.indexOf(out.txt), `${W}x${H} ${name}`).toBeGreaterThan(at);
+    }
+  });
+  it('and hides nothing of the waiting room, and is whole: it has the row over it, between the MiCar link and a phone\'s pause button', () => {
+    for (const [W, H] of [...PHONES, [1025, 640], [1280, 720]]) {
+      const { over } = drawn(W, H, lobby, { race }), [l, r, h, size, row] = /class="absolute text-center left-\[(\d+)px\] right-\[(\d+)px\] top-0 h-\[(\d+)px\][^"]*"><div data-banner[^>]* style="font-size:(\d+)px;line-height:(\d+)px"/.exec(over)!.slice(1).map(Number);
+      expect(l).toBeGreaterThanOrEqual(76); expect(r).toBeGreaterThanOrEqual(60); // (the link: x 16 to 76; the button: right-3, w-12)
+      expect(over).toMatch(/aria-label="Waiting room" class="[^"]* bottom-6 [^"]*md:top-24 [^"]*max-h-\[calc\(100dvh-6rem\)\]/); expect(h).toBeLessThanOrEqual(6 * 16 - 6 * 4); // (the card: 96 px lower than the page, and 24 px from the bottom of a phone's or 96 px from the top)
+      const most = Math.floor((W - l - r - 37) / (.445 * size)); // letters in a row, as in hudLayout.test.ts
+      for (const lang of ['en', 'es'] as const) for (const txt of [t(lang, 'strip.away.out').replace('{s}', '30'), t(lang, 'res.returned').replace('{money}', '$1,012,840')]) {
+        let rows = 1, at = 0; for (const w of txt.split(' ')) { at += w.length + (at ? 1 : 0); if (at > most) { rows++; at = w.length; } }
+        expect(6 + rows * row, `${W}x${H} ${txt}`).toBeLessThanOrEqual(h);
+      }
+    }
+  });
+});
+
+describe('the controls line', () => {
+  const cls = (district: string) => /<div class="([^"]*)"[^>]*>W\/↑ [^<]*<\/div>/.exec(drawn(1366, 625, { driving: true, district }).road)![1];
+  it('is not cut off in the town, which has nothing else that tells its keys: it takes as many rows as the page needs', () => {
+    expect(cls('town')).not.toMatch(/truncate|nowrap/); expect(cls('town')).toMatch(/\bw-max max-w-/); // (without w-max it would have half the page: it starts in its middle)
+    expect(cls('strip')).toMatch(/\btruncate whitespace-nowrap\b/); // (the start lights are right under it, and all of it is in the pause card)
+  });
+});
+
+describe('the results card', () => {
+  it('gives a driver who is out, or still racing, a dash in the place of a place, in its list and in its table', () => {
+    const rows = [{ name: 'Ana', me: false, txt: '21.00' }, { name: 'Beto', me: true, txt: 'DNF', out: true }], card = { title: 'Place', sub: '', pos: 1, failed: null };
+    expect(drawn(1280, 720, { results: { ...card, rows } }).over).toMatch(/<span>1\. Ana<\/span>.*<span>– Beto<\/span>/);
+    expect([...drawn(1280, 720, { results: { ...card, rows: rows.map(r => ({ ...r, gap: '' })) } }).over.matchAll(/<td class="pl-1 py-1">([^<]*)<\/td>/g)].map(m => m[1])).toEqual(['1', '–']);
+  });
+});

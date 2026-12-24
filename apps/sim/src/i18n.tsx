@@ -10,8 +10,12 @@ const KEY = 'cds_lang';
 export const getLang = (): Lang => {
   try { return localStorage.getItem(KEY) === 'es' ? 'es' : 'en'; } catch { return 'en'; }
 };
+/** The page says which language it is in: a screen reader picks its voice by it, and a browser whether to offer a translation. */
+const markPage = (l: Lang) => { try { document.documentElement.lang = l; } catch { /* no page: the server, a test */ } };
+markPage(getLang());
 export const setLang = (l: Lang) => {
   try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
+  markPage(l);
   window.dispatchEvent(new CustomEvent('micar-langchange'));
 };
 
@@ -38,20 +42,20 @@ export const DICT: Record<string, Entry> = {
 
   // ---- Pre-game setup screen ----
   'setup.title': { en: 'MiCar World', es: 'MiCar World' },
-  'setup.subtitle': { en: 'Learn the car business without paying for your mistakes', es: 'Aprende el negocio de los autos sin pagar por tus errores' },
-  'setup.nameLabel': { en: 'Your name on the door', es: 'Tu nombre en la puerta' },
+  'setup.subtitle': { en: 'Learn the car business without paying for your mistakes', es: 'Aprenda el negocio de los autos sin pagar por sus errores' },
+  'setup.nameLabel': { en: 'Your name on the door', es: 'Su nombre en la puerta' },
   'setup.eyebrow': { en: 'a town you can drive in', es: 'un pueblo donde se maneja' },
   'setup.world': { en: 'World', es: 'World' },
-  'setup.business': { en: 'Your business', es: 'Tu negocio' },
+  'setup.business': { en: 'Your business', es: 'Su negocio' },
   'setup.more': { en: 'More options', es: 'Más opciones' },
   'setup.free': { en: 'free to play · mistakes cost Octane, not money', es: 'gratis · los errores cuestan Octane, no dinero' },
   'setup.or': { en: 'or', es: 'o' },
   'setup.enterStrip': { en: 'Enter the Strip', es: 'Entre a La Pista' },
   'setup.enterStripDesc': { en: 'Just race. Rent a car at the lot — no dealership and no account needed.', es: 'Solo corra. Alquile un auto en el lote: sin concesionario y sin cuenta.' },
   'setup.placeGarage': { en: 'The Garage', es: 'El Garaje' },
-  'setup.placeGarageDesc': { en: 'Your cards as cars. Where you start. (Opening with Garage accounts.)', es: 'Tus tarjetas como autos. Donde empiezas. (Abre con las cuentas de Garage.)' },
+  'setup.placeGarageDesc': { en: 'Your cards as cars. Where you start. (Opening with Garage accounts.)', es: 'Sus tarjetas como autos. Donde usted empieza. (Abre con las cuentas de Garage.)' },
   'setup.placeDealership': { en: 'The Dealership', es: 'El Concesionario' },
-  'setup.placeDealershipDesc': { en: 'Buy at auction, recondition, sell. Run a lot or a shop. Playable today.', es: 'Compra en subasta, reacondiciona, vende. Dirige un lote o un taller. Jugable hoy.' },
+  'setup.placeDealershipDesc': { en: 'Buy at auction, recondition, sell. Run a lot or a shop. Playable today.', es: 'Compre en subasta, reacondicione, venda. Dirija un lote o un taller. Ya se puede jugar.' },
   'setup.placeStrip': { en: 'The Strip', es: 'La Pista' },
   'setup.placeStripDesc': { en: 'Ten world circuits to scale behind the Speedway gate. Playable today.', es: 'Diez circuitos del mundo a escala real tras la puerta del Speedway. Ya se puede jugar.' },
   'strip.title': { en: 'The Strip', es: 'La Pista' },
@@ -227,7 +231,7 @@ export const DICT: Record<string, Entry> = {
   'strip.ch.startsIn': { en: 'Starts in {s} s', es: 'Empieza en {s} s' },
   'strip.ch.quickNote': { en: 'Anyone racing here joins this room.', es: 'Cualquiera que corra aquí se une a esta sala.' },
   'setup.namePlaceholder': { en: 'e.g. Queen City Motors', es: 'ej. Queen City Motors' },
-  'setup.careerPath': { en: 'Select Career Path', es: 'Elige tu Carrera' },
+  'setup.careerPath': { en: 'Select Career Path', es: 'Elija su Carrera' },
   'setup.dealership': { en: 'Dealership', es: 'Concesionario' },
   'setup.mechanicShop': { en: 'Mechanic shop', es: 'Taller mecánico' },
   'setup.bodyShop': { en: 'Body shop', es: 'Taller de carrocería' },
@@ -250,7 +254,7 @@ export const DICT: Record<string, Entry> = {
   'setup.capBody': { en: '2 Lifts & Paint Mixer', es: '2 Elevadores y Mezclador' },
   'setup.capDual': { en: '4 Lifts & Full Suite', es: '4 Elevadores y Suite Completa' },
   'setup.firstTime': { en: 'First Time Playing?', es: '¿Primera Vez Jugando?' },
-  'setup.showGuide': { en: 'Show me around when I arrive', es: 'Muéstrame el lugar al llegar' },
+  'setup.showGuide': { en: 'Show me around when I arrive', es: 'Muéstreme el lugar al llegar' },
   'setup.optOut': { en: 'Opt Out', es: 'Omitir' },
   'setup.establish': { en: 'Enter', es: 'Entrar' },
 

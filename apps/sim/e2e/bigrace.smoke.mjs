@@ -91,7 +91,7 @@ try {
     await enter(BASE + 'strip', 'Host');
     await g.waitForSelector('[data-way="online"]', { timeout: 120000 }); await g.click('[data-way="online"]');
     await g.getByRole('button', { name: ES ? /amigo/i : 'Challenge a friend' }).click();
-    const card = g.getByRole('dialog').last(), pick = (name) => card.getByRole('button', { name }).click(), go = card.locator('.sticky button').last();
+    const card = g.getByRole('dialog').last(), pick = (name) => card.getByRole('button', { name }).click(), go = card.getByRole('button', { name: ES ? /enlace/i : 'Get the link' });
     await go.waitFor();
     if (FOUR) ok(await g.locator('[data-grid]').count() === 0, 'with no ceiling set there is no grid to pick');
     else {

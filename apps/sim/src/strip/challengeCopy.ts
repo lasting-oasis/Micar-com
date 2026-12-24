@@ -18,7 +18,7 @@ export const CH_KEYS: readonly string[] = [
   'strip.ch.invited', 'strip.ch.invitedPlain', 'strip.ch.join',
   'strip.ch.gone', 'strip.ch.full', 'strip.ch.onlyHost', 'strip.ch.busy', 'strip.ch.holding', 'strip.ch.pick', 'strip.ch.notNow',
   'strip.ch.size', 'strip.ch.grid', 'strip.ch.gridCars', 'strip.ch.dragFour', 'strip.ch.racers', 'strip.ch.inOf',
-  'strip.ch.idle',
+  'strip.ch.idle', 'strip.ch.noAnswer',
   'strip.ch.quick', 'strip.ch.quickTitle', 'strip.ch.waiting', 'strip.ch.startsIn', 'strip.ch.quickNote',
 ];
 
@@ -35,6 +35,12 @@ export function sizeToAsk(picked: number, raceMax: number, drag: boolean, inRoom
 }
 /** The line for a refusal; a reason this page does not know is still a no. */
 export const denyKey = (why: DenyWhy): string => DENY[why] ?? DENY.state;
+/** What a card asked of the server (null: nothing is out), and whether the last request got no answer. */
+export type Asked<T> = { asked: T | null; silent: boolean };
+/** The answer to what was asked will not come any more. */
+export const unanswered = <T>(q: Asked<T>): Asked<T> => q.asked === null ? q : { asked: null, silent: true };
+/** What such a card says over its buttons: why it was refused, or that no answer came; null: nothing. */
+export const askLine = (denied: DenyWhy | null, silent: boolean): string | null => denied ? denyKey(denied) : silent ? 'strip.ch.noAnswer' : null;
 
 /** A quick room's countdown: whole seconds until `startsAt` (the server's clock), rounded up, never below zero. */
 export const startsInSeconds = (startsAt: number, now: number): number => Math.max(0, Math.ceil((startsAt - now) / 1000));
@@ -61,14 +67,17 @@ export function carLabel(key: string): string {
   return f ? `${f.make} ${f.model}` : '';
 }
 
-export type CardRow = { name: string; me: boolean; txt: string };
+export type CardRow = { name: string; me: boolean; txt: string; /** no result, or none yet: no place to number */ out?: boolean };
 /** Result rows for a card: a time (a drift: the score), or that the racer is out, or still racing. */
 export function rowsOf(rows: readonly { id: string; name: string; time: number | null; score: number; why: string | null }[], meId: string, drift: boolean, words: { dnf: string; racing: string }): CardRow[] {
   return rows.map(r => ({
     name: r.name, me: r.id === meId,
     txt: r.why ? words.dnf : r.time == null ? words.racing : drift ? Math.round(r.score).toLocaleString('en-US') : fmtT(r.time),
+    ...((r.why || r.time == null) && { out: true }),
   }));
 }
+/** A row's place as a card writes it, "2." (a table leaves out the dot): a dash for one with no result, or none yet. */
+export const placeText = (r: { out?: boolean }, i: number, dot = '.'): string => r.out ? '–' : i + 1 + dot;
 
 /** What a challenge's results card shows, for the race `raceNo` as the player `me` drove it: the room's result once it
  *  has closed that race; until then those home first (by time; a drift by score), then those still racing, then those
@@ -85,6 +94,9 @@ export function cardOf(room: Pick<RoomView, 'eventId' | 'members' | 'last'>, rac
   const out = !mine || !!mine.why, place = at + 1;
   return { title: out ? 'out' : closed && place === 1 ? 'won' : 'place', place, of: rows.length, eventId, rows: rowsOf(rows, me, drift, words), pending: !closed };
 }
+
+/** The room's race has this racer: called to its grid (the car is lent, the circuit loads) or driving it, not yet home or out. */
+export const called = (room: Pick<RoomView, 'members'> | null, me: string | null): boolean => !!room?.members.some(m => m.id === me && (m.state === 'loading' || m.state === 'ready' || m.state === 'racing'));
 
 /** What the room says of the racer `pid` in the race `raceNo`: home in `time` seconds; out of it (`time` null: quit, left,
  *  left behind at the start); or, null, still racing. Once the room has closed that race its result decides. */

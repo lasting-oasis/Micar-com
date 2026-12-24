@@ -25,7 +25,7 @@ import { StripScene, STRIP_SPAWN } from './world/strip/scene';
 import type { StripDrive } from './world/strip/sim';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
-import { Hud, type HudState } from './world/hud';
+import { Hud, kmhOf, spdNum, type HudState } from './world/hud';
 import { Shed } from './world/shed';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
@@ -39,7 +39,8 @@ import { LiveRecording } from './world/lab/live';
 import { ChaseCamera } from './world/cameras';
 import { WORLD_PER_M } from './world/units';
 import { CarFeelAdapter } from './scene/carFeelAdapter';
-import { useDriveUi, type ShownResults } from './world/driveUi';
+import { SlideWords, skidHeard } from './world/carFeel';
+import { INTO_THE_CAR, INTO_THE_RACE, captionFree, cardOver, useDriveUi, type ShownResults } from './world/driveUi';
 import { racesAllowed } from './world/raceMenu';
 import { DriveLayer } from './world/DriveLayer';
 import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRental, isVisitor } from './world/rental';
@@ -665,6 +666,7 @@ export function VanillaThreeScene() {
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
         const carFeel = new CarFeelAdapter(); // body lean/dip/lift, wheel overspin, tyre smoke, skid marks
+        const slideWords = new SlideWords();  // a long slide's caption
         let wheelR = 1;                       // the driven body's wheel radius (world units), for the roll
         let lastStripRec: StripRecord | null | undefined;
         let driftMode = false, paused = false, resultsShown = false, countdownSeen = false;
@@ -803,13 +805,14 @@ export function VanillaThreeScene() {
             stage: stripStage, lang: getLang,
             styleRating: styleNow,
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
-            best: ev => { rival = keptRun(meNow()?.accountId, ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: getOptions().ghost ? rival.g : undefined }; },
+            best: ev => { rival = keptRun(meNow()?.accountId, ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
+            ghost: () => getOptions().ghost,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else if (!drivingPractice) enterRun(ev.id); },
+            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; strip?.toggleMap(false); useDriveUi.setState(INTO_THE_RACE); if (challenge) raceEmit('race_ready', { batch: true }); else if (!drivingPractice) enterRun(ev.id); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { raceNo: challenge.raceNo, time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
@@ -1105,7 +1108,7 @@ export function VanillaThreeScene() {
             driveCam.fov = 62; driveCam.updateProjectionMatrix(); // from the lobby's narrower view
             paused = false; resultsShown = false; driftMode = false;
             chase.reset(D.V);
-            useDriveUi.setState({ lobby: false, counter: false, paused: false, results: null, returned: null, practice: drivingPractice });
+            useDriveUi.setState({ ...INTO_THE_CAR, practice: drivingPractice });
             if (drivingPractice) say(t(getLang(), 'practice.tag'));
             firstDrive(S);
             sendPlayerPos();
@@ -1147,7 +1150,7 @@ export function VanillaThreeScene() {
             // a challenge's card waits for its race to close before Continue means anything
             if (resultsShown) { if ((enter || tapped === 'continue') && !useDriveUi.getState().results?.pending) closeResults(); }
             else if (paused) {
-                if (pauseK || tapped === 'resume') paused = false;
+                if ((pauseK && !cardOver(useDriveUi.getState())) || tapped === 'resume') paused = false;
                 else if (tapped === 'signout' && useGameStore.getState().account) { paused = false; useGameStore.getState().signOut(); } // a fresh guest init follows: still the lobby
                 else if (tapped === 'town' && !visitor()) { lobbyToTown(); return; }
             } else if (pauseK) paused = true;
@@ -1180,10 +1183,10 @@ export function VanillaThreeScene() {
             if (keys.s) I.back = 1;
             if (keys.a || keys.d) I.steer = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
         };
-        /** the options that reach past the frame: the bindings, the steering curve, how much the picture moves */
+        /** the options that reach past the frame: the bindings, the steering curve, how much the picture moves, the cars' models */
         const readOptions = () => {
             const o = getOptions(), calm = lowMotion(o, reducedMotion());
-            im.use(o.keys, o.pad); im.curve = STEER_CURVE[o.steer];
+            im.use(o.keys, o.pad); im.curve = STEER_CURVE[o.steer]; setCarModels(o.models);
             if (calm !== chase.calm) { chase.calm = calm; carFeel.lean = calm ? .25 : 1; document.documentElement.classList.toggle('calm', calm); }
         };
         /** the prompts name the key or the button of whatever was used last */
@@ -1259,7 +1262,7 @@ export function VanillaThreeScene() {
                     else if (tapped === 'counter' && drivingPractice) { closeResults(); st.returnPractice(); }
                     else if ((enter || tapped === 'continue') && !ui2.results?.pending) closeResults();
                 } else if (paused) {
-                    if (pauseK || tapped === 'resume') paused = false;
+                    if ((pauseK && !cardOver(u0)) || tapped === 'resume') paused = false;
                     else if (tapped === 'town' && !visitor()) leave = true;
                     else if (tapped === 'restart' && a && a.state !== 'done' && !a.net) { paused = false; restarting = true; try { startEventById(a.ev.id, a.quick); } finally { restarting = false; } } // cleanup (quit_event, restart: true), then enter_event
                     else if (tapped === 'quit' && a && a.state !== 'done') { paused = false; S.runner.quit(); mendEngine(); chase.reset(V); } // quit_event
@@ -1307,6 +1310,7 @@ export function VanillaThreeScene() {
                     else if (e.kind === 'refused') hudState.refusedAt = performance.now();
                 }
                 audio.steps(r.events);
+                if (captionsOn(opt) && slideWords.step(skidHeard(V), simDt, captionFree(useDriveUi.getState()))) useDriveUi.setState({ caption: { key: 'msg.sliding', id: ++bannerId } });
                 if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();
@@ -1350,7 +1354,7 @@ export function VanillaThreeScene() {
 
             // ---- fuel gauge 5x/s, the tank and the car's spot to the server
             fuelUiAccum += delta; fuelNetAccum += delta; carSyncAccum += delta;
-            if (fuelUiAccum > 0.2) { fuelUiAccum = 0; useGameStore.setState({ drivingFuel: Math.round(localFuel ?? 100), drivingSpeed: Math.round(Math.abs(V.u) * 2.237) }); }
+            if (fuelUiAccum > 0.2) { fuelUiAccum = 0; useGameStore.setState({ drivingFuel: Math.round(localFuel ?? 100), drivingSpeed: spdNum(kmhOf(V), opt.units) }); }
             if (fuelNetAccum > 1.5) { fuelNetAccum = 0; st.consumeFuel(id, Math.round(localFuel ?? 100)); }
             // ~3x a second in the town (in the Strip the car's town spot stays the gate)
             if (carSyncAccum > 0.33) { carSyncAccum = 0; if (district === 'town') st.socket?.emit('sync_car_pos', { carId: id, position: { x: mesh.position.x, z: mesh.position.z, r: headingOf(mesh) }, district: 'town' }); }

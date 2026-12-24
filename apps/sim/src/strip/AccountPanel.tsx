@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '../store';
 import { useDriveUi } from '../world/driveUi';
+import { Card } from '../world/Card';
 import { useLang, t } from '../i18n';
 import { useGoogleSignIn, useEmailLink } from './useSignIn';
 
@@ -32,7 +33,7 @@ export function AccountPanel() {
 
   return createPortal(
     <div className="fixed inset-0 z-[1000] grid place-items-center bg-night/70 p-4 font-sans" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="relative w-[340px] max-w-full max-h-full overflow-y-auto rounded-xl border border-market/40 bg-night p-5 text-white shadow-2xl flex flex-col gap-3" data-menu role="dialog" aria-label={t(lang, 'strip.account')}>
+      <Card over modal name={t(lang, 'strip.account')} className="relative w-[340px] max-w-full max-h-full overflow-y-auto rounded-xl border border-market/40 bg-night p-5 text-white shadow-2xl flex flex-col gap-3">
         <button type="button" data-back onClick={close} aria-label={t(lang, 'strip.close')} className="absolute right-2 top-2 w-11 h-11 rounded-lg text-white/70 hover:text-market text-xl leading-none">✕</button>
         <div className="font-cond italic font-black uppercase text-3xl text-market leading-none pr-10">{t(lang, 'strip.account')}</div>
         <p className="text-[15px] leading-snug text-white/90 break-words">{identity}</p>
@@ -56,6 +57,6 @@ export function AccountPanel() {
         {account && lobby && <button type="button" onClick={() => useGameStore.getState().signOut()} className={ghost}>{t(lang, 'strip.signOut')}</button>}
 
         {(google.note || mail.note || notice) && <p role="alert" className="text-[13px] text-[#ff8a96]">{google.note || mail.note || notice}</p>}
-      </div>
+      </Card>
     </div>, document.body);
 }

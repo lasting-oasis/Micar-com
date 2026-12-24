@@ -110,3 +110,18 @@ export const useDriveUi = create<DriveUi>(set => ({
   set: p => set(p),
 }));
 
+/** What getting into a car takes off the screen: the counter, every card and whatever was said before it. A race of people
+ *  starts by itself, so any of them may be open, and one left over the race takes its keys from the car. */
+export const INTO_THE_CAR = { lobby: false, counter: false, paused: false, results: null, returned: null, options: false, account: false, banner: null } as const;
+/** And what a race that begins takes off again: its circuit may have loaded for a while with the driver already in the car, who paused and opened a card. */
+export const INTO_THE_RACE = { options: false, account: false } as const;
+/** A card lies over the pause menu (or the counter): the pause key does not end the pause under it. */
+export const cardOver = (u: Pick<DriveUi, 'options' | 'account'>): boolean => u.options || u.account;
+/** How long a banner of `chars` letters stays (ms): a glance at a short one, and as long as a sentence takes to read; null: until whoever said it takes it down. One that holds does so for as long as its race
+ *  is on; once none is, nobody is left to do it (out of a race of people for being away too long), so it is read and goes.
+ *  Nothing goes by while the page is hidden (`seen` false): what was said meanwhile is there for the driver coming back. */
+export const bannerMs = (b: { hold: boolean }, live: boolean, seen: boolean, chars = 0): number | null => !seen ? null : b.hold ? live ? null : 6000 : Math.min(6000, Math.max(1600, 60 * chars));
+/** Its time is over, and the store has none again: the scene asks it what is on the screen (captionFree). One said since stays. */
+export const bannerOver = (id: number): void => useDriveUi.setState(u => (u.banner?.id === id ? { banner: null } : u));
+/** The place of a caption is free: DriveLayer hides one under anything else that is said or asked, and what was not seen is not told again. */
+export const captionFree = (u: Pick<DriveUi, 'caption' | 'banner' | 'prompt' | 'goal' | 'results'>): boolean => !u.caption && !u.banner?.txt && !u.prompt && !u.goal && !u.results;

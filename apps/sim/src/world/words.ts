@@ -4,7 +4,8 @@
 // never part of a line: promptLine drops them, and the screen adds the one that is bound (bindings.ts).
 import { t, type Lang } from '../i18n';
 import { TRACK_NAMES } from './data';
-import { actLabel, type Act, type Binds } from './bindings';
+import { actLabel, type Act, type Binds, type Device } from './bindings';
+import { distStr } from './hud';
 
 const SAID: Readonly<Record<string, string>> = {
   GO: 'msg.go', 'Wrong way': 'msg.wrongWay', 'Checkpoint missed': 'msg.missedCp', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
@@ -14,12 +15,13 @@ const SAID: Readonly<Record<string, string>> = {
   'Full throttle to the white line': 'warm.launch', 'Brake: stop inside the box': 'warm.brake', 'Too far: back up into the box': 'warm.over', 'Off again: between the cones': 'warm.slalom', 'Back to the ring': 'warm.home',
   'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',
 };
-const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] = [
+type Units = 'mph' | 'kmh';
+const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang, units: Units) => string][] = [
   [/^Back on the road · (\d)$/, (m, l) => t(l, 'msg.backOn') + ' · ' + m[1]],
   [/^Lap (\d+\/\d+)$/, (m, l) => t(l, 'msg.lap').replace('{n}', m[1])],
   [/^Split (\d) · (.+)$/, (m, l) => t(l, 'res.split').replace('{n}', m[1]) + ' · ' + m[2]],
   [/^1\/(8|4) mile · (.+)$/, (m, l) => t(l, m[1] === '8' ? 'res.eighth' : 'res.quarter') + ' · ' + m[2]],
-  [/^Outrun: get (\d+) m ahead$/, (m, l) => t(l, 'msg.outrunGo').replace('{n}', m[1])],
+  [/^Outrun: get (\d+) m ahead$/, (m, l, u) => t(l, 'msg.outrunGo').replace('{n}', distStr(+m[1], u))], // in feet or metres, as its gauge counts
   [/^Rental returned — (\$[\d,]+) on hand$/, (m, l) => t(l, 'res.returned').replace('{money}', m[1])],
   [/^(.+) · races from stage (\d)$/, (m, l) => t(l, 'route.closed').replace('{place}', say(l, m[1])).replace('{n}', m[2])],
   [/^First pass ([\d.]+) s(?: · cones down (\d+))?(?: · gates missed (\d+))?$/, (m, l) => t(l, 'warm.first').replace('{t}', m[1]) + extra(l, m[2], m[3])],
@@ -33,18 +35,22 @@ const TRACKS = new Map(Object.values(TRACK_NAMES).map(n => [n.en, n]));
 /** An event type's name from its English one ("Drag"). */
 export const eventName = (lang: Lang, en: string): string => t(lang, 'ev.' + en.toLowerCase().replace(' ', ''));
 
-/** A banner, a failure or a menu line in the driver's language. */
-export function say(lang: Lang, txt: string): string {
+/** A banner, a failure or a menu line in the driver's language (and, where it tells a distance, in the driver's units). */
+export function say(lang: Lang, txt: string, units: Units = 'mph'): string {
   const k = SAID[txt]; if (k) return t(lang, k);
-  for (const [re, f] of PATTERNS) { const m = re.exec(txt); if (m) return f(m, lang); }
+  for (const [re, f] of PATTERNS) { const m = re.exec(txt); if (m) return f(m, lang, units); }
   return TRACKS.get(txt)?.[lang] ?? txt;
 }
 /** What Enter would do here, without the key ("[Enter] THE STRIP" and "Enter · Royal Park" are the two old forms). */
 export const promptLine = (lang: Lang, txt: string): string => say(lang, txt.replace(/^\[Enter\] |^Enter · /, ''));
 
-/** The help line: every action that has a key, in the order it matters. */
-export function helpLine(b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip', pause = 'Esc'): string {
-  const k = (a: Act) => actLabel(b, a, name, lang), row = (keys: string, word: string) => keys ? keys + ' ' + t(lang, word) : '';
-  const list: Act[] = district === 'strip' ? ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', 'drift', 'map', 'races', 'enter', 'reset'] : ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', 'races', 'enter', 'reset'];
-  return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...list.map(a => row(k(a), 'act.' + a)), row(pause, 'act.pause')].filter(Boolean).join(' · ');
+/** The help line: every action that has a key, in the order it matters. The Strip ends with the way back onto the road and
+ *  the pause. The town has neither: E and R are its own there whatever is bound (they get out of the car, and park it, open
+ *  a shop bay and fill up), and Backspace puts the car upright where it stands; no pad button does any of the three. They
+ *  come right after the steering: nothing else in the town tells of them. */
+export function helpLine(dev: Device, b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip'): string {
+  const k = (a: Act) => actLabel(b, a, name, lang), row = (keys: string, word: string) => keys ? keys + ' ' + t(lang, word) : '', strip = district === 'strip';
+  const list: Act[] = ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', ...(strip ? ['drift', 'map'] as const : []), 'races', 'enter'];
+  const own = strip || dev === 'pad' ? [] : [row(name('KeyE'), 'town.exit'), row(name('KeyR'), 'town.use'), row(name('Backspace'), 'town.reset')], last = strip ? [row(k('reset'), 'act.reset'), row(name(dev === 'pad' ? 'b9' : 'Escape'), 'act.pause')] : [];
+  return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...own, ...list.map(a => row(k(a), 'act.' + a)), ...last].filter(Boolean).join(' · ');
 }

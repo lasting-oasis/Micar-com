@@ -79,10 +79,12 @@ export type StripSceneOpts = {
   stage?: () => number;
   /** how often the player has won an event: a drift's rivals slide the same until it is won (drift.ts); default 0 */
   wins?: (eventId: string) => number;
-  /** the driver's best solo run of an event under today's rules (ghostStore.ts), to race against: its grid place and, when the ghost is wanted, its trace and the body it was driven in; null: none */
+  /** the driver's best solo run of an event under today's rules (ghostStore.ts), to race against: its grid place, its trace and the body it was driven in; null: none */
   best?: (ev: EventDef) => BestRun | null;
   /** the player's language, for the words painted on the ground and the map (the prompts and banners are English here and put into words on their way to the screen: world/words.ts); default English */
   lang?: () => Lang;
+  /** whether the driver wants to see its ghost, asked on every frame (it can be turned off in the middle of a race); default yes */
+  ghost?: () => boolean;
   /** the player's style rating (visualRating of their cfg); default 0 */
   styleRating?: () => number;
   /** used once in load() to make the city's reflection map (PMREM); without it the Strip has none */
@@ -346,7 +348,7 @@ export class StripScene {
   /** Where the best run was at this moment of the race: faint up close (it starts where the player does), gone once it is home. */
   private drawGhost(): void {
     const o = this.ghost, a = this.runner.active; if (!o) return;
-    if (!a || a.state !== 'race' || a.time > (o.g.n - 1) * GHOST_DT) { o.m.visible = false; return; }
+    if (!a || a.state !== 'race' || a.time > (o.g.n - 1) * GHOST_DT || this.opts.ghost?.() === false) { o.m.visible = false; return; }
     const p = ghostAt(o.g, a.time, o.at), d = Math.hypot(p.x - this.PV.x, p.z - this.PV.z), f = d > GHOST_FAR ? 0 : clamp((d - GHOST_NEAR) / (GHOST_FULL - GHOST_NEAR), 0, 1);
     o.m.visible = f > 0; (o.m.material as THREE.MeshBasicMaterial).opacity = GHOST_ALPHA * f; o.m.position.set(p.x * W, .03, p.z * W); o.m.rotation.y = p.h + Math.PI;
   }

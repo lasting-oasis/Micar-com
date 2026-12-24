@@ -61,3 +61,18 @@ export function wheelMark(V: Vehicle, wheel: number): { tint: Rgb; alpha: number
   if (earth) return Math.abs(V.u) > 2 ? { tint: earth, alpha: .35 } : null;
   return wheel > 1 && skidLevel(V) > 0 ? { tint: RUBBER, alpha: .55 } : null;
 }
+
+/** The tires are heard: marks and smoke come off wheels that spin on the spot too, but their sound grows with the car's speed (audio.ts), so on the grid there is none; and none squeals on grass, gravel or earth. */
+export const skidHeard = (V: Vehicle): boolean => skidLevel(V) > 0 && Math.abs(V.u) > 1.5 && looseShare(V.on) <= .5;
+
+/** A slide told in words (the sound captions): once it has lasted `SAY` seconds. One that catches for less than `CATCH` is
+ *  still the same slide; and it is not told again before the tires have held for `QUIET`, or it would flash all through a drift. */
+export class SlideWords {
+  private static readonly SAY = .4; private static readonly CATCH = .5; private static readonly QUIET = 4;
+  private slid = 0; private grip = 0; private told = false;
+  /** A frame of `dt` seconds; true: say it now. `free`: nothing else is in the caption's place (captionFree, driveUi.ts): the slide waits its turn, while it lasts. */
+  step(sliding: boolean, dt: number, free: boolean): boolean {
+    if (sliding) { this.slid += dt; this.grip = 0; } else if ((this.grip += dt) >= SlideWords.CATCH) { this.slid = 0; if (this.grip >= SlideWords.QUIET) this.told = false; }
+    return sliding && free && dt > 0 && !this.told && this.slid >= SlideWords.SAY && (this.told = true);
+  }
+}

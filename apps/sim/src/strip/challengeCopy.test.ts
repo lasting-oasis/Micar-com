@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import type { DenyWhy, RoomView } from '../world/race';
-import { CH_KEYS, cardOf, carLabel, denyKey, newsOf, quickRows, raceLabel, rowsOf, shareUrl, sizeToAsk, sizesFor, startsInSeconds, waitingText } from './challengeCopy';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { CH_KEYS, askLine, cardOf, carLabel, denyKey, newsOf, quickRows, raceLabel, rowsOf, shareUrl, sizeToAsk, sizesFor, startsInSeconds, unanswered, waitingText } from './challengeCopy';
 
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 
@@ -81,7 +83,7 @@ describe('the challenge screens: their words', () => {
     expect(carLabel('brute')).toBe('Brute 440');
     expect(carLabel('tank')).toBe('');
   });
-  it('a row shows a time, or that the racer is out, or still racing', () => {
+  it('a row shows a time, or that the racer is out, or still racing; a row without a result has no place', () => {
     const words = { dnf: 'DNF', racing: 'Racing' };
     const rows = [
       { id: 'a', name: 'Ana', time: 21, score: 0, why: null },
@@ -90,13 +92,25 @@ describe('the challenge screens: their words', () => {
       { id: 'd', name: 'Di', time: null, score: 0, why: null },
     ];
     expect(rowsOf(rows, 'b', false, words)).toEqual([
-      { name: 'Ana', me: false, txt: '21.00' }, { name: 'Bo', me: true, txt: '1:15.50' }, { name: 'Cy', me: false, txt: 'DNF' }, { name: 'Di', me: false, txt: 'Racing' },
+      { name: 'Ana', me: false, txt: '21.00' }, { name: 'Bo', me: true, txt: '1:15.50' }, { name: 'Cy', me: false, txt: 'DNF', out: true }, { name: 'Di', me: false, txt: 'Racing', out: true },
     ]);
   });
   it('a drift row shows the score, not the time', () => {
     const words = { dnf: 'DNF', racing: 'Racing' };
     expect(rowsOf([{ id: 'a', name: 'Ana', time: 40, score: 3400, why: null }, { id: 'b', name: 'Bo', time: null, score: 900, why: 'failed' }], 'x', true, words))
-      .toEqual([{ name: 'Ana', me: false, txt: '3,400' }, { name: 'Bo', me: false, txt: 'DNF' }]);
+      .toEqual([{ name: 'Ana', me: false, txt: '3,400' }, { name: 'Bo', me: false, txt: 'DNF', out: true }]);
+  });
+});
+
+describe('a request that gets no answer (the connection was remade between)', () => {
+  it('opens the card again and leaves a line that says so; with nothing asked there is none, and a refusal has its own', () => {
+    expect(unanswered({ asked: 'monaco', silent: false })).toEqual({ asked: null, silent: true });
+    const idle = { asked: null, silent: false }; expect(unanswered(idle)).toBe(idle);
+    expect(askLine(null, true)).toBe('strip.ch.noAnswer'); expect(askLine('full', true)).toBe(denyKey('full')); expect(askLine(null, false)).toBeNull();
+    expect(CH_KEYS).toContain('strip.ch.noAnswer'); expect(t('en', 'strip.ch.noAnswer')).toMatch(/no answer/i); expect(t('es', 'strip.ch.noAnswer')).toMatch(/respondió/);
+  });
+  it('on both cards that ask for a room', () => {
+    for (const f of ['./Challenge.tsx', './QuickRace.tsx']) { const s = readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8'); expect(s, f).toMatch(/\[asked, ask, silent\] = useAsked</); expect(s, f).toMatch(/line = askLine\(denied, silent\)/); expect(s, f).toMatch(/\{line && <p role="alert"/); }
   });
 });
 
@@ -110,7 +124,7 @@ describe("a challenge's results card and its news of the other racers, from the 
   it('while the race is on: those home first by time, then those still racing, then those who are out; no winner yet', () => {
     const r = room({ members: [member('a', 'racing'), member('b', 'finished', 14.2), member('c', 'dnf', null, 0, 'quit'), member('d', 'finished', 13.9), member('e', 'waiting')] });
     expect(cardOf(r, 2, 'b', words)).toEqual({ title: 'place', place: 2, of: 4, eventId: 'royal_drag', pending: true,
-      rows: [{ name: 'D', me: false, txt: '13.90' }, { name: 'B', me: true, txt: '14.20' }, { name: 'A', me: false, txt: 'Racing' }, { name: 'C', me: false, txt: 'DNF' }] });
+      rows: [{ name: 'D', me: false, txt: '13.90' }, { name: 'B', me: true, txt: '14.20' }, { name: 'A', me: false, txt: 'Racing', out: true }, { name: 'C', me: false, txt: 'DNF', out: true }] });
     expect(cardOf(r, 2, 'd', words)).toMatchObject({ title: 'place', place: 1, of: 4, pending: true }); // first home is not "won" until the race has closed
     expect(cardOf(r, 2, 'c', words)).toMatchObject({ title: 'out', pending: true });
     expect(cardOf(r, 2, 'e', words)).toMatchObject({ title: 'out', place: 0, pending: true }); // not in this race at all
@@ -120,7 +134,7 @@ describe("a challenge's results card and its news of the other racers, from the 
     const last = { raceNo: 2, eventId: 'royal_drag', rows: [row('d', 1, 13.9), row('b', 2, 14.2), row('a', 3, null, 'timeout'), row('c', 4, null, 'quit')] };
     const r = room({ phase: 'open', eventId: 'harbour_gp', members: ['a', 'b', 'c', 'd'].map(id => member(id, 'waiting')), last }); // the host has already picked another race
     expect(cardOf(r, 2, 'd', words)).toEqual({ title: 'won', place: 1, of: 4, eventId: 'royal_drag', pending: false,
-      rows: [{ name: 'D', me: true, txt: '13.90' }, { name: 'B', me: false, txt: '14.20' }, { name: 'A', me: false, txt: 'DNF' }, { name: 'C', me: false, txt: 'DNF' }] });
+      rows: [{ name: 'D', me: true, txt: '13.90' }, { name: 'B', me: false, txt: '14.20' }, { name: 'A', me: false, txt: 'DNF', out: true }, { name: 'C', me: false, txt: 'DNF', out: true }] });
     expect(cardOf(r, 2, 'b', words)).toMatchObject({ title: 'place', place: 2, of: 4, pending: false });
     expect(cardOf(r, 2, 'a', words)).toMatchObject({ title: 'out', pending: false });
     expect(cardOf(r, 2, 'zz', words)).toMatchObject({ title: 'out', place: 0, pending: false });
@@ -128,12 +142,12 @@ describe("a challenge's results card and its news of the other racers, from the 
   it("the room's last result is another race's until this one closes", () => {
     const last = { raceNo: 1, eventId: 'royal_drag', rows: [row('a', 1, 15), row('b', 2, 16)] };
     const r = room({ members: [member('a', 'racing'), member('b', 'finished', 14.2)], last });
-    expect(cardOf(r, 2, 'b', words)).toMatchObject({ title: 'place', place: 1, of: 2, pending: true, rows: [{ name: 'B', me: true, txt: '14.20' }, { name: 'A', me: false, txt: 'Racing' }] });
+    expect(cardOf(r, 2, 'b', words)).toMatchObject({ title: 'place', place: 1, of: 2, pending: true, rows: [{ name: 'B', me: true, txt: '14.20' }, { name: 'A', me: false, txt: 'Racing', out: true }] });
   });
   it('a drift is ranked by score, and shows it', () => {
     const r = room({ eventId: 'harbour_drift', members: [member('a', 'finished', 40, 900), member('b', 'finished', 44, 3400), member('c', 'racing')] });
     expect(raceLabel('harbour_drift')).not.toBe(''); // a drift the Strip has
-    expect(cardOf(r, 2, 'a', words)).toMatchObject({ title: 'place', place: 2, of: 3, rows: [{ name: 'B', me: false, txt: '3,400' }, { name: 'A', me: true, txt: '900' }, { name: 'C', me: false, txt: 'Racing' }] });
+    expect(cardOf(r, 2, 'a', words)).toMatchObject({ title: 'place', place: 2, of: 3, rows: [{ name: 'B', me: false, txt: '3,400' }, { name: 'A', me: true, txt: '900' }, { name: 'C', me: false, txt: 'Racing', out: true }] });
   });
   it('news of another racer: home with a time, out of the race, or nothing yet', () => {
     const r = room({ members: [member('a', 'racing'), member('b', 'finished', 14.2), member('c', 'dnf', null, 0, 'quit'), member('d', 'waiting'), member('e', 'loading'), member('f', 'ready')] });

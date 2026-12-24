@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { say, promptLine, helpLine, eventName } from './words';
-import { DEFAULTS, bind, keyLabel, type Binds } from './bindings';
+import { DEFAULTS, bind, keyLabel, padLabel, type Binds } from './bindings';
 import { EV_NAME } from './data';
 import { FAIL_TXT } from './strip/events';
+import { distStr } from './hud';
+import { OUTRUN } from './strip/outrun';
 import { t } from '../i18n';
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
@@ -29,8 +31,14 @@ describe('the driving layer speaks both languages', () => {
   it("the runner's lines, the splits and the outrun's", () => {
     const es: Record<string, string> = { GO: '¡YA!', Finish: 'Meta', 'Out of time': 'Se acabó el tiempo', 'False start': 'Salida en falso', 'Wrong way': 'Sentido contrario', 'Checkpoint missed': 'Punto de control omitido', 'Engine blown': 'Motor averiado',
       'Split 1 · 41.32 · +0.84': 'Parcial 1 · 41.32 · +0.84', 'Split 2 · 1:41.32': 'Parcial 2 · 1:41.32', '1/8 mile · 9.72': '1/8 de milla · 9.72', '1/4 mile · 14.80': '1/4 de milla · 14.80', 'Perfect shift': 'Cambio perfecto', 'Back on the road · 3': 'De vuelta en la pista · 3',
-      'Outrun: get 300 m ahead': 'Persecución: saque 300 m de ventaja', 'Outrun won': 'Persecución ganada', 'Outrun lost': 'Persecución perdida', 'Outrun lost: off the route': 'Persecución perdida: fuera de la ruta' };
+      'Outrun won': 'Persecución ganada', 'Outrun lost': 'Persecución perdida', 'Outrun lost: off the route': 'Persecución perdida: fuera de la ruta' };
     for (const [en, x] of Object.entries(es)) { expect(say('es', en)).toBe(x); expect(say('en', en)).toBe(en); }
+  });
+  it("an outrun's goal is told in the driver's unit, as its gauge counts", () => {
+    const line = literals().find(x => x.startsWith('Outrun: get'))!; expect(line).toBe(`Outrun: get ${OUTRUN.LEAD} m ahead`); // the line as strip/outrun.ts sends it
+    for (const u of ['mph', 'kmh'] as const) for (const l of ['en', 'es'] as const) expect(say(l, line, u)).toContain(' ' + distStr(OUTRUN.LEAD, u) + ' ');
+    expect(say('en', line, 'mph')).toBe('Outrun: get 984 ft ahead'); expect(say('en', line, 'kmh')).toBe('Outrun: get 300 m ahead');
+    expect(say('es', line, 'mph')).toBe('Persecución: saque 984 ft de ventaja'); expect(say('es', line, 'kmh')).toBe('Persecución: saque 300 m de ventaja');
   });
   it('prompts lose the old key and keep names', () => {
     expect(promptLine('en', '[Enter] THE STRIP')).toBe('The Strip'); expect(promptLine('es', '[Enter] BACK TO TOWN')).toBe('Volver al pueblo'); expect(promptLine('es', 'Enter · Royal Park')).toBe('Parque Real'); expect(promptLine('es', 'Enter · Circuit: Harbour GP')).toBe('Circuito: Harbour GP');
@@ -40,10 +48,26 @@ describe('the driving layer speaks both languages', () => {
 });
 
 describe('the help line', () => {
-  const line = (b: Binds, l: 'en' | 'es', d: 'town' | 'strip' = 'strip') => helpLine(b, c => keyLabel(c, l), l, d);
+  const line = (b: Binds, l: 'en' | 'es', d: 'town' | 'strip' = 'strip') => helpLine('keys', b, c => keyLabel(c, l), l, d), padLine = (l: 'en' | 'es', d: 'town' | 'strip') => helpLine('pad', DEFAULTS.pad, c => padLabel(c, 'xbox', l), l, d);
   it('shows the bound key, in the driver\'s language, with nothing left untranslated', () => {
     expect(line(DEFAULTS.keys, 'en')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Alt nitrous · Space hand brake · Shift shift up · Ctrl shift down · C camera · B look back · G lights · N horn · X drift mode · M map · T races · Enter start, confirm · R back on the road · Esc pause');
     const es = line(DEFAULTS.keys, 'es'); expect(es).toContain('Espacio freno de mano'); expect(es).toContain('Mayús subir marcha'); expect(es).toContain('Intro empezar'); expect(es).not.toMatch(/act\.|help\.|camera|drive/);
+  });
+  it('and calls the town\'s own keys what this keyboard prints on them: they go by their place while driving (townKey)', () => {
+    const dvorak = (c: string) => ({ KeyE: '.', KeyR: 'P' })[c] ?? keyLabel(c, 'en'); expect(helpLine('keys', DEFAULTS.keys, dvorak, 'en', 'town')).toContain('. get out · P park, shop bay, fuel');
+  });
+  it('in the town it names what works there: E, R and Backspace are its own, and nothing pauses', () => {
+    // (right after the steering: nothing else in the town tells of them)
+    expect(line(DEFAULTS.keys, 'en', 'town')).toBe('W/↑ S/↓ drive · A/← D/→ steer · E get out · R park, shop bay, fuel · Backspace reset the car · Alt nitrous · Space hand brake · Shift shift up · Ctrl shift down · C camera · B look back · G lights · N horn · T races · Enter start, confirm');
+    const es = line(DEFAULTS.keys, 'es', 'town'); expect(es).toContain('girar · E salir del auto · R estacionar, taller, gasolina · Retroceso enderezar el auto · '); expect(es).not.toMatch(/act\.|help\.|town\.|pausa|volver a la pista/);
+    // a pad has no button for any of the three
+    expect(padLine('en', 'town')).toBe('RT LT drive · L←/✚← L→/✚→ steer · B nitrous · X hand brake · RB shift up · LB shift down · Y camera · R3 look back · L3 horn · ✚↑ races · A start, confirm');
+    expect(padLine('en', 'strip')).toMatch(/ · ✚↓ back on the road · Menu pause$/);
+  });
+  it('and the scene answers each of them there', () => { // (the view reads the keys: what the line promises is read back from its source)
+    const scene = src('../VanillaThreeScene.tsx'), town = scene.slice(scene.indexOf('} else if (!garageOpen) {'), scene.indexOf('// ---- physics'));
+    expect(town).toMatch(/if \(backspaceTap \|\| tapped === 'reset'\) \{ D\.place\(/); expect(town).not.toMatch(/pauseK|resetK|E\.reset/);
+    expect(scene).toMatch(/own = townKey\(e, [^;]+;/); expect(scene).toMatch(/if \(own === 'e' \|\| own === 'r'\) \{ keys\[own\] = true;/);
   });
   it('follows a change, and leaves out an action with no key', () => {
     const b = bind('keys', DEFAULTS.keys, 'handbrake', 0, 'KeyC').binds; // swaps with the camera

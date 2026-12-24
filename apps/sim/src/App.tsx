@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useGameStore } from './store';
 import { useDriveUi } from './world/driveUi';
-import { FUEL_LOW, messageFoot } from './world/hudLayout';
-import { getOptions } from './world/options';
+import { FUEL_LOW, messageFoot, messageH, panelTop } from './world/hudLayout';
+import { getOptions, onOptions } from './world/options';
+import { usePage } from './world/usePage';
 import { Wallet, LogIn, Activity, Clock, TrendingUp, TrendingDown, DollarSign, Users, FileText, Wrench, ChevronLeft, ChevronRight, BookOpen, HelpCircle, Car, Menu, Gamepad2, Map as MapIcon, X, LineChart, ShieldCheck, MessageSquare, Send, Fuel, Gauge } from 'lucide-react';
 import { useLang, t } from './i18n';
 import { MECHANIC_LIB, BODY_LIB } from './constants';
@@ -1880,7 +1881,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
   const stranded = drivingCarId && fuel <= 2;
   // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
   const racing = useDriveUi(s => s.evType !== null), quiet = !!isMobile && inStrip && racing;
-  const gears = useDriveUi(s => s.gears), hasNos = useDriveUi(s => s.hasNos);
+  const gears = useDriveUi(s => s.gears), hasNos = useDriveUi(s => s.hasNos), { units, controls } = useSyncExternalStore(onOptions, getOptions, getOptions), page = usePage(), hands = { sticks: controls === 'sticks', gears, nos: hasNos, drift: true };
 
   return (
     <>
@@ -1890,11 +1891,11 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
           <Fuel size={14} style={{ color: '#ef4444' }} /><span className="text-xs font-mono font-bold tabular-nums text-[#ff8a96]">{Math.round(fuel)}%</span>
         </div>
       )}
-      {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] min-h-[42px] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot({ W: window.innerWidth, H: window.innerHeight }, { sticks: getOptions().controls === 'sticks', gears, nos: hasNos, drift: true }) }}>{t(lang, 'fuel.deliver')}</button>}
+      {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot(page, hands), minHeight: messageH(page, hands) }}>{t(lang, 'fuel.deliver')}</button>}
       {drivingCarId && drivingFuel !== null && !quiet && (
-        <div className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? 'top-[76px]' : 'top-[76px] md:top-auto md:bottom-8'}`}>
+        <div className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page) } : undefined}>
           {carOpen ? (
-            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label="Hide car details" className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
+            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label={t(lang, 'fuel.hide')} className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
               {drivingCar && (
                 <div className="flex items-end justify-between gap-2 mb-1.5">
                   <div className="min-w-0">
@@ -1903,7 +1904,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
                   </div>
                   <div className="text-right shrink-0 leading-none">
                     <span className="text-xl font-black font-mono tabular-nums text-white">{drivingSpeed}</span>
-                    <span className="text-[9px] text-gray-400 font-bold ml-0.5">MPH</span>
+                    <span className="text-[9px] text-gray-400 font-bold uppercase ml-0.5">{t(lang, units === 'mph' ? 'opt.units.1' : 'opt.units.0')}</span>
                   </div>
                 </div>
               )}
@@ -1916,18 +1917,19 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
               </div>
             </button>
           ) : (
-            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="false" aria-label={`Fuel ${Math.round(fuel)}%. Show car details`} className="pointer-events-auto flex items-center gap-2 bg-black/70 backdrop-blur-md border border-white/15 rounded-full pl-2.5 pr-3 py-1 shadow-lg">
+            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="false" aria-label={t(lang, 'fuel.show').replace('{n}', String(Math.round(fuel)))} className="pointer-events-auto flex items-center gap-2 bg-black/70 backdrop-blur-md border border-white/15 rounded-full pl-2.5 pr-3 py-1 shadow-lg">
               <Fuel size={13} style={{ color: fuelColor }} />
               <div className="w-14 h-1.5 bg-white/10 rounded-full overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${Math.max(0, Math.min(100, fuel))}%`, background: fuelColor }} /></div>
               <span className="text-[10px] font-mono font-bold tabular-nums" style={{ color: fuelColor }}>{Math.round(fuel)}%</span>
               <ChevronRight size={12} className="text-white/50 rotate-90" />
             </button>
           )}
-          {fuel <= 20 && fuel > 2 && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">Low fuel — find a gas station</div>}
+          {/* (The Strip has no gas station) */}
+          {fuel <= 20 && fuel > 2 && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">{t(lang, inStrip ? 'fuel.left' : 'fuel.station').replace('{n}', String(Math.round(fuel)))}</div>}
           {stranded && (
             <div className="mt-1 flex flex-col items-center gap-1 pointer-events-auto">
-              <div className="text-[10px] text-red-400 font-black uppercase tracking-widest">⛽ Out of gas</div>
-              <button onClick={() => refuel(drivingCarId!, true)} className="bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow">Roadside Fuel Delivery (~$1,200)</button>
+              <div className="text-[10px] text-red-400 font-black uppercase tracking-widest">⛽ {t(lang, 'fuel.out')}</div>
+              <button onClick={() => refuel(drivingCarId!, true)} className="bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow">{t(lang, 'fuel.deliver')}</button>
             </div>
           )}
         </div>

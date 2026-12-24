@@ -15,12 +15,13 @@ import type { ActiveEvent } from './strip/events';
 
 /** `log`, when given, records every call (name and arguments) and every property set ('set:' + name, value), in order */
 function stubCanvas(w = 1280, h = 720, top = 0, log?: unknown[][]) {
-  const texts: string[] = [], ys: number[] = [], moves: [number, number][] = [];
-  const ctx = new Proxy({ fillText: (t: string, _x?: number, y?: number) => { texts.push(t); ys.push(y ?? 0); }, translate: (x: number, y: number) => { moves.push([x, y]); log?.push(['translate', x, y]); }, createLinearGradient: () => ({ addColorStop() {} }), measureText: (t: string) => ({ width: t.length * 6 }) } as Record<string, unknown>, {
+  const texts: string[] = [], xs: number[] = [], ys: number[] = [], moves: [number, number][] = []; // (xs: each text's left edge, at 6 px a letter)
+  const pen: Record<string, unknown> = { fillText: (t: string, x = 0, y = 0) => { texts.push(t); xs.push(x - t.length * 6 * (pen.textAlign === 'right' ? 1 : pen.textAlign === 'center' ? .5 : 0)); ys.push(y); }, translate: (x: number, y: number) => { moves.push([x, y]); log?.push(['translate', x, y]); }, createLinearGradient: () => ({ addColorStop() {} }), measureText: (t: string) => ({ width: t.length * 6 }) };
+  const ctx = new Proxy(pen, {
     get: (o, k: string) => k in o ? o[k] : (...a: unknown[]) => { log?.push([k, ...a]); }, set: (o, k: string, v) => { o[k] = v; log?.push(['set:' + k, v]); return true; },
   });
   const canvas = { clientWidth: w, clientHeight: h, width: 0, height: 0, getContext: () => ctx, getBoundingClientRect: () => ({ top }) } as unknown as HTMLCanvasElement;
-  return { canvas, texts, ys, moves };
+  return { canvas, texts, xs, ys, moves };
 }
 const state = (o: Partial<HudState> = {}): HudState => {
   const PV = makeVehicle(carParams(ARCHETYPES.sports, STOCK_CFG.perf, TUNE_DEF)); resetVehicle(PV, 100, 100, 0); PV.u = 100 / 3.6;
@@ -210,6 +211,33 @@ describe('Hud', () => {
     expect(line).toContain('1.00'); expect(line.some(x => x.includes('REACTION') || x.includes('GREEN'))).toBe(false);
   });
 
+  // what a browser's own bars leave of a phone (hudLayout.ts): the places the canvas gives its parts there, against the page
+  const onPhone = (W: number, H: number, event: object, o: Partial<HudState> = {}) => {
+    const log: unknown[][] = [], { canvas, texts, xs, ys } = stubCanvas(W, H - 64, 64, log); new Hud(canvas).draw(state({ small: true, touch: true, sticks: true, gears: true, standings: [{ name: 'You', me: true, key: 'me', s: 90 }], event: { racers: [], laps: 1, pLap: 0, pCp: 1, time: 9, pS: 90, pFt: null, why: null, exits: null, state: 'race', ...event } as unknown as ActiveEvent, ...o }));
+    const boxes = log.filter(c => c[0] === 'fillRect').map(c => ({ x: c[1] as number, y: 64 + (c[2] as number), w: c[3] as number, h: c[4] as number })), at = (s: string | RegExp) => { const i = texts.findIndex(x => typeof s === 'string' ? x === s : s.test(x)); expect(i, String(s)).toBeGreaterThanOrEqual(0); return { x: xs[i], r: xs[i] + texts[i].length * 6, y: 64 + ys[i] }; };
+    return { texts, boxes, at, road: { top: .408 * H, end: .516 * H } };
+  };
+  it('a drag on a low page: the rev strip is beside the place and the time in either hand, and over the road ahead; its numbers go where they have no height', () => {
+    for (const t of TRACKS) readTrackSync(t.id); const r = routeFor('royal_drag');
+    for (const [W, H, numbers] of [[667, 331, true], [812, 331, true], [740, 304, false]] as const) for (const leftHanded of [false, true]) {
+      const d = onPhone(W, H, { type: 'drag', route: r, drag: { lane: 1, ai: [], slip: Object.assign(newSlip(r.len), { rt: .2 }) } }, { leftHanded }), strip = d.boxes.find(b => b.w > 200)!, place = d.at('1/1'), what = `${W}x${H} ${leftHanded ? 'left' : 'right'}`;
+      expect(strip.y + strip.h, what).toBeLessThanOrEqual(d.road.top); expect(strip.y, what).toBeGreaterThanOrEqual(64);
+      if (leftHanded) { expect(place.r, what).toBeLessThanOrEqual(W - 142); expect(place.r - 50, what).toBeGreaterThanOrEqual(strip.x + strip.w); } // (beside the gear taps, which end 142 px in; "4/4" is 50 px wide in the game's font)
+      else { expect(place.x, what).toBeGreaterThanOrEqual(142); expect(place.x + 50, what).toBeLessThanOrEqual(strip.x); }
+      expect(d.texts.filter(x => /^[2-9]$/.test(x)).length > 0, what).toBe(numbers); expect(d.at('SHIFT IN THE GREEN').r, what).toBeLessThanOrEqual(d.at('100').r - 40); // the hint stops short of the speed
+    }
+  });
+  it('a drift beside the gear taps: the points of the slide that is running are clear of the score, in either hand', () => {
+    const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true);
+    for (const leftHanded of [false, true]) { const d = onPhone(667, 331, { type: 'drift', route: r, drift: { score: 12840, cur: 1240, mult: 3 } }, { leftHanded }), score = d.at(/^DRIFT SCORE/), run = d.at('1,240  x3'), mid = (run.x + run.r) / 2; // (168 px: the longest score line in the game's font; 50 is half of the points)
+      if (leftHanded) expect(mid + 50).toBeLessThanOrEqual(score.r - 168); else expect(mid - 50).toBeGreaterThanOrEqual(score.x + 168); }
+  });
+  it('a low page upright with the gear taps: the dash is under the road ahead, on the lowest as one row, and all of it is inside its panel', () => {
+    for (const [W, H] of [[375, 553], [360, 604]]) { const d = onPhone(W, H, { ...lapRace(), type: 'circuit' }), at = [d.at('1'), d.at('100'), d.at('KM/H')], dash = d.boxes.filter(b => b.w > 160).at(-1)!, what = `${W}x${H}`;
+      expect(dash.y, what).toBeGreaterThanOrEqual(d.road.end); expect(dash.y + dash.h, what).toBeLessThanOrEqual(H - 24 - 140 - 12 - 48); // (the gear taps over the stick)
+      for (const t of at.slice(1)) { expect(t.y, what).toBeGreaterThan(dash.y + 14); expect(t.y, what).toBeLessThanOrEqual(dash.y + dash.h); expect(t.r, what).toBeLessThanOrEqual(dash.x + dash.w); }
+      expect(at[1].y === at[2].y, what).toBe(H === 553); if (H === 553) expect(at[1].r, what).toBeLessThanOrEqual(at[2].x + 1); }
+  });
   it('a Street X counts its clean exits and has no nitrous bar', () => {
     const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true), draw = (type: string, exits: object | null, lang: 'en' | 'es' = 'en') => { const { canvas, texts } = stubCanvas(), s = state({ lang, event: { type, state: 'race', route: r, racers: [], laps: 3, pLap: 0, pCp: 1, time: 50, pS: 90, pFt: null, lit: 0, exits, timing: new RaceTiming(r.len, true) } as unknown as ActiveEvent, standings: [{ name: 'You', me: true, key: 'me', s: 90 }] }); s.PV.P.nos.cap = 2; new Hud(canvas).draw(s); return texts; };
     expect(draw('circuit', null)).toContain('NITROUS'); expect(draw('circuit', null).some(t => t.startsWith('EXITS'))).toBe(false);
@@ -299,7 +327,7 @@ describe('the best run and the outrun on the HUD', () => {
   it('the lead is under the car panel; on a phone the way is in the same panel and nothing of it lies over the road', () => {
     // the canvas starts 64 px down the page, the car panel ends 100 px down it (topInset 92): 36 px down the canvas
     const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: -25 } as unknown as Outrun;
-    const draw = (w: number, h: number, phone: boolean, off: number, lang: 'en' | 'es' = 'en', name = 'Kira') => { const log: unknown[][] = [], { canvas, texts, ys, moves } = stubCanvas(w, h, 64, log); new Hud(canvas).draw(state({ small: phone, touch: phone, sticks: phone, topInset: 92, outrun: { ...o, off, A: { ...o.A, name } } as Outrun, lang })); return { y: (s: string) => ys[texts.findIndex(x => x.startsWith(s))], at: (s: string) => texts.findIndex(x => x.startsWith(s)), texts, moves }; };
+    const draw = (w: number, h: number, phone: boolean, off: number, lang: 'en' | 'es' = 'en', name = 'Kira', leftHanded = false) => { const log: unknown[][] = [], { canvas, texts, xs, ys, moves } = stubCanvas(w, h, 64, log); new Hud(canvas).draw(state({ small: phone, touch: phone, sticks: phone, leftHanded, topInset: 92, outrun: { ...o, off, A: { ...o.A, name } } as Outrun, lang })); return { x: (s: string) => xs[texts.findIndex(x => x.startsWith(s))], y: (s: string) => ys[texts.findIndex(x => x.startsWith(s))], at: (s: string) => texts.findIndex(x => x.startsWith(s)), texts, moves }; };
     const wide = draw(1280, 656, false, 0); expect(wide.y('OUTRUN KIRA')).toBeGreaterThanOrEqual(44); expect(wide.y('OUTRUN KIRA') + 32).toBeLessThan(wide.y('FINISH · ') - 36);
     const long = draw(844, 326, true, 0, 'en', 'Bartholomew III'); expect(long.texts).toContain('BARTHOLOMEW III  -25 m'); expect(long.texts).toContain('500 m'); expect(long.at('FINISH')).toBe(-1); // both do not fit: the metres stay, the word goes
     for (const [w, h] of [[844, 326], [844, 276], [667, 311], [390, 780], [360, 576]]) {
@@ -307,6 +335,9 @@ describe('the best run and the outrun on the HUD', () => {
       for (const s of ['KIRA  -25 m', 'FINISH  500 m']) { expect(on.at(s), s).toBeGreaterThanOrEqual(0); expect(on.y(s)).toBeGreaterThanOrEqual(top); expect(on.y(s) + 14).toBeLessThanOrEqual(bottom); }
       expect(off.at('VUELVA A LA RUTA: 5')).toBeGreaterThanOrEqual(0); expect(off.at('KIRA')).toBe(-1); expect(off.y('VUELVA')).toBe(on.y('KIRA'));
       for (const q of [on, off]) expect(q.moves.some(([x, y]) => y > top && y < bottom && x > w / 2 - 121 && x < w / 2 - 87)).toBe(true); // the arrow, left of the bar
+      // the panel is in the middle for either hand, so nothing in it moves with the hand (the money is written the other way round in its corner)
+      for (const [q, i, l, s] of [[on, 0, 'en', 'KIRA  -25 m'], [on, 0, 'en', 'FINISH  500 m'], [off, 3, 'es', 'VUELVA A LA RUTA: 5']] as const) expect(draw(w, h, true, i, l, 'Kira', true).x(s), s).toBe(q.x(s));
+      expect(on.x('KIRA')).toBeGreaterThan(w / 2 - 88); // right of the arrow
     }
   });
 });

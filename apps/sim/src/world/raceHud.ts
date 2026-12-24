@@ -15,6 +15,7 @@ import { countBegun } from './strip/events';
 import type { ActiveEvent } from './strip/events';
 import type { BendCue } from './strip/bends';
 import { outOfTouch } from './strip/fieldRules';
+import { DASH } from './hudLayout';
 
 export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string; /** a person whose browser has gone quiet, where their gap stands */ offline: string;
   checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** outside a lap race: the dial, a drift, a sprint, a chase, a drag */ shift: string; driftScore: string; pos: string; to2nd: string; toLeader: string; outrun: string; perfect: string; green: string; laneKeys: string; laneTouch: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
@@ -22,7 +23,7 @@ export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
   en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS', offline: 'OFFLINE',
     checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED',
     shift: 'SHIFT', driftScore: 'DRIFT SCORE', pos: 'POS', to2nd: 'to 2nd', toLeader: 'to leader', outrun: 'OUTRUN', perfect: 'PERFECT SHIFT', green: 'SHIFT IN THE GREEN', laneKeys: '← → CHANGE LANE', laneTouch: 'WHEEL: LANES', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
-  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
+  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'USTED', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
     checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA',
     shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → OTRO CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
@@ -91,8 +92,9 @@ export type Box = { x: number; y: number; w: number; h: number };
  *  controls begin at each bottom corner (H when there are none). */
 /** colL / colR: the touch controls' column widths (0 without them); panelL / panelR: the car panel's left and right
  *  edges (it sits at the top centre, down to `inset`). lapDone false: no lap is done yet, so the timer has no LAST /
- *  BEST rows (left out: it has them). roadTop: where the road ahead begins, which a tower beside the controls ends over. */
-export type RaceLayoutIn = { W: number; H: number; insT: number; insB: number; inset: number; small: boolean; rows: number; laps: boolean; lapDone?: boolean; cx: number; cy: number; leftTop: number; rightTop: number; colL?: number; colR?: number; panelL?: number; panelR?: number; roadTop?: number };
+ *  BEST rows (left out: it has them). roadTop: where the road ahead begins, which everything over it ends above. top: a
+ *  phone's first line (10 when left out), dashH: its dash's height (70); both less on a low page (hudLayout.ts). */
+export type RaceLayoutIn = { top?: number; dashH?: number; W: number; H: number; insT: number; insB: number; inset: number; small: boolean; rows: number; laps: boolean; lapDone?: boolean; cx: number; cy: number; leftTop: number; rightTop: number; colL?: number; colR?: number; panelL?: number; panelR?: number; roadTop?: number };
 /** Where each part goes. tower is null when not even one row fits; rowsShown: how many of its rows (the top ones and
  *  the player: towerRows); compact: the timer without its LAST / BEST rows. arrow is the checkpoint arrow's centre, ly
  *  its label's baseline; cueIn: the arrow rides in the timer's first row with just the distance (a phone); map is null
@@ -122,9 +124,9 @@ export function towerRows<T extends { me?: boolean }>(rows: T[], n: number): T[]
  * sits over the car. The tower's rows shrink (20 px down to 14) to clear whatever sits under it.
  */
 export function raceLayout(o: RaceLayoutIn): RaceLayout {
-  const { W, H, small } = o, pad = small ? 12 : 34, top = (small ? 10 : 24) + o.insT, gap = small ? 6 : 10;
-  const below = Math.max(top, o.inset + gap); // the first free line under the car panel
-  const dw = small ? 210 : 300, dh = small ? 70 : 92;
+  const { W, H, small } = o, pad = small ? 12 : 34, top = (small ? o.top ?? 10 : 24) + o.insT, gap = small ? 6 : 10, road = o.roadTop ?? Infinity;
+  const below = o.inset ? Math.max(top, o.inset + gap) : top; // the first free line under the car panel
+  const dw = small ? 210 : 300, dh = small ? o.dashH ?? 70 : 92;
   const dash = { x: clamp(o.cx - dw / 2, 8, Math.max(8, W - dw - 8)), y: clamp(o.cy - dh / 2, 8, Math.max(8, H - dh - 8 - o.insB)), w: dw, h: dh };
   const lw = small ? 176 : 230, lh1 = small ? 50 : 66, lh = o.laps && o.lapDone !== false ? (small ? 64 : 100) : lh1;
   const rr = small ? 10 : 15, gw = (small ? 28 : 42) * 4 + rr * 2 + 24, gh = rr * 2 + 20, hh = small ? 24 : 32, rows = Math.max(1, o.rows);
@@ -149,7 +151,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   // the tower: the top left corner in landscape (narrowed, else moved under the car panel, when the panel reaches it);
   // in portrait it shares the row under the panel with the timer, or stacks over it when the two cannot share a row
   let tw = wide ? 196 : clamp(W - 2 * pad - lw - 8, 150, 196), ty = wide ? top : below;
-  const tl = wide ? lw : clamp(W - 2 * pad - tw - 8, 150, lw), stack = !wide && W - 2 * pad - 8 < 300;
+  let tl = wide ? lw : clamp(W - 2 * pad - tw - 8, 150, lw); const stack = !wide && W - 2 * pad - 8 < 300;
   if (stack) tw = Math.min(196, W - 2 * pad);
   if (wide && panelL < pad + tw + gap) { if (panelL - gap - pad >= 150) tw = panelL - gap - pad; else ty = below; }
   // rows that fit over the left controls (and over the dash when it shares the tower's columns), 14 to 20 px each
@@ -162,12 +164,17 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   let f = fit(pad, ty, o.leftTop);
   // a short landscape screen whose left controls reach the top: the tower stands right of them instead
   if (wide && f.n < 2 && colL > 0) {
-    const tx = colL + gap, t2 = panelL < tx + tw + gap && panelR > tx ? below : top, g = fit(tx, t2, Math.min(H - 8 - o.insB, (o.roadTop ?? H) + gap));
-    if (g.n > f.n) f = g;
+    const tx = colL + gap, t2 = panelL < tx + tw + gap && panelR > tx ? below : top, g = fit(tx, t2, Math.min(H - 8 - o.insB, road + gap));
+    if (g.n > f.n) {
+      f = g;
+      // and where the right controls reach up beside the two, tower and timer share what is left between the thumbs
+      const room = W - colR - tx - gap; if (o.rightTop < below + lh + gap && tw + tl > room) { tw = Math.max(150, room - tl); tl = Math.max(140, Math.min(tl, room - tw)); }
+    }
   }
   const { rowH } = f, rowsShown = f.n;
   const tower = rowsShown ? { x: f.tx, y: f.ty, w: tw, h: hh + rowH * rowsShown + 4 } : null, nameCh = clamp(Math.floor((tw - 92) / 6.5), 6, 14);
-  // beside the tower (pushed right of it when they would meet), dropping its LAST / BEST rows before it meets the dash
+  // beside the tower (pushed right of it when they would meet), dropping its LAST / BEST rows before it meets the dash, and on
+  // a page too low for them over the road ahead
   const beside = (y: number, w: number, h: number): Box => {
     let x = wide ? W / 2 - w / 2 : W - pad - w;
     if (tower && wide && y < tower.y + tower.h + gap && x < tower.x + tower.w + gap) x = tower.x + tower.w + gap;
@@ -175,7 +182,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   };
   const ty2 = stack && tower ? tower.y + tower.h + gap : below;
   let timer = beside(ty2, tl, lh), compact = false;
-  if (o.laps && hitBox(timer, grow(d, gap))) { timer = beside(ty2, tl, lh1); compact = true; }
+  if (o.laps && (hitBox(timer, grow(d, gap)) || (wide && top + lh > road))) { timer = beside(ty2, tl, lh1); compact = true; }
   const lights = beside(ty2, Math.max(gw, 0), gh);
   const arrow = { x: timer.x + 22, y: timer.y + 18, ly: timer.y + 21 };
   if (wide) {
@@ -184,10 +191,11 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
     while (r >= 28 && [timer, lights, { x: panelL, y: 0, w: panelR - panelL, h: o.inset }].some(b => hitBox(mapBox(r), grow(b, gap / 2)))) r -= 4;
     return { tower, rowH, rowsShown, nameCh, timer, compact, lights, dash: d, card: null, arrow, cueIn: true, map: r >= 28 ? { cx: W - pad - r, cy: top + r, r } : null };
   }
-  const r = 56, my = timer.y + (o.laps && !compact ? 64 : timer.h) + gap + 2 + r; // under the full timer, so the first lap done moves nothing
+  // under the full timer, so the first lap done moves nothing; smaller where the road ahead (or the controls) would be under it
+  const mt = timer.y + (o.laps && !compact ? 64 : timer.h) + gap + 2, r = Math.min(56, Math.floor((Math.min(o.rightTop, road) - gap - mt) / 2));
   return {
     tower, rowH, rowsShown, nameCh, timer, compact, lights: { x: timer.x + (tl - gw) / 2, y: timer.y, w: gw, h: gh }, dash: d, card: null,
-    arrow, cueIn: true, map: my + r <= o.rightTop - gap ? { cx: W - pad - r, cy: my, r } : null,
+    arrow, cueIn: true, map: r >= 28 ? { cx: W - pad - r, cy: mt + r, r } : null,
   };
 }
 
@@ -230,13 +238,21 @@ export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t:
   const frac = P.redline > 0 ? PV.rpm / P.redline : 0, litN = Math.round(clamp((frac - .45) / .5, 0, 1) * 10);
   const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0);
   const flash = s.manual && PV.rpm > P.redline * .9 && PV.gear < P.gears.length && Math.sin(now / 60) > 0;
-  const rr = small ? 4 : 5, sp = (dw - 40) / 9;
-  for (let i = 0; i < 10; i++) {
-    hx.fillStyle = flash ? RED : i < litN ? (i < 4 ? GREEN : i < 7 ? ACCENT : RED) : 'rgba(255,255,255,.1)';
-    hx.beginPath(); hx.arc(dx + 20 + i * sp, dy + (small ? 11 : 14), rr, 0, Math.PI * 2); hx.fill();
-  }
+  const lamp = (i: number) => flash ? RED : i < litN ? (i < 4 ? GREEN : i < 7 ? ACCENT : RED) : 'rgba(255,255,255,.1)', gearInk = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
   hx.textBaseline = 'alphabetic';
-  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
+  if (dh < DASH.low) {
+    // one row (a low page upright with the gear taps): the gear, the rev lights over the two bars, the speed
+    const x0 = dx + 34, w = dw - 34 - 66, by = dy + dh / 2;
+    hx.textAlign = 'center'; hx.font = `italic 900 26px ${DF}`; hx.fillStyle = gearInk; hx.fillText(gearText(PV), dx + 18, by + 9);
+    for (let i = 0; i < 10; i++) { hx.fillStyle = lamp(i); hx.beginPath(); hx.arc(x0 + 3 + i * (w - 6) / 9, dy + 9, 3, 0, Math.PI * 2); hx.fill(); }
+    if (withBars && P.nos.cap > 0 && s.event?.type !== 'streetx') bar(hx, x0, dy + dh - 17, w, 4, PV.nos / P.nos.cap, nosColour(PV));
+    if (withBars && P.turbo) bar(hx, x0, dy + dh - 10, w, 4, PV.boost, BLUE);
+    hx.textAlign = 'right'; hx.font = `700 9px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 8, by + 8);
+    hx.font = `italic 900 22px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 8 - 24, by + 8); return;
+  }
+  const rr = small ? 4 : 5, sp = (dw - 40) / 9;
+  for (let i = 0; i < 10; i++) { hx.fillStyle = lamp(i); hx.beginPath(); hx.arc(dx + 20 + i * sp, dy + (small ? 11 : 14), rr, 0, Math.PI * 2); hx.fill(); }
+  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = gearInk;
   hx.fillText(gearText(PV), dx + dw / 2, dy + dh - (small ? 12 : 16));
   hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
   hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));

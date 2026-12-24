@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
@@ -420,6 +422,10 @@ describe('when the precompile fails', () => {
 
 describe('the Car models setting (Garage, Options)', () => {
     afterEach(async () => { (await import('./carModel')).setCarModels(true); });
+    it('is read with the other options as the world runs, not only at start: a visitor has the Options card alone, which sets no model itself', () => {
+        const scene = readFileSync(fileURLToPath(new URL('../VanillaThreeScene.tsx', import.meta.url)), 'utf8'), i = scene.indexOf('const readOptions = ');
+        expect(i).toBeGreaterThan(0); expect(scene.slice(i, scene.indexOf('\n        };', i))).toContain('setCarModels(o.models);');
+    });
     it('off: a car is built on its lofted body and no model file is asked for', async () => {
         const { setCarModels } = await import('./carModel');
         setCarModels(false);
