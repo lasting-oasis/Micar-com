@@ -8,6 +8,7 @@ import { STEP, type DriveOpts } from '../driver';
 import { axlesOf, standOn, type GroundMap } from '../surface';
 import type { RoadData } from './routes';
 import { collideCar, collideWalls, parkAI, separateAIs, stepAI, type AI } from './ai';
+import type { Rides } from './racer';
 import { touch, Traffic } from './traffic';
 import { EventRunner, updateOutrun, type ActiveEvent, type EventFx, type EventResults, type Outrun, type Racer } from './events';
 
@@ -18,6 +19,8 @@ export type StripSimOpts = {
   roads: () => RoadData[];
   /** what the wheels stand on in that zone; null or none: asphalt all over */
   ground?: () => GroundMap | null;
+  /** the cars of a race's rivals, when the player's own is not on the old model (core/rivals.ts) */
+  rides?: () => Rides | null;
   /** the zone is the hub, with its traffic; else a circuit, where it is parked */
   hub: () => boolean;
   /** the player's car is in the Strip */
@@ -48,7 +51,7 @@ export class StripSim {
   private acc = 0;
   private readonly pair: AI[] = [];
 
-  constructor(PV: Vehicle, private readonly opts: StripSimOpts) { this.runner = new EventRunner(PV, this.ais, opts.fx, opts.params, opts.roads, opts.ground); }
+  constructor(PV: Vehicle, private readonly opts: StripSimOpts) { this.runner = new EventRunner(PV, this.ais, opts.fx, opts.params, opts.roads, opts.ground, opts.rides); }
 
   /** How the player's car is driven here (Driver.stepFrame): the event has its say on the input, each wheel finds the ground it stands on, then
    *  come the walls and the cars, then everything else moves on by the same step. A drag strip is asphalt from edge to edge: its outer lanes run

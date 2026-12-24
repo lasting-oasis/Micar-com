@@ -93,6 +93,16 @@ try {
   ok(moved > 2, `the car kept going through the turn (${moved.toFixed(1)} units)`);
   ok(turned > 0.1, `A turned it left: the heading grew (${turned.toFixed(2)} rad)`);
   ok(errs.length === 0, 'no console errors on the core');
+
+  // a race: the computer's cars are on the core too, and drive off when the lights go out
+  await p.evaluate(() => window.__micar.enterStrip()); await p.waitForFunction(() => window.__micar.district() === 'strip', null, { timeout: 60000 });
+  await p.evaluate(() => { void window.__micar.startEvent('lagoons_sprint'); });
+  await p.waitForFunction(() => window.__micar.event()?.state === 'race', null, { polling: 250, timeout: 120000 });
+  const line = await p.evaluate(() => window.__micar.event().rivals);
+  ok(line.length === 3 && line.every(r => r.physics === 'core'), `the three rivals are on the core (${line.map(r => r.physics).join(', ')})`);
+  await p.waitForFunction(s => window.__micar.event().rivals.every((r, i) => r.s > s[i] + 30 && r.v > 8), line.map(r => r.s), { polling: 250, timeout: 90000 });
+  ok(true, 'all three are under way: ' + (await p.evaluate(() => window.__micar.event().rivals.map(r => r.v.toFixed(0) + ' m/s').join(', '))));
+  ok(errs.length === 0, 'no console errors in the race');
   await p.close();
 
   // 3. the same address without the switch drives the old model

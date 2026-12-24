@@ -22,6 +22,8 @@ import type { SurfaceId } from '../surface';
 import { ASSISTS, DEFAULT_PRESET, applyAssists, assistMemory, type AssistMemory, type AssistPreset, type DriverWish, type SystemsChoice } from './assists';
 import { coreModelFor, type CoreCar, type CoreCarModel } from './model';
 import { RPM, paramsFor, stepped } from './params';
+import { CoreRides } from './rivals';
+import type { Rides } from '../strip/racer';
 
 /** Fuel drawn for the same power on race fuel or E85 (the fuel-1 part), as a multiple of pump fuel's (DESIGN.md 11). */
 export const FUEL_1_FLOW = 1.3;
@@ -150,7 +152,11 @@ export class CoreDriver extends Driver {
   /** Told when a drift is asked of a car that cannot drift (the scene puts it on the banner). */
   notice: ((txt: string) => void) | null;
 
-  private readonly car: CoreCar;
+  readonly car: CoreCar;
+  /** The build it is on. */
+  state: DriveState;
+  /** The cars its rivals drive (rivals.ts). */
+  readonly rides: Rides = new CoreRides(this);
   private steerMul = 1;
   private readonly c: Controls = defaultControls();
   private readonly tel: Telemetry = createTelemetry();
@@ -168,12 +174,12 @@ export class CoreDriver extends Driver {
   private lastThrottle = 0; private lastDrift = false;
 
   constructor(car: CoreCar, spec: VehicleSpec, state: DriveState, start: { x: number; z: number; h: number },
-    extras: { actions?: Actions; notice?: (txt: string) => void; preset?: AssistPreset } = {}) {
+    extras: { actions?: Actions; notice?: (txt: string) => void; preset?: AssistPreset; /** its model, when it is not the car and build's own (a rival's power) */ core?: CoreCarModel } = {}) {
     super(spec, state, start, extras.actions);
-    this.car = car;
+    this.car = car; this.state = state;
     this.notice = extras.notice ?? null;
     if (extras.preset) this.preset = extras.preset;
-    this.core = coreModelFor(car, state.cfg.perf, state.tune);
+    this.core = extras.core ?? coreModelFor(car, state.cfg.perf, state.tune);
     this.s = createVehicle(this.core.model);
     this.launch = bestLaunch(this.core.model);
     this.steerMul = steerMulOf(state);
@@ -198,7 +204,7 @@ export class CoreDriver extends Driver {
   /** New parts or tune: the car keeps its place, speed and gear (DESIGN.md 13; world/driver.ts rebuild). */
   override rebuild(spec: VehicleSpec, state: DriveState): void {
     const next = coreModelFor(this.car, state.cfg.perf, state.tune), V = this.V;
-    this.steerMul = steerMulOf(state);
+    this.steerMul = steerMulOf(state); this.state = state;
     if (next === this.core) return;
     const old = this.s;
     this.core = next;

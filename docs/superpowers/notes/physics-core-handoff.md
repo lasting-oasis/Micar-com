@@ -13,7 +13,7 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 4 Same bits everywhere, CI | Done: one hash in Node, Chromium, Firefox and WebKit, 6 to 9 µs a step (Physics workflow on 8b1eb7b) |
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
 | 6 The gaps, engine side | Done: split grip, surfaces, ride, heat and wear, contact, standing handling tests |
-| 7 In the game, behind the switch | Done for the player's car. Rivals still drive the old model (below) |
+| 7 In the game, behind the switch | Done: the player's car, the rivals and the drag opponents |
 | 8 A real identity for each car | Done: engine, drive, gearbox, and what the EPA measured on 970 of 1,072 engines (power, weight, gearing, road load) |
 
 The live game is on the old physics. With the switch off the game builds the old `Driver` exactly as before. `packages/engine/src/simulated.ts`
@@ -41,9 +41,15 @@ came along because a test here reads it; it is not exported.
   the new model never replaces a classic best. The server pays it as before and keeps it out of its bests; the device keeps it.
 - `LabWorld({ core: car })` drives any event on it; `core/race.test.ts` does.
 
-**Known limits.** Rivals and drag opponents still drive the old model, on a portrait of the player's car (`params.ts`: its power, mass, gears and tyre
-grip). With the lab's test driver the new car came first or second in nine of nine races (three cars, three events). In a straight line it beats its portrait by 0.33 s over a
-quarter mile (middle of 63 cars; from 1 s behind to 2.9 s ahead, the heavy all-wheel-drive cars most). The Garage's stat panel and dyno still show the old
+- **Rivals** (`rivals.ts`): each has a `CoreDriver` of its own on the player's car, with the Standard aids. The driver is the old one (`strip/racer.ts`: line, passing,
+  mistakes); a `Ride` tells it how this car steers, how much it holds and what the pedal can do. Same rules as before: the player's car on its first tyres and brakes,
+  power by stage; a drag opponent has the whole build. Sixty laps at stage 5 (six cars, ten circuits): 2 wall touches, no resets, 5 s of 9 hours off the road.
+  The driver allows for the angle a car takes in a fast bend from the bend, not from the car: steering by the measured angle swung them off the road.
+- **Slipstream:** you and the rivals tow each other (`CoreRides.tow`). Traffic and people in a challenge give no tow.
+- Results carry `core-2`: bests set on the new model against the old rivals are kept apart.
+
+**Known limits.** Contact is still the game's own. Rivals' cars show no heat or wear, whatever your aids. The outrun's rival and the traffic drive as they always did. With the
+lab's test driver (80% of the grip) stage 1 rivals finish 20 to 40 s behind over a sprint or two laps, stage 3 rivals 2 to 8 s. Nobody has yet played it to say if that is hard enough. The Garage's stat panel and dyno still show the old
 model's figures. Server prize rules are untouched. The other branch's Garage bench and core rivals were written for the old race code and were left there.
 
 ## Against Pool's research (`physics-research.md`)
@@ -69,7 +75,7 @@ switch instead of into the old code.
 | Gap | Now |
 | --- | --- |
 | 1 Identity per car | Done, on measured figures for 9 engines in 10. Tyres, brakes, torque curves and gear steps are still by class |
-| 2 In the game | Player's car done, behind the switch. Rivals and the Garage panel are not |
+| 2 In the game | Player's car and rivals done, behind the switch. The Garage panel is not |
 | 3 Split-grip braking | Full stop from 60 mph, hands off: 4 to 12 degrees on all 16 cars (was 32 to 112); with a steering correction 5.3 at most |
 | 4 Surfaces | 14 named ones (`surfaces.ts`), with wet, loose and snow grip per tyre. The game uses four; it has no rain |
 | 5 Standing handling tests | Done, all 16 cars (`handling.test.ts`); frame rates in the game's tests |
@@ -78,10 +84,10 @@ switch instead of into the old code.
 | 8 Launches | **Open.** Automatics about 10% quick to 60. Needs a published converter inertia |
 | 9 EV braking | Done: the pedal regenerates first |
 | 10 Suspension limits, setup | Done: travel, bump stops, camber, pressure. **Toe is still not modelled** |
-| 11 Contact and slipstream | In the package (`contact.ts`). The game keeps its own contact, which works on the new car; slipstream is not wired |
+| 11 Contact and slipstream | Slipstream is in the game. The game keeps its own contact, which works on the new car |
 | 12 Heat and wear | Done (`wear.ts`), Pure only. The parts exam's 12 misses stand (`EXAM.md`) |
 
-**Next, in order of worth:** rivals on the core (then slipstream, which needs both cars on it); the Garage panel; a tyre
+**Next, in order of worth:** the Garage panel; a tyre
 temperature readout, then heat in every preset.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the

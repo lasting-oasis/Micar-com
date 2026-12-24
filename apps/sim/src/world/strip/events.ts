@@ -19,7 +19,7 @@ import { GhostRecorder } from './ghost';
 import { cutsOf, Splits, type Secs } from './splits';
 import { bodyOf, makeAI, parkAI, zoneWallHash, type AI } from './ai';
 import { courseOf } from './course';
-import { bump, Pack, seat } from './racer';
+import { bump, Pack, seat, type Ride, type Rides } from './racer';
 import { zoneRoads } from './zone';
 import { axlesOf, standOn, type GroundMap } from '../surface';
 import { onLoop } from './traffic';
@@ -65,7 +65,7 @@ export type NetField = {
   goAt(): number | null;
   now(): number;
 };
-export type DragCar = { V: Vehicle; m: unknown; lane: number; s: number; ft: number | null; react: number; rt: number | null; name: string; crash: boolean; estimated?: boolean };
+export type DragCar = { V: Vehicle; /** its car, when it is not the old model's */ ride?: Ride; m: unknown; lane: number; s: number; ft: number | null; react: number; rt: number | null; name: string; crash: boolean; estimated?: boolean };
 export type DragTraffic = { A: AI; s: number; lane: number; v: number };
 export type ActiveEvent = {
   ev: EventDef; route: Route; laps: number; type: EventType; state: 'count' | 'race' | 'done'; t: number; time: number;
@@ -158,15 +158,17 @@ export class EventRunner {
   active: ActiveEvent | null = null;
   /** ms: how far behind the clock the step being run is */
   private lag = 0;
+  /** where this race's rivals got their cars (null: the old model) */
+  private riding: Rides | null = null;
   /** the player's path since the last update: where the car was last seen, the seconds its steps covered, the gates it went over; how far along it is for the exits; its throttle on the grid; the leg of the circuit it is on, for R */
   private readonly at = { x: 0, z: 0 }; private tau = 0; private readonly hits: { s: number; tau: number; lap: boolean; mark?: Slip['marks'][number] }[] = []; private sx = 0; private thr = 0; private readonly leg = new Leg();
-  constructor(public PV: Vehicle, public ais: AI[], public fx: EventFx, public playerParams: () => Params, public roads: () => RoadData[] = () => HUB.roads, /** what the rivals' wheels stand on, as the player's do (sim.ts) */ private ground: () => GroundMap | null = () => null) {}
+  constructor(public PV: Vehicle, public ais: AI[], public fx: EventFx, public playerParams: () => Params, public roads: () => RoadData[] = () => HUB.roads, /** what the rivals' wheels stand on, as the player's do (sim.ts) */ private ground: () => GroundMap | null = () => null, /** the rivals' cars, when the player's is not on the old model */ private rides: () => Rides | null = () => null) {}
 
   /** `round`: which rivals a drift meets (the same ones, sliding the same, until it changes); `slot`: the grid place of a solo race (the best run's, so that the two compare; none: any). */
   start(ev: EventDef, opts: { quick?: boolean; net?: NetField; round?: number; slot?: number; falseStart?: boolean; /** close racing: a rival far ahead of the player eases off, one far behind tries harder (racer.ts); off unless asked for, so in the lab and the tests */ close?: boolean } = {}): void {
     const PV = this.PV, fx = this.fx;
     if (this.active) this.cleanup();
-    const route = routeFor(ev.id);
+    const route = routeFor(ev.id), rides = opts.net ? null : this.rides(); rides?.start(); this.riding = rides;
     const a: ActiveEvent = this.active = { ev, route, laps: ev.laps || 1, type: ev.type, state: 'count', t: 3.6, time: 0, racers: [], pS: 0, pMax: 0, pLap: 0, pCp: 1, wrong: 0, pFt: null, results: null, quick: !!opts.quick, retT: 0, fail: null, target: 0, outcome: null, why: null, gates: [], line: null,
       drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, keptS: 0, over: 0, clear: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
     const net = a.net, within = (slot: number, n: number) => clamp(Math.floor(slot) || 0, 0, n - 1), laneOf = (slot: number) => NET_LANES[within(slot, 4)];
@@ -187,9 +189,9 @@ export class EventRunner {
       else for (const li of slots) {
         if (li === my) continue;
         // your own car, with a little less power in the first stage and a little more in the last: what a bottle makes up for. A car with a motor takes none: it meets its equals
-        const P = { ...this.playerParams() }, k = Math.min(P.motor ? .92 + .01 * st : 2, .86 + .05 * st) + rnd() * .06; P.tqMul *= k; P.peakT *= k; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
+        const P = { ...this.playerParams() }, k = Math.min(P.motor ? .92 + .01 * st : 2, .86 + .05 * st) + rnd() * .06; P.tqMul *= k; P.peakT *= k; const ride = rides?.drag(k), AV = ride ? ride.V : makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir); if (ride) rides!.stage(ride);
         const m = fx.spawnRacerMesh(randomCfg());
-        a.drag.ai.push({ V: AV, m, lane: li, s: 0, ft: null, react: .15 + rnd() * .4, rt: null, name: AI_NAMES[(li * 2 + rnd() * 2) | 0], crash: false });
+        a.drag.ai.push({ V: AV, ride, m, lane: li, s: 0, ft: null, react: .15 + rnd() * .4, rt: null, name: AI_NAMES[(li * 2 + rnd() * 2) | 0], crash: false });
       }
       // lane traffic only on an event that allows it (every library event is noTraffic: closed circuits)
       const tr = ev.noTraffic ? [] : this.ais.filter(A => A.kind === 'traffic').slice(0, 6); let s = 70;
@@ -210,7 +212,7 @@ export class EventRunner {
         if (ev.type === 'drift') { const k = a.racers.length; A.plan = planDrift(route, st, driftSeed(ev.id, st, a.round, k), (k + a.round) % DRIFT_RANK.length); }
         a.racers.push(A); this.ais.push(A);
       }
-      if (!net) { const road = zoneRoads({ kind: 'track', track: trackLoaded(trackOfEvent(ev.id))! })[0]; a.close = !!opts.close; a.pack = new Pack(courseOf(route, road.width, roadRoute(road)), a.racers.map(R => seat(R, PV.P, st)), { catchUp: a.close, ground: V => standOn(V, this.ground(), axlesOf(V.P)) }); }
+      if (!net) { const road = zoneRoads({ kind: 'track', track: trackLoaded(trackOfEvent(ev.id))! })[0]; a.close = !!opts.close; a.pack = new Pack(courseOf(route, road.width, roadRoute(road)), a.racers.map(R => seat(R, PV.P, st, rides)), { catchUp: a.close, ground: V => standOn(V, this.ground(), axlesOf(V.P)) }); }
     }
     a.pS = mine ? mine.s : routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.keptS = a.pS; a.drift.far = a.pS;
     this.at.x = PV.x; this.at.z = PV.z; this.tau = 0; this.sx = a.pS; this.hits.length = 0;
@@ -383,7 +385,7 @@ export class EventRunner {
     const missed = raw - next > 14, behind = !a.route.loop && a.pS <= 0 && a.startX != null && Math.hypot(this.PV.x - a.startX, this.PV.z - a.startZ!) > 14; a.wrong = missed || ((a.pMax - a.pS > 14 || behind) && this.goingBack()) ? a.wrong + dt : 0;
     if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner(missed ? 'Checkpoint missed' : 'Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
     // racers: at their wheels, and moved apart as bodies are when one runs into another
-    a.pack?.step(dt, { V: this.PV, s: a.pS }); if (a.pack) bump(a.racers);
+    a.pack?.step(dt, { V: this.PV, s: a.pS }); if (a.pack) { bump(a.racers); this.riding?.tow(); }
     for (const R of a.racers) {
       if (R.done) continue;
       if (R.remote) continue; // a person: placed from the network once a frame (people)
@@ -453,7 +455,7 @@ export class EventRunner {
     const n = dt > 0 ? Math.max(1, Math.round(dt / STEP)) : 0, h = n ? dt / n : 0;
     for (const o of d.ai) for (let i = 0; i < n && o.ft == null; i++) {
       const AV = o.V, s0 = o.s; o.react -= h; const I: Input = Object.assign({}, NO_INPUT, { fwd: o.react <= 0 ? 1 : 0, manual: true, shiftUp: AV.rpm > AV.P.redline * .95 && AV.shift <= 0, nos: o.s > 60 && AV.gear >= 3 }); if (I.fwd && o.rt == null) o.rt = us(a.time - dt + i * h);
-      stepVehicle(AV, I, h, false); AV.h = d.dir; AV.v = 0; AV.w = 0; AV.vx = d.fwd[0] * AV.u; AV.vz = d.fwd[1] * AV.u; o.s = this.dragS(AV.x, AV.z);
+      if (o.ride) o.ride.step(AV, o.react <= 0 ? I : { ...I, fwd: 1 }, h, o.react > 0); else stepVehicle(AV, I, h, false); AV.h = d.dir; AV.v = 0; AV.w = 0; AV.vx = d.fwd[0] * AV.u; AV.vz = d.fwd[1] * AV.u; o.s = this.dragS(AV.x, AV.z);
       AV.x = p0.x + d.fwd[0] * o.s + d.right[0] * DRAG_LANES[o.lane]; AV.z = p0.z + d.fwd[1] * o.s + d.right[1] * DRAG_LANES[o.lane];
       if (o.s >= a.route.len) o.ft = us(a.time - dt + (i + (a.route.len - s0) / (o.s - s0)) * h);
     }
@@ -496,7 +498,7 @@ export class EventRunner {
     for (const R of a.racers) { const i = this.ais.indexOf(R); if (i >= 0) this.ais.splice(i, 1); this.fx.disposeMesh(R.m); }
     for (const o of a.drag.ai) this.fx.disposeMesh(o.m);
     for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.parked = false; A.trip = undefined; A.rest = 0; } A.hold = false; } // the traffic sets off again (traffic.ts), out of a portal
-    this.fx.placeCp(null); this.fx.banner(''); this.active = null;
+    this.riding?.start(); this.riding = null; this.fx.placeCp(null); this.fx.banner(''); this.active = null;
     this.onCleanup?.();
   }
   quit(): void { this.cleanup(); this.toRoad(); }

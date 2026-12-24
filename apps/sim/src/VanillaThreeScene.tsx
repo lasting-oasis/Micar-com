@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { inGateway } from './scene/world/gateway';
 import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
-import { driverKind, keepCoreReady, makeDriver, physicsOf, shiftCue } from './world/core';
+import { driverKind, keepCoreReady, makeDriver, physicsOf, ridesOf, shiftCue } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -828,6 +828,7 @@ export function VanillaThreeScene() {
             ghost: () => getOptions().ghost,
             lent: () => drivingLoan,
             held: () => paused,
+            rides: () => ridesOf(driver),
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
@@ -1452,7 +1453,7 @@ export function VanillaThreeScene() {
             /** the paint one of your cars wears outside the Garage; null while it is not drawn */
             paint: (carId: string): string | null => { const m = carBodies[carId]?.material as THREE.MeshStandardMaterial | undefined; return m ? '#' + m.color.getHexString() : null; },
             /** the live event, if any: its id, state ('count' | 'race' | 'done') and whether results are in */
-            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
+            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, rivals: a.pack?.cars.map(M => ({ s: M.A.s, v: M.V.u, physics: M.ride.kind })) ?? [], results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
             /** the ids of the other players drawn in the Strip */
             stripPlayers: () => Object.keys(stripTags),
             /** the mounted circuit as drawn (the smoke): its id, trk_* meshes and whether the asphalt has its picture */

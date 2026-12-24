@@ -6,7 +6,7 @@ import { seedWorld } from '../random';
 import { makeAI, setWallZone } from '../strip/ai';
 import { routeFor, trackLoaded, trackOfEvent } from '../strip/district';
 import { courseOf, sample } from '../strip/course';
-import { bump, Pack, seat, type PackOpts, type Rival } from '../strip/racer';
+import { bump, Pack, seat, type PackOpts, type Rides, type Rival } from '../strip/racer';
 import { roadRoute } from '../strip/routes';
 import { zoneGround, zoneRoads, zoneWalls, type Zone } from '../strip/zone';
 import { axlesOf, standOn } from '../surface';
@@ -22,10 +22,10 @@ export function envelope(P: Params): (v: number) => number {
   return v => { const q = Math.min(55, Math.max(7.5, v)) / 2.5, i = Math.floor(q), t = q - i, at = (j: number) => Math.max(...[j - 1, j, j + 1].map(k => best.get(k * 2.5) ?? 0)); return (at(i) + (at(i + 1) - at(i)) * t) * P.mu * (9.81 + P.downK * v * v / P.mass); };
 }
 export type Seat = { stage: number; s0: number; o: number; P?: Params };
-export function field(id: string, seed: number, who: Seat[], opts?: PackOpts) {
+export function field(id: string, seed: number, who: Seat[], opts?: PackOpts, rides: Rides | null = null) {
   const t = trackLoaded(trackOfEvent(id))!, zone: Zone = { kind: 'track', track: t }, ground = zoneGround(zone), route = routeFor(id), c = courseOf(route, t.centre.width, roadRoute(zoneRoads(zone)[0])); setWallZone(zoneWalls(zone)); seedWorld(seed);
-  const cars = who.map((w, i) => { const s = w.s0, A = makeAI({ kind: 'racer', route, name: 'r' + i, x: sample(c, c.x, s) - sample(c, c.tz, s) * w.o, z: sample(c, c.z, s) + sample(c, c.tx, s) * w.o, h: Math.atan2(sample(c, c.tx, s), sample(c, c.tz, s)) }); A.s = s; return seat(A, w.P ?? STOCK, w.stage); });
-  const pack = new Pack(c, cars, { ground: V => standOn(V, ground, axlesOf(V.P)), ...opts }), list = cars.map(M => M.A); return { c, route, cars, list, pack, step: (me: Parameters<Pack['step']>[1] = null) => { pack.step(H, me); return bump(list); } };
+  const cars = who.map((w, i) => { const s = w.s0, A = makeAI({ kind: 'racer', route, name: 'r' + i, x: sample(c, c.x, s) - sample(c, c.tz, s) * w.o, z: sample(c, c.z, s) + sample(c, c.tx, s) * w.o, h: Math.atan2(sample(c, c.tx, s), sample(c, c.tz, s)) }); A.s = s; return seat(A, w.P ?? STOCK, w.stage, rides); });
+  const pack = new Pack(c, cars, { ground: V => standOn(V, ground, axlesOf(V.P)), ...opts }), list = cars.map(M => M.A); return { c, route, cars, list, pack, step: (me: Parameters<Pack['step']>[1] = null) => { pack.step(H, me); const hit = bump(list); rides?.tow(); return hit; } };
 }
 export const grid = (stage: number): Seat[] => [{ stage, s0: 0, o: -3 }, { stage, s0: 0, o: 3 }, { stage, s0: -8, o: -3 }];
 /** steps until every one of them is `to` metres along; s */

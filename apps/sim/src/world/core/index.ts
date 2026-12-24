@@ -6,6 +6,7 @@ import { Driver, type DriveState } from '../driver';
 import { onOptions } from '../options';
 import type { VehicleSpec } from '../physics';
 import { PHYSICS } from '../rules';
+import type { Rides } from '../strip/racer';
 import type { CoreCar } from './model';
 import { assistsChosen, coreChosen, corePhysics, type DrivingMode } from './switch';
 
@@ -36,6 +37,9 @@ export function driverKind(d: Driver | null | undefined): DrivingMode | null {
 
 /** The physics this car's results are set under (rules.ts stampNow). */
 export const physicsOf = (d: Driver | null | undefined): string => core?.isCoreDriver(d) ? corePhysics(d.preset) : PHYSICS;
+
+/** The cars of this car's rivals: on the core as it is, or null for the old model's. */
+export const ridesOf = (d: Driver | null | undefined): Rides | null => core?.isCoreDriver(d) ? d.rides : null;
 
 /** Whether the shift light may show (driver.ts shiftCue): on the old model, whenever the driver shifts by hand. */
 export const shiftCue = (d: Driver | null, manual: boolean): boolean => core ? core.shiftCue(d, manual) : manual;

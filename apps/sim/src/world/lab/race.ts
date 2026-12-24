@@ -66,7 +66,7 @@ export class LabWorld {
     const note = (text: string) => { this.notes.push({ tick: this.D.ticks, text }); this.rec?.note('race', text[0] === '~' ? 'sound' : 'says', 0, text.replace(/^~/, '')); };
     this.S = new StripSim(this.D.V, {
       fx: { banner: t => { if (t) note(t); }, sfx: n => { note('~' + n); }, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: (kind, v, why) => { this.rec?.hold(kind === 'line'); this.rec?.note(kind === 'finish' ? 'me' : 'race', kind, v, why); }, stage: () => o.stage ?? 1, styleRating: () => 0 },
-      params: () => this.D.V.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', entered: () => true,
+      params: () => this.D.V.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', rides: () => this.D instanceof CoreDriver ? this.D.rides : null, entered: () => true,
       onResults: r => { this.results.push(r); this.doneAt = this.D.ticks; this.rec?.note('race', 'results', r.pos, r.failed ?? undefined); },
     });
     this.opts = { drift: this.drift, fuel: () => this.tank, burn: () => {}, held: () => this.S.runner.active?.state === 'count', ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, this.opts.drift, this.tank <= 0); return this.S.drive.map(I, dt); } };
