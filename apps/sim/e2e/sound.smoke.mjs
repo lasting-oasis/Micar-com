@@ -66,8 +66,13 @@ const mix = async (browser) => {
   await page.addScriptTag({ content: code, type: 'module' }); await page.waitForFunction(() => window.BENCH);
   const r = await page.evaluate(async (facts) => {
     const { play, car } = window.BENCH, SR = 48000, from = 1.5 * SR, pw = (d, a = from) => { let s = 0; for (let i = a; i < d.length; i++) s += d[i] * d[i]; return s / (d.length - a); }, dB = x => 10 * Math.log10(x + 1e-24), all = r => pw(r.L) + pw(r.R);
-    /** where the middle of a noise's energy lies (Hz) */
-    const centre = d => { const n = 16384; let num = 0, den = 0; for (let k = 20; k < 6000; k += 40) { const w = 2 * Math.PI * k / SR; let re = 0, im = 0; for (let i = 0; i < n; i++) { re += d[from + i] * Math.cos(w * i); im += d[from + i] * Math.sin(w * i); } const e = re * re + im * im; num += e * k; den += e; } return num / den; };
+    /** where the middle of a noise's energy lies (Hz), 20 to 6000: from every line of its spectrum, as a few of them say something else each time */
+    const centre = d => {
+      const n = 65536, re = Float64Array.from(d.subarray(from, from + n)), im = new Float64Array(n); let num = 0, den = 0;
+      for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) [re[i], re[j]] = [re[j], re[i]]; }
+      for (let len = 2; len <= n; len *= 2) for (let h = len / 2, k = 0; k < h; k++) { const a = -2 * Math.PI * k / len, c = Math.cos(a), s = Math.sin(a); for (let i = k; i < n; i += len) { const j = i + h, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; } }
+      for (let i = Math.ceil(20 * n / SR); i < 6000 * n / SR; i++) { const e = re[i] ** 2 + im[i] ** 2; num += e * i * SR / n; den += e; } return num / den;
+    };
     const out = { bad: 0, nodes: 0 }, go = async o => { const r = await play({ facts, V: car(), ...o }); out.bad += r.bad; out.nodes = Math.max(out.nodes, r.nodes); return r; }, quiet = { volEngine: 0 };
     const rival = (pan, more) => ({ id: 1, x: -10 * pan / .85, z: Math.sqrt(100 - (10 * pan / .85) ** 2), vx: 0, vz: 0, engine: null, rpm: 5200, load: 1, ...more }), one = c => ({ vols: quiet, cars: [c], secs: 2.5 });
     const sides = async pan => { const r = await go(one(rival(pan))); return dB(pw(r.R)) - dB(pw(r.L)); }; out.far = await sides(.85); out.near = await sides(.4); out.left = await sides(-.4);
@@ -75,7 +80,7 @@ const mix = async (browser) => {
     const side = [{ id: 1, x: -2.5, z: 0, vx: 0, vz: 0, engine: null, rpm: 5500, load: 0 }], braking = { u: 30, rpm: 5500 }; out.coasting = dB(pw((await go({ vols: quiet, cars: side })).R)); out.wind = dB(pw((await go({ vols: quiet, V: car(braking) })).R)); const pass = await go({ V: car(braking), cars: side }); out.pass = dB(pw(pass.R)) - dB(pw(pass.L));
     const wide = await go(one(rival(.85))), mono = await go({ ...one(rival(.85)), vols: { ...quiet, mono: true } }); out.mono = dB(all(mono)) - dB(all(wide)); out.same = mono.L.every((v, i) => v === mono.R[i]);
     const hum = await go(one(rival(0, { engine: 'electric' }))); out.hum = dB(all(hum)) - dB(all(await go(one(rival(0)))));
-    const tyre = async (only, V) => centre((await go({ vols: quiet, only, V: car(V) })).L); out.scrub = await tyre('ftg', { u: 25, delta: .35 }); out.slide = await tyre('rtg', { u: 20, hand: true }); out.lock = await tyre('ftg', { u: 25, brk: 1, spinF: 1 });
+    const tyre = async (only, V) => centre((await go({ vols: quiet, only, secs: 3, V: car(V) })).L); out.scrub = await tyre('ftg', { u: 25, delta: .35 }); out.slide = await tyre('rtg', { u: 20, hand: true }); out.lock = await tyre('ftg', { u: 25, brk: 1, spinF: 1 });
     for (const [k, night] of [['day', false], ['night', true]]) { const l = []; for (const V of [{ rpm: 2500, thr: 0 }, { rpm: 6500, thr: 1, Fdrive: 1e5 }]) l.push(dB(all(await go({ vols: { night }, V: car({ ...V, redline: 7000 }) })))); out[k] = l; }
     await go({ vols: { night: true, mono: true }, V: car({ u: 25, delta: .35, rpm: 5000, thr: 1 }), cars: [rival(.85), rival(-.4, { id: 2 }), rival(0, { id: 3, z: 40 })] });
     return out;
@@ -93,21 +98,21 @@ const mix = async (browser) => {
 
 /** In the page, before any of its own code: what feeds which node, which sources play, and what reaches the speakers. */
 const spy = () => {
-  const B = BaseAudioContext.prototype, N = AudioNode.prototype, { createChannelSplitter, createAnalyser } = B, { connect, disconnect } = N, fed = new Map(), playing = new Set(), lasting = new Set(), /** each rival's place between the ears, and what is heard of what goes in there */ each = new Map();
+  const B = BaseAudioContext.prototype, N = AudioNode.prototype, { createChannelSplitter, createAnalyser, createDelay } = B, { connect, disconnect } = N, fed = new Map(), playing = new Set(), lasting = new Set(), /** each rival's place between the ears, and what is heard of what goes in there */ each = new Map();
   /** `hushed`: when the page last called off what a sound was still to do (to end it now, or to go on after a pause); `loudAt`: when anything louder than -80 dB last came out (s, the output's clock); `gap`: the longest time nobody looked */
   const S = window.__sound = { made: 0, hushed: 0, loudAt: 0, last: null, gap: 0, most: { nodes: 0, voices: 0, bad: 0, looks: 0 } }; let ctx, ears = null, setup = false, looked = Infinity;
   for (const k of Object.getOwnPropertyNames(B)) if (/^create/.test(k)) { const f = B[k]; B[k] = function (...a) { const n = f.apply(this, a); if (n instanceof AudioNode) { S.made++; if (setup) lasting.add(n); } return n; }; }
   window.AudioContext = class extends AudioContext { constructor(...a) { super(...a); ctx = this; setup = true; setTimeout(() => { setup = false; }, 0); } }; // what is made together with it stays
   window.AudioWorkletNode = class extends AudioWorkletNode { constructor(...a) { super(...a); S.made++; lasting.add(this); } };
-  const listen = () => { const split = createChannelSplitter.call(ctx, 2); ears = { split, sides: [0, 1].map(i => { const a = createAnalyser.call(ctx); a.fftSize = 32768; connect.call(split, a, i); return a; }) }; };
+  const listen = () => { const split = createChannelSplitter.call(ctx, 2); ears = { split, sides: [0, 1].map(i => [0, 1, 2, 3].map(k => { const w = createDelay.call(ctx, 2), a = createAnalyser.call(ctx); a.fftSize = 32768; w.delayTime.value = k * .65; connect.call(split, w, i); connect.call(w, a); return a; })) }; };
   N.connect = function (to, ...r) { if (to instanceof StereoPannerNode) { const e = createAnalyser.call(ctx); e.fftSize = 32768; connect.call(this, e); each.set(to, e); } if (to === ctx?.destination) { if (!ears) listen(); connect.call(this, ears.split); } if (to instanceof AudioNode) fed.set(to, (fed.get(to) ?? new Set()).add(this)); return connect.call(this, to, ...r); };
   N.disconnect = function (...to) { for (const [n, from] of fed) if (!to.length || to[0] === n) from.delete(this); if (to[0] === ctx?.destination) disconnect.call(this, ears.split); return disconnect.apply(this, to); };
   for (const C of [AudioScheduledSourceNode, AudioBufferSourceNode]) { const start = C.prototype.start; C.prototype.start = function (...a) { playing.add(this); this.addEventListener('ended', () => playing.delete(this)); return start.apply(this, a); }; }
   const cancel = AudioParam.prototype.cancelScheduledValues; AudioParam.prototype.cancelScheduledValues = function (...a) { S.hushed = ctx.currentTime; return cancel.apply(this, a); }; // the first thing a hush does (audio.ts silence), and coming back from one
-  // ten looks a second, as many as the page's frames leave room for. A node counts while something that plays feeds it; each look sees the last .68 s of what came out
+  // ten looks a second, as many as the page's frames leave room for. A node counts while something that plays feeds it; each look sees the last .68 s of what came out, and after a slow frame as far back as the look before it: up to 2.6 s
   setInterval(() => {
     if (!ears || !window.__micar) return; const now = ctx.currentTime, d = new Float32Array(32768), here = new Set(), lives = n => lasting.has(n) || playing.has(n) || [...fed.get(n) ?? []].some(lives), walk = n => { for (const f of fed.get(n) ?? []) if (!here.has(f) && lives(f)) { here.add(f); walk(f); } }; walk(ctx.destination);
-    let bad = 0; const side = ears.sides.map(a => { a.getFloatTimeDomainData(d); let s = 0; d.forEach((v, i) => { if (!(Math.abs(v) <= 1)) bad++; else { s += v * v; if (Math.abs(v) > 1e-4) S.loudAt = Math.max(S.loudAt, now - (d.length - i) / ctx.sampleRate); } }); return 10 * Math.log10(s / d.length + 1e-24); });
+    let bad = 0; const side = ears.sides.map(late => { let s = 0; for (const [k, a] of late.entries()) if (!k || now - looked > .6 * k) { a.getFloatTimeDomainData(d); d.forEach((v, i) => { if (!(Math.abs(v) <= 1)) bad++; else { if (!k) s += v * v; if (Math.abs(v) > 1e-4) S.loudAt = Math.max(S.loudAt, now - k * .65 - (d.length - i) / ctx.sampleRate); } }); } return 10 * Math.log10(s / d.length + 1e-24); });
     const next = n => { for (const [to, from] of fed) if (from.has(n)) return to; }, rivals = []; for (const [n, e] of each) if (!here.has(n)) each.delete(n); else { let s = 0, g = 1; e.getFloatTimeDomainData(d); for (const v of d) s += v * v; for (let q = next(n); q && q !== ctx.destination; q = next(q)) g *= q.gain?.value ?? 1; rivals.push(10 * Math.log10(g * g * s / d.length + 1e-24)); }
     const l = { t: now, nodes: here.size, playing: playing.size, made: S.made, side, rivals, hushed: S.hushed, loudAt: S.loudAt, voices: window.__micar.audioVoices?.() ?? [], levels: window.__micar.audioLevels() }, m = S.most;
     S.gap = Math.max(S.gap, now - looked); looked = now; l.gap = S.gap; S.last = l; m.nodes = Math.max(m.nodes, l.nodes); m.voices = Math.max(m.voices, l.voices.length); m.bad += bad; m.looks++;
@@ -130,7 +135,7 @@ const race = async (browser) => {
   // turned round on the spot, what was on the left is on the right
   const aside = l => l.voices.find(v => Math.abs(v.pan) > .15 && v.gain > .1), before = await heard(aside), one = before && aside(before); ok(one, 'one is to a side'); await G(() => { const p = window.__micar.pose(); window.__micar.place(p.x, p.z, p.rotY + Math.PI); });
   const it = l => l.voices.find(v => v.id === one.id), after = await heard(l => it(l) && it(l).pan * one.pan < 0, 20000); ok(after, `turned round, it is on the other side: ${one.pan.toFixed(2)}, then ${after ? it(after).pan.toFixed(2) : '?'} (-1 left, 1 right)`);
-  const still = await paused(); ok(still && still.gap < .68 && still.loudAt > still.hushed && still.loudAt - still.hushed <= .5 && !still.voices.length && still.levels.every(v => v === 0), `a pause: silent ${still ? ((still.loudAt - still.hushed) * 1000).toFixed(0) : '?'} ms after it begins (a look every ${still ? (still.gap * 1000).toFixed(0) : '?'} ms at least)`);
+  const still = await paused(); ok(still && still.gap < 2.6 && still.loudAt > still.hushed && still.loudAt - still.hushed <= .5 && !still.voices.length && still.levels.every(v => v === 0), `a pause: silent ${still ? ((still.loudAt - still.hushed) * 1000).toFixed(0) : '?'} ms after it begins (a look every ${still ? (still.gap * 1000).toFixed(0) : '?'} ms at least)`);
   // the options are heard at once, in the pause menu
   await g.getByRole('button', { name: 'Options' }).click(); for (const id of ['mono', 'night']) await g.locator(`[data-opt=${id}]`).click(); const both = await heard(l => l.nodes === still.nodes + 3, 10000); ok(both, `one speaker and the quiet room are put in as they are chosen: ${still.nodes} nodes, then ${both?.nodes}`); await g.keyboard.press('Escape'); await g.waitForTimeout(300); await g.keyboard.press('Escape');
   let l = await heard(two); ok(l, 'after the pause the rivals are back');
