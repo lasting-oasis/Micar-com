@@ -8,9 +8,11 @@
 // both back before the line: the race goes on in the same car and is settled once. Last a guest's race that the server forgot in
 // between: it is driven to its end, and the card says what became of it; Restart in the middle of one leads to the lobby, not
 // into a race that nobody would pay; free practice, which asks nothing of the server, goes on through a restart to its card. And
-// an account that is opened on another device: the page that had it says so, and one button brings it back.
-// PAGE_LANG=es: in Spanish. PORT: default 3390. ONLY=paid,guest,places: some of its three parts (the signed-in driver, the
-// guests, the other device), which need nothing from each other. Screenshots go to e2e/out/.
+// an account that is opened on another device: the page that had it says so, and one button brings it back. And one that was
+// signed out in another window just as its driver crossed the line here: the page is a guest's, says so where it can be read,
+// and has nothing of the driver before left on it; their result is kept for them, and paid when they sign in again.
+// PAGE_LANG=es: in Spanish. PORT: default 3390. ONLY=paid,guest,places,hands: some of its four parts (the signed-in driver, the
+// guests, the other device, the page that changes hands), which need nothing from each other. Screenshots go to e2e/out/.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,10 +29,10 @@ const dir = mkdtempSync(path.join(tmpdir(), 'micar-settle-')), dist = path.join(
 const up = () => startServer({ MAGIC_SECRET: SECRET, RESEND_API_KEY: 'none', MAGIC_FROM: 'none', RESEND_API_URL: 'http://127.0.0.1:9/' }, dir);
 const ok = (c: unknown, m: string) => { if (!c) throw new Error('ASSERT: ' + m); console.log('ok  ' + m); };
 const said = (key: string) => (ONLINE_STRINGS as Record<string, { en: string; es: string }>)[key][LANG];
-/** The one account on the server's disk: its money, its paid runs, and whether it is driving one. */
-const disk = () => {
-  const a = Object.values(JSON.parse(readFileSync(path.join(dir, 'data/gameState.json'), 'utf8')).accounts)[0] as any;
-  return { id: a.id as string, money: a.player.money as number, runs: (a.runs ?? []).length as number, open: !!a.openRun };
+/** The account of `mail` on the server's disk: its money, its paid runs, and whether it is driving one. */
+const disk = (mail = 'settle@example.invalid') => {
+  const a = Object.values<any>(JSON.parse(readFileSync(path.join(dir, 'data/gameState.json'), 'utf8')).accounts).find(x => x.identities.some((i: any) => i.email === mail));
+  return { id: a.id as string, money: a.player.money as number, runs: (a.runs ?? []).length as number, /** what the last one brought */ cash: (a.runs?.at(-1)?.cash ?? 0) as number, open: !!a.openRun };
 };
 
 let server: Server = await up(), code = 0;
@@ -75,15 +77,16 @@ try {
   const track = await (await fetch(BASE + 'strip/tracks/monza.json')).json() as any, line = track.routes.royal_drag.pts as number[][], A = line[0], B = line[line.length - 1];
   const h = Math.atan2(B[0] - A[0], B[1] - A[1]), x0 = A[0] + track.offset[0], z0 = A[1] + track.offset[1], side = [Math.cos(h), -Math.sin(h)];
   const rent = async () => { ok(await M<boolean>('rent("ronin")'), 'rented the coupe'); await until('window.__micar.drive()'); };
-  /** Down its own lane in short hops, begun so that the clock shows a time a quick car can do and the run still has a prize. */
-  const home = async () => {
+  /** Down its own lane in short hops, begun so that the clock shows a time a quick car can do and the run still has a prize. `last`: what happens just before the line; it is then left as it crosses it, before its card. */
+  const home = async (last?: () => Promise<void>) => {
     await until("(window.__micar.event()?.time ?? 99) >= 5 || window.__micar.event()?.state !== 'race'", 240_000);
     for (let s = 20; s <= 440; s += 20) {
       if (await p.evaluate("window.__micar.event()?.state !== 'race'")) break;
+      if (s === 380) await last?.();
       const q = await M<{ x: number; z: number }>('pose()'), lane = (q.x / 2 - x0) * side[0] + (q.z / 2 - z0) * side[1];
       await M(`place(${(x0 + Math.sin(h) * s + side[0] * lane) * 2}, ${(z0 + Math.cos(h) * s + side[1] * lane) * 2}, ${h + Math.PI})`); await p.waitForTimeout(150);
     }
-    await until("!window.__micar.event() || window.__micar.event().results", 60_000); // (with its rental gone already, the event is cleared a frame after its results)
+    await until(last ? "window.__micar.event()?.state === 'done'" : "!window.__micar.event() || window.__micar.event().results", 60_000); // (with its rental gone already, the event is cleared a frame after its results)
   };
 
   const practise = async () => { ok(await M<boolean>('practice("ronin")'), 'a car to practise in'); await until('window.__micar.drive()'); };
@@ -156,6 +159,34 @@ try {
     const other = people(() => server.url), there = await other.joinAs({ mode: 'session', session: await p.evaluate(() => localStorage.getItem('micar.session')) });
     await shows(said('strip.else.text')); await card(said('strip.else.title')); await shot('elsewhere'); let let_go = ''; there.s.on('disconnect', why => { let_go = why; });
     await p.keyboard.press('Enter'); await p.waitForFunction(t => !document.body.textContent?.includes(t), said('strip.else.text'), { polling: 50 }); await until('window.__micar.lobby()'); ok(await M<number>('money()') > 0 && !!let_go, 'the account is back on this page, and the other one let go'); other.closeAll();
+  }
+  if (part('hands')) {
+    // 8. signed out in another window while the line is down; the page hears of it between the finish line and the card
+    const mail = 'hands@example.invalid', signIn = () => M(`linkMagic(${JSON.stringify(signMagic(mail, Date.now(), SECRET))})`);
+    /** The address in the lobby's sign-in form; `typed` goes into it first. */
+    const form = async (typed = '') => {
+      await p.keyboard.press('Escape'); await p.getByRole('button', { name: DICT['strip.account'][LANG], exact: true }).click(); const box = p.locator('input[type=email]'); if (typed) await box.fill(typed);
+      const has = await box.inputValue(); await p.getByRole('button', { name: DICT['strip.close'][LANG], exact: true }).click(); await p.keyboard.press('Escape'); await p.locator('[data-counter]').waitFor(); return has;
+    };
+    await open('Hands'); ok(await form(mail) === mail, 'their address is typed into the sign-in form'); await signIn(); await until("!!localStorage.getItem('micar.session')"); await p.waitForTimeout(1500);
+    await rent(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); let racing = disk(mail);
+    await home(async () => {
+      racing = disk(mail); await p.evaluate(() => localStorage.removeItem('micar.session')); const joins = link.hold('["join"'); link.cut();
+      await Promise.race([joins, p.waitForTimeout(30_000).then(() => { throw new Error('the page did not join again'); })]);
+    });
+    const e = await M<{ state: string; results: unknown }>('event()'), line = Date.now(); link.release(); ok(e.state === 'done' && !e.results && racing.open, 'over the line, the card not up yet, and only now the page hears whose it is');
+    await until('window.__micar.lobby()', 20_000); await p.setViewportSize({ width: 390, height: 844 }); await shows(said('strip.signedOut'));
+    const clear = await p.evaluate(t => { // nine points of the words: whether they are what is seen there, on a phone, where the counter has the width of the page
+      const w = [...document.querySelectorAll('div')].filter(d => d.textContent === t).pop()!, r = w.getBoundingClientRect(); w.style.pointerEvents = 'auto'; let n = 0;
+      for (const x of [.02, .5, .98]) for (const y of [.1, .5, .9]) if (document.elementFromPoint(r.left + r.width * x, r.top + r.height * y) === w) n++;
+      w.style.pointerEvents = ''; return n;
+    }, said('strip.signedOut')); await shot('hands'); ok(clear === 9, `it says so, and all of it can be read (${clear} of 9 points): ${said('strip.signedOut')}`); await p.setViewportSize({ width: 844, height: 390 });
+    ok(!await M('event()') && !await M('drive()') && await M<number>('money()') === 500 && !await p.evaluate(() => localStorage.getItem('micar.session')), "a guest's page, in the lobby, and the race is gone from it"); ok(await form() === '', 'and so is the address from the sign-in form');
+    ok(/royal_drag/.test(await held()), 'the device keeps the result for its driver'); ok((await bests()).join() === racing.id, "and the new best is theirs, not the guest's");
+    await p.waitForTimeout(Math.max(0, line + 19_000 - Date.now())); ok(disk(mail).runs === 0, 'the guest was not paid for it, and nor were they'); // (what is kept is tried every 30 s by now: they need not wait for that)
+    await signIn(); for (const end = Date.now() + 15_000; Date.now() < end && !disk(mail).runs;) await p.waitForTimeout(200); await p.waitForTimeout(3000);
+    const paid = disk(mail); ok(paid.runs === 1 && !paid.open && paid.cash > 0 && paid.money === racing.money + paid.cash, `they sign in again and have it at once, once: $${racing.money} to $${paid.money}`);
+    ok(!/royal_drag/.test(await held()), 'the device has let go of it'); ok(await M<number>('money()') === paid.money, 'the page shows the same money');
   }
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   console.log('SETTLE SMOKE PASSED');

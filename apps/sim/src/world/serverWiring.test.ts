@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io as connect, type Socket } from 'socket.io-client';
-import { signMagic, signSession } from './accounts';
+import { signMagic, signSession, verifySession } from './accounts';
 import { EVENTS, STOCK_CFG, TUNE_DEF, freshStrip, stageOf, withV } from './data';
 import { partPrice } from './payout';
 import { rulesStamp } from './rules';
@@ -300,16 +300,23 @@ describe('server wiring', () => {
     await new Promise(r => setTimeout(r, 200));
     expect(reqLinked).toBe(false);
     await close(req, clk);
-    // 2. 'requester': the asking tab is signed in, the clicker is told to go back to it (with a session to continue here)
-    const req2 = client(); await join(req2, { mode: 'guest', name: 'GameTab2' });
-    const token2 = await requestLink(req2, 'chooser2@example.com');
-    const clk2 = client(); await join(clk2, { mode: 'guest', name: 'MailTab2' });
-    const theirs = next<any>(req2, 'account_linked');
-    const told = next<any>(clk2, 'account_linked_elsewhere');
-    clk2.emit('link_account', { magic: token2, target: 'requester' });
-    const a = await theirs, e = await told;
-    expect(typeof a.session).toBe('string'); expect(e.session).toBe(a.session);
-    await close(req2, clk2);
+    // 2. 'requester': the asking tab is signed in, the clicker is told to go back to it, with a key to go on here instead. It is not a sign-in: it is over with the account's sign-out, said by its page or by one that was offline then
+    for (const [n, signOut] of [(s: Socket) => s.emit('sign_out', {}), (_: Socket, session: string) => { client().emit('sign_out', { session }); }].entries()) {
+      const from = { extraHeaders: { 'x-forwarded-for': `203.0.113.${50 + n}` } }, tab = () => { const s = connect(url, { transports: ['websocket'], forceNew: true, ...from }); open.push(s); return s; };
+      const req2 = tab(); await join(req2, { mode: 'guest', name: 'GameTab2' });
+      const token2 = await requestLink(req2, `chooser-${n}@example.com`);
+      const clk2 = tab(); await join(clk2, { mode: 'guest', name: 'MailTab2' });
+      const theirs = next<any>(req2, 'account_linked');
+      const told = next<any>(clk2, 'account_linked_elsewhere');
+      clk2.emit('link_account', { magic: token2, target: 'requester' });
+      const a = await theirs, e = await told;
+      expect(verifySession(a.session, Date.now(), SECRET)).toBe(a.account.id); expect(Object.keys(e)).toEqual(['key']); expect(verifySession(e.key, Date.now(), SECRET)).toBeUndefined();
+      const gone = next(req2, 'disconnect'), i = await join(clk2, { mode: 'guest', name: 'MailTab2', key: e.key }); await gone; // the account goes on here, with a sign-in of its own
+      expect(i.account.id).toBe(a.account.id); expect(i.state.players[i.id]).toMatchObject({ name: 'GameTab2', guest: false }); expect(verifySession(i.session, Date.now(), SECRET)).toBe(a.account.id);
+      signOut(clk2, i.session); await new Promise(r => setTimeout(r, 200));
+      const late = tab(), l = await join(late, { mode: 'guest', name: 'MailTab2', key: e.key }); expect([l.account, l.session]).toEqual([undefined, undefined]); expect(l.state.players[l.id]).toMatchObject({ name: 'MailTab2', guest: true });
+      await close(req2, clk2, late);
+    }
   }, 30_000);
 
   // ---- the tester key (TESTER_KEY in the server's environment) ----

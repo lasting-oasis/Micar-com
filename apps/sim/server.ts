@@ -22,7 +22,7 @@ import { REPAIR_JOBS, repairJobFor } from './src/bay/catalog.js';
 import { GATE_RETURN } from './src/scene/world/gateSpot.js';
 import { RENTAL_FLEET, canPractice, canRent, heldLoan, heldPractice, heldRental, isRental, isVisitor, lend, lendPractice, rent, returnLoan, returnPractice, type RentalKey } from './src/world/rental.js';
 import { QUICK_CAR, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, markReady, mergeQuick, missedLoad, normalizeCode, onRecordIn, quickEventOf, quickWaiting, quitRace, roomView, setRace, startRace, sweep, tick, type DenyWhy, type Room } from './src/world/race.js';
-import { MAGIC_TTL_MS, allowSend, clientIp, newSendLog, pruneSendLog, applyRecord, attachAccount, liveHolder, bootState, claimAllowance, findAccount, linkGuest, saveRecord, signMagic, signSession, utcDay, verifyGoogle, verifyMagic, verifySession, type Account, type Identity, type Jwk } from './src/world/accounts.js';
+import { MAGIC_TTL_MS, TabKeys, allowSend, clientIp, newSendLog, pruneSendLog, applyRecord, attachAccount, liveHolder, bootState, claimAllowance, findAccount, linkGuest, saveRecord, signMagic, signSession, utcDay, verifyGoogle, verifyMagic, verifySession, type Account, type Identity, type Jwk } from './src/world/accounts.js';
 import { RENTAL_DENIED, STRIP_LIMIT, VISITOR_DENIED, VISITOR_EVENTS, closeEvent, guestPlayer, hostIsVacant, isUntouchedGuest, linkTarget, pickHost, quitEvent, sanitizePosition } from './src/world/stripFlow.js';
 import { coalescingSaver, loadOrQuarantine, writeAtomic } from './src/world/persistence.js';
 import { healthReport, startLoadSampler, type SaveAtBoot } from './src/world/health.js';
@@ -322,6 +322,8 @@ const lastLinkTo = new Map<string, number>();
 const linkSends = newSendLog();
 // Who asked for a link to each address (lowercased): the click signs in that guest, if its tab is still here.
 const linkRequests = new Map<string, { socketId: string; page?: string; at: number }>();
+// What the tab of a link that signed in another one may go on with, there instead (account_linked_elsewhere).
+const tabKeys = new TabKeys();
 let googleKeys: { keys: Jwk[]; at: number } | null = null;
 let googleForcedAt = 0;
 
@@ -1251,7 +1253,8 @@ io.on('connection', (socket) => {
     const visitorName = (name: unknown): string => typeof name === 'string' ? name.trim().slice(0, 24) : '';
     // A visitor in the Strip: a fresh guest, or (account) the account's saved progress, or (tester) a guest in tester mode.
     // `back`: the visit this page was on when its connection dropped: it goes on, with its rental and its race.
-    const spawnVisitor = (name: unknown, account?: Account, tester = false, back?: Visit) => {
+    // `keyed`: let in on the key of a mail link's tab (tabKeys): it gets a sign-in of its own to keep.
+    const spawnVisitor = (name: unknown, account?: Account, tester = false, back?: Visit, keyed = false) => {
       const now = Date.now();
       const p = guestPlayer(socket.id, visitorName(name), now);
       if (account) {
@@ -1273,7 +1276,7 @@ io.on('connection', (socket) => {
           if (back.guest?.aside) guestAside.set(socket.id, back.guest.aside);
           if (back.paidAt) lastPaidAt.set(socket.id, back.paidAt);
       }
-      socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}), ...(back?.moved ? { moved: true } : {}) });
+      socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}), ...(account && keyed ? { session: issueSession(account.id) } : {}), ...(back?.moved ? { moved: true } : {}) });
       broadcastState(io, gameState);
       return p;
     };
@@ -1311,9 +1314,9 @@ io.on('connection', (socket) => {
           // (no refusal): the init carries no account, so the client clears its token.
           let account: Account | undefined;
           let lost = false; // a good session for an account this server does not have (a wiped save file)
-          const secret = process.env.MAGIC_SECRET;
-          if (typeof msg.session === 'string' && secret) {
-              const id = verifySession(msg.session, Date.now(), secret);
+          const secret = process.env.MAGIC_SECRET, keyed = typeof msg.session !== 'string';
+          if (secret) {
+              const id = keyed ? tabKeys.open(msg.key, Date.now()) : verifySession(msg.session, Date.now(), secret);
               const a = id ? gameState.accounts[id] : undefined;
               if (id && !a) lost = true;
               if (a) {
@@ -1329,7 +1332,7 @@ io.on('connection', (socket) => {
           if (page && !account) for (const [id, of] of [...pageOf]) if (of === page && id !== socket.id && gameState.players[id]?.guest) { letGo(id); io.sockets.sockets.get(id)?.disconnect(true); }
           const back = !page ? undefined : account ? (account.visit?.page === page ? account.visit : undefined) : visits.take(page, Date.now());
           if (account && !back) { account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit; } // (once: the visit it is paid for goes with it)
-          const p = spawnVisitor(name, account, tester, back);
+          const p = spawnVisitor(name, account, tester, back, keyed);
           if (account) dropOld(account);
           if (lost) deny('Your saved account was not found on this server');
           console.log('--- VISITOR JOIN ---', { account: !!account, tester });
@@ -2024,8 +2027,8 @@ io.on('connection', (socket) => {
       console.log('account linked:', targetId, identity.kind, replaced ? 'existing' : 'new', elsewhere ? '(from another tab)' : '');
       const session = issueSession(account.id);
       target.emit('account_linked', { account: accountView(account), session, replaced });
-      // this tab proved the address too: it may carry on here instead (a join with the session supersedes the game tab)
-      if (elsewhere) socket.emit('account_linked_elsewhere', { session });
+      // this tab proved the address too: it may carry on here instead (a join with the key supersedes the game tab)
+      if (elsewhere) socket.emit('account_linked_elsewhere', { key: tabKeys.give(account.id, Date.now()) });
       broadcastState(io, gameState);
   });
 
@@ -2043,8 +2046,10 @@ io.on('connection', (socket) => {
       socket.emit('account_linked', { account: accountView(account), session: issueSession(account.id), replaced: false });
   });
 
-  socket.on('sign_out', () => {
-      const player = gameState.players[socket.id];
+  // (one said without a connection comes before its page is in again: by its sign-in, the account is known all the same)
+  socket.on('sign_out', (msg: any) => {
+      const player = gameState.players[socket.id], secret = process.env.MAGIC_SECRET;
+      const id = player?.accountId ?? (secret && typeof msg?.session === 'string' ? verifySession(msg.session, Date.now(), secret) : undefined); if (id) tabKeys.drop(id);
       if (!player) return;
       if (!player.accountId) { deny('Not signed in'); return; }
       persistAccount(player);

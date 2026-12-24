@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
-import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
+import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, TabKeys, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
 import { lend } from './rental';
 import { HOLD_MS, onRecord, withRun, type SettledRun } from './settle';
 const S = 'test-secret';
@@ -46,6 +46,18 @@ describe('sessions', () => {
     const t = signSession('acct-1', 0, S);
     expect(verifySession(t, 29 * 86_400_000, S)).toBe('acct-1');
     expect(verifySession(t, 30 * 86_400_000 + 1, S)).toBeUndefined();
+  });
+});
+describe("the key a mail link's own tab is given when it signed in the tab that asked", () => {
+  it('opens that account, as often as it is asked, for as long as a link is good; and no other word does', () => {
+    const k = new TabKeys(), key = k.give('acct-1', 0), other = k.give('acct-2', 0); expect(other).not.toBe(key);
+    expect([k.open(key, 1), k.open(key, 15 * 60_000), k.open(other, 1)]).toEqual(['acct-1', 'acct-1', 'acct-2']); expect(k.open(key, 15 * 60_000 + 1)).toBeUndefined();
+    for (const junk of [undefined, null, '', 'acct-1', 7, {}, signSession('acct-1', 0, S)]) expect(k.open(junk, 1)).toBeUndefined();
+    expect(verifySession(key, 1, S)).toBeUndefined(); // it is no sign-in: there is nothing to keep in it
+  });
+  it('is gone once the account is signed out, and when a newer link gives another', () => {
+    const k = new TabKeys(), key = k.give('acct-1', 0), other = k.give('acct-2', 0); k.drop('acct-1'); expect([k.open(key, 1), k.open(other, 1)]).toEqual([undefined, 'acct-2']);
+    const newer = k.give('acct-2', 2); expect([k.open(other, 3), k.open(newer, 3)]).toEqual([undefined, 'acct-2']);
   });
 });
 describe('google', () => {

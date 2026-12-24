@@ -56,7 +56,7 @@ export function AccountPanel() {
           ))}
         {account && lobby && <button type="button" onClick={() => useGameStore.getState().signOut()} className={ghost}>{t(lang, 'strip.signOut')}</button>}
 
-        {(google.note || mail.note || notice) && <p role="alert" className="text-[13px] text-[#ff8a96]">{google.note || mail.note || notice}</p>}
+        {(notice || google.note || mail.note) && <p role="alert" className="text-[13px] text-[#ff8a96]">{notice || google.note || mail.note}</p>}
       </Card>
     </div>, document.body);
 }

@@ -61,6 +61,15 @@ export function signSession(accountId: string, now: number, secret: string): str
 export function verifySession(token: string, now: number, secret: string): string | undefined {
   return open('s', token, now, secret);
 }
+/** A mail link that signs in the tab that asked for it leaves its own tab with a way on ("Continue here"). That tab may stand open on a computer that people share, long after its
+ *  person has gone, so it gets no sign-in, only a key to ask for one: good for as long as a link is, and over with the account's sign-out, wherever that is. One for each account: the newest. */
+export class TabKeys {
+  private readonly of = new Map<string, { key: string; until: number }>();
+  give(accountId: string, now: number): string { const key = crypto.randomBytes(24).toString('base64url'); this.of.set(accountId, { key, until: now + MAGIC_TTL_MS }); return key; }
+  /** the account it opens */
+  open(key: unknown, now: number): string | undefined { for (const [id, k] of this.of) if (now > k.until) this.of.delete(id); else if (k.key === key) return id; return undefined; }
+  drop(accountId: string): void { this.of.delete(accountId); }
+}
 
 export function verifyGoogle(idToken: string, clientId: string, keys: Jwk[], now: number): { sub: string; email?: string } | undefined {
   try {

@@ -103,9 +103,9 @@ interface StoreState {
   linkAccount: (payload: LinkPayload) => void;
   claimAllowance: () => void;
   signOut: () => void;
-  /** A magic link opened in this tab signed in the game tab that asked for it (account_linked_elsewhere). */
-  linkedElsewhere: { session: string | null } | null;
-  /** "Continue here": rejoin this tab's socket on the session (the server then supersedes the game tab). */
+  /** A magic link opened in this tab signed in the game tab that asked for it (account_linked_elsewhere). `key`: what this tab may ask to go on with there instead: no sign-in, and over with the account's (world/accounts.ts TabKeys). */
+  linkedElsewhere: { key: string | null } | null;
+  /** "Continue here": rejoin this tab's socket in that account (the server then supersedes the game tab). */
   continueHere: () => void;
   /** A magic link opened here was asked for by another game tab (link_choice): this tab picks where it signs in. */
   linkChoice: { email: string } | null;
@@ -244,6 +244,15 @@ const PROTO = 2;
 const PAGE = runKey();
 /** A sign-in the server has not answered yet: asked again when this page is in again, as a connection that drops takes it along without a word. */
 let signIn: LinkPayload | null = null;
+/** "Continue here", until the server has answered it: asked over a line that drops, it is asked again on the next. */
+let letIn: { key: string | null } | null = null;
+/** Joins again on the connection that is up. */
+let rejoin = () => {};
+/** Signed out in another window of this browser: the key that a mail link left in this one is over with it. */
+const signedOutThere = (e: StorageEvent): void => {
+  if (e.key !== SESSION_KEY || e.newValue !== null) return; if (letIn) letIn.key = null;
+  if (useGameStore.getState().linkedElsewhere) useGameStore.setState({ linkedElsewhere: null, driveNotice: t(getLang(), 'strip.signedOut') });
+};
 
 /** strip / octane from the local player in a server state, when it carries them. */
 function mirrorStrip(state: GameState | null | undefined, id: string | null): Partial<Pick<StoreState, 'strip' | 'octane'>> {
@@ -517,7 +526,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   disconnect: () => {
     const socket = get().socket;
     if (socket) socket.disconnect();
-    signIn = null;
+    signIn = letIn = null;
     set({ socket: null, superseded: false, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
       // Per-session prompts and modal state: left set, they reappear in the next
       // session (the gate keypad at spawn).
@@ -535,13 +544,14 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
     // Whoever this page belongs to, the sign-in kept on this device decides how it joins, never what the page remembers: an account signed out in
     // another window since is not come back to from this one, and where somebody else has signed in there, this is their page. `sent`: the sign-in it
-    // joined with; `had`: it was an account's page as it joined again.
-    let sent: string | null = null, had = false, joins = 0;
+    // joined with; `had`: it was an account's page as it joined again; `asked`: it asked to go on in the account of a mail link (letIn).
+    let sent: string | null = null, had = false, asked = false;
     // the tester key this connection joins with; dropped for good once the server has refused it
     let testerKey = opts.mode === 'guest' ? opts.testerKey : undefined;
     const emitJoin = () => {
-        const again = joins++ > 0, mine = { page: PAGE, proto: PROTO }; had = again && !!get().account;
-        sent = had || (!again && opts.mode === 'session') ? readSession() : null;
+        had = !!get().account; asked = !!letIn; // (a page opened on the kept sign-in asks with it until it is in for the first time: then its driver may have signed out)
+        sent = had || asked || (opts.mode === 'session' && !get().playerId) ? readSession() : null;
+        const mine = { page: PAGE, proto: PROTO, ...(!sent && letIn?.key ? { key: letIn.key } : {}) };
         if (sent) socket.emit('join', { mode: 'session', session: sent, ...mine });
         else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), ...mine });
         else if (opts.mode === 'session') socket.emit('join', { mode: 'guest', name: get().gameState?.players[get().playerId ?? '']?.name ?? '', ...mine }); // signed out since: a guest under the name they have
@@ -557,22 +567,26 @@ export const useGameStore = create<StoreState>((set, get) => ({
     } else {
         socket.on('connect', emitJoin);
     }
+    rejoin = emitJoin; window.addEventListener('storage', signedOutThere);
     
     socket.on('init', (data) => {
         // A session join that comes back without an account means the server fell back to a guest: the token is dead (and gone from here, unless another window has put a new one in its place)
         if (sent && !data.account && readSession() === sent) writeSession(null);
+        if (typeof data.session === 'string') writeSession(data.session); // let in on a mail link's key: its own to keep
         // a tester key is kept with its name only once the server has taken it
         if (opts.mode === 'guest' && testerKey && !sent && data.state?.players?.[data.id]?.tester) writeTester({ name: opts.name, key: testerKey });
         // sign_out answers with a fresh guest init: the old token is spent
         // another account's bay state never carries over, even from a bay_result that arrived after a sign-out; a reconnect keeps it
-        if (accountChanged(get().account, data.account)) set({ garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null, ...(had && !data.account ? { driveNotice: t(getLang(), 'strip.signedOut') } : {}) });
+        if (accountChanged(get().account, data.account)) set({ garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null });
+        if ((had || asked) && !data.account) set({ driveNotice: t(getLang(), 'strip.signedOut') });
         if (had && accountChanged(get().account, data.account)) forgetRace(); // nor does the room they were in
-        had = false;
+        if (asked) letIn = null; had = asked = false;
         set({ caps: data.caps ? { ...NO_CAPS, ...data.caps } : get().caps, account: data.account || null, linkPrompt: null, pendingLink: null });
         set({ gameState: data.state, playerId: data.id, timeOfDay: data.state.timeOfDay, chatMessages: data.state.chatLog || [], unreadChat: 0, ...mirrorStrip(data.state, data.id), playerPositions: {} });
         if (data.moved) set({ goodNotice: t(getLang(), 'strip.moved') }); // its driver opened the mail link elsewhere while this page slept
         race.onInit(); // the server made this socket's player anew: back into the challenge room this page was in, if any
         if (signIn) { if (data.account) signIn = null; else get().linkAccount(signIn); } // the connection took it along, or its answer
+        if (letIn) emitJoin(); // "Continue here" was pressed while this answer was on its way
     });
     socket.on('race_room', race.race_room);
     socket.on('race_denied', race.race_denied);
@@ -602,7 +616,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // the prompt shows in the world (the entry card gives way); a link clicked in another tab comes with its token, for Confirm
     socket.on('account_replace_prompt', (d: { money: number; magic?: string }) => set({ linkPrompt: { money: d?.money ?? 0 }, driveNotice: null, holdCard: false,
         ...(typeof d?.magic === 'string' ? { pendingLink: { magic: d.magic } } : {}) }));
-    socket.on('account_linked_elsewhere', (d: { session?: string | null }) => set({ linkedElsewhere: { session: typeof d?.session === 'string' ? d.session : null }, holdCard: true, linkPrompt: null, pendingLink: null, linkChoice: null }));
+    socket.on('account_linked_elsewhere', (d: { key?: string }) => set({ linkedElsewhere: { key: typeof d?.key === 'string' ? d.key : null }, holdCard: true, linkPrompt: null, pendingLink: null, linkChoice: null }));
     // the link is held (pendingLink) until this tab picks: "Sign in that tab" or "Sign in here"
     socket.on('link_choice', (d: { email?: string }) => set({ linkChoice: { email: typeof d?.email === 'string' ? d.email : '' }, holdCard: true, driveNotice: null }));
     socket.on('link_sent', () => set({ linkSent: true }));
@@ -669,18 +683,16 @@ export const useGameStore = create<StoreState>((set, get) => ({
       if (pendingLink?.magic) linkAccount({ magic: pendingLink.magic, target });
   },
   continueHere: () => {
-      const s = get().socket;
-      const session = get().linkedElsewhere?.session ?? readSession();
+      const { socket: s, playerId, linkedElsewhere } = get(), key = linkedElsewhere?.key ?? null;
       set({ linkedElsewhere: null, holdCard: false });
-      if (!s || !session) return; // nothing to sign in with: carry on as this tab's guest
-      writeSession(session);
-      s.emit('join', { mode: 'session', session, page: PAGE, proto: PROTO });
+      if (!s || !(key || readSession())) return; // nothing to sign in with: carry on as this tab's guest
+      letIn = { key }; if (s.id === playerId) rejoin(); // (the sign-in kept on this device comes first: whoever's it is, nothing is written over it. Without a connection, or not in on it yet: as soon as it is)
   },
   signOut: () => {
       set({ bayTab: 'custom', orderPending: false, lastOrder: null });
       const s = get().socket; if (!s) return;
-      writeSession(null);
-      s.emit('sign_out', {});
+      const session = readSession(); writeSession(null);
+      s.emit('sign_out', { session }); // (named: said without a connection, it comes before this page is in again)
   },
   buyCar: (id, useFinancing) => {
       const socket = get().socket;

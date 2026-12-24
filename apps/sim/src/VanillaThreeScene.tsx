@@ -778,9 +778,10 @@ export function VanillaThreeScene() {
             else if (settling === 'late' || settling === 'guestLost') say(t(getLang(), `res.${settling}`)); // its card is closed
             else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')));
         };
-        const outbox = new Outbox(shelves(), ({ at: _at, who, ...run }, answer) => {
-            const st = useGameStore.getState(); if (!st.socket?.connected || (who && who !== st.gameState?.players[st.playerId ?? '']?.accountId)) return false; // (another account's, on a shared device: it waits for its own)
-            st.socket.emit('finish_event', run, answer); return true;
+        const accountOn = (st: ReturnType<typeof useGameStore.getState>) => st.gameState?.players[st.playerId ?? '']?.accountId;
+        const outbox = new Outbox(shelves(), () => { const st = useGameStore.getState(); return st.playerId && st.socket?.id === st.playerId ? accountOn(st) ?? null : undefined; }, ({ at: _at, who: _who, ...run }, answer) => {
+            const sk = useGameStore.getState().socket; if (!sk?.connected) return false;
+            sk.emit('finish_event', run, answer); return true;
         }, toldRun, () => useGameStore.getState().caps.runs);
         // that a run began, or was given up (world/entries.ts). In a rental the car goes with it, and where it is: they were told once, and may have gone with the line as well
         const entries = new Entries(({ ev, msg }, answer) => {
@@ -793,8 +794,8 @@ export function VanillaThreeScene() {
             if (useDriveUi.getState().resultKey === key) useDriveUi.setState({ settling: out });
         }, () => useGameStore.getState().caps.entries);
         const tell = (ev: Word['ev'], msg: Word['msg']) => entries.say({ ev, msg, who: meNow()?.accountId });
-        // each connection makes this page's player anew: what it has to say of its runs is said before anything else, the results last
-        const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) { entries.again(s.gameState?.players[s.playerId]?.accountId); outbox.send(); } });
+        // each connection makes this page's player anew: what it has to say of its runs is said before anything else, the results last. Whoever signs in here brings in at once what this device keeps of theirs
+        const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) { entries.again(accountOn(s)); outbox.send(); } else if (accountOn(s) !== accountOn(was)) outbox.send(); });
         const otherTab = (e: StorageEvent) => { if (e.key === HELD_KEY) outbox.send(); }; // another tab of this account has a result it may have no connection for
         window.addEventListener('storage', otherTab);
         const stopOutbox = () => { offOutbox(); window.removeEventListener('storage', otherTab); };
@@ -840,7 +841,7 @@ export function VanillaThreeScene() {
             onResults: (r, left = false) => {
                 resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId, mine = runsOf(meNow());
+                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = whose ?? undefined, mine = whose ?? runsOf(meNow()); // (its driver: the page may be somebody else's by now, handOver)
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), mine, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
                 const paid = !drivingPractice && !out;
@@ -1167,14 +1168,15 @@ export function VanillaThreeScene() {
             }
         };
         /** The page is somebody else's now: when its connection came back, the sign-in kept on this device was gone, or another person's (store.ts connect). What
-         *  the driver before them had on ends here, with no result and without a word to the server, and they begin in the lobby. (`whose`: the account it is of.) */
+         *  the driver before them had on ends here, with no result and without a word to the server, and they begin in the lobby. A race that is over its line, its card
+         *  not up yet, has a result, and it is that driver's: it is kept for them, prize and all, as the scene lets go of it (onResults). (`whose`: the account it is of.) */
         let whose: string | null = null;
         const handOver = () => {
-            entries.clear(); out = 'noEntry'; lastRun = null;
+            const a = strip?.runner.active, home = !!a && !a.net && a.state === 'done' && !a.results;
+            entries.clear(); if (!home) out = 'noEntry';
             if (resultsShown) closeResults();
-            if (!driver) return;
-            strip?.exit(); mendEngine(); dropCar(); if (challenge) endChallenge();
-            enterLobby();
+            if (driver) { strip?.exit(); mendEngine(); dropCar(); if (challenge) endChallenge(); enterLobby(); }
+            out = 'noEntry'; lastRun = null;
         };
         /** One lobby frame: Esc / II pauses (Sign out for account holders), Enter / Continue closes the results card;
          *  the Strip's traffic drives by behind the counter. No car, no walking, no sound. */

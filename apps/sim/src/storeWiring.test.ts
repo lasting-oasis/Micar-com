@@ -1,5 +1,7 @@
 // The page's own store (store.ts) against the real server, over a line that can be cut: what the page has, and who it is, when its connection drops and comes back.
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ALLOWANCE, signMagic } from './world/accounts';
 import { EVENTS } from './world/data';
@@ -8,16 +10,18 @@ import { next, people, startServer, wire, type Server } from './world/serverKit'
 const SECRET = randomBytes(24).toString('hex'), sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 let srv: Server, line: Awaited<ReturnType<typeof wire>>, others: ReturnType<typeof people>, store: typeof import('./store');
 const kept = new Map<string, string>(); let blocked = false; const open = () => { if (blocked) throw new Error('The operation is insecure.'); return kept; };
+const post = createServer((q, r) => { q.resume(); r.end('{}'); }), onStorage = new Set<(e: { key: string; newValue: string | null }) => void>(); // takes every mail; and who hears what another window keeps
 beforeAll(async () => {
-  srv = await startServer({ MAGIC_SECRET: SECRET, RESEND_API_KEY: 'none', MAGIC_FROM: 'none', RESEND_API_URL: 'http://127.0.0.1:9/' });
+  await new Promise<void>(up => { post.listen(0, '127.0.0.1', up); });
+  srv = await startServer({ MAGIC_SECRET: SECRET, RESEND_API_KEY: 'none', MAGIC_FROM: 'none', RESEND_API_URL: `http://127.0.0.1:${(post.address() as AddressInfo).port}/` });
   line = await wire(() => Number(new URL(srv.url).port), 0, 40); others = people(() => srv.url);
   // as much of a browser as the store asks for
   const at = `http://127.0.0.1:${line.port}`, localStorage = { getItem: (k: string) => open().get(k) ?? null, setItem: (k: string, v: string) => { open().set(k, v); }, removeItem: (k: string) => { open().delete(k); } };
   vi.stubGlobal('localStorage', localStorage);
-  vi.stubGlobal('window', { localStorage, location: { port: String(line.port), hostname: '127.0.0.1', origin: at, pathname: '/strip', search: '', hash: '', href: at + '/strip' }, history: { replaceState() {} }, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('window', { localStorage, location: { port: String(line.port), hostname: '127.0.0.1', origin: at, pathname: '/strip', search: '', hash: '', href: at + '/strip' }, history: { replaceState() {} }, addEventListener(ev: string, f: never) { if (ev === 'storage') onStorage.add(f); }, removeEventListener() {} });
   store = await import('./store');
 }, 60_000);
-afterAll(async () => { store?.useGameStore.getState().disconnect(); others?.closeAll(); line?.close(); await srv?.stop(); vi.unstubAllGlobals(); }, 30_000);
+afterAll(async () => { store?.useGameStore.getState().disconnect(); others?.closeAll(); line?.close(); await srv?.stop(); post.close(); vi.unstubAllGlobals(); }, 30_000);
 
 const S = () => store.useGameStore.getState(), me = () => S().gameState?.players[S().playerId ?? ''];
 const until = async (f: () => boolean, ms = 20_000) => { for (const end = Date.now() + ms; !f();) { if (Date.now() > end) throw new Error('timed out'); await sleep(5); } };
@@ -57,8 +61,46 @@ describe('the page when its connection drops', () => {
   it('of someone who has signed out since stays signed out', async () => {
     const session = await member('Eva');
     kept.set('micar.session', session); S().connect({ mode: 'session' }); await until(() => !!S().account);
-    S().signOut(); await until(() => !S().account && !!me()?.guest); await drop();
-    expect(S().account).toBeNull(); expect(me()).toMatchObject({ guest: true, name: 'Eva' }); expect(kept.has('micar.session')).toBe(false); S().disconnect();
+    const says = vi.spyOn(S().socket!, 'emit'); S().signOut(); expect(says).toHaveBeenCalledWith('sign_out', { session }); says.mockRestore(); // (by name: over a line that is gone, the server hears it before it knows whose page this is)
+    await until(() => !S().account && !!me()?.guest); await drop(); expect(S().account).toBeNull(); expect(me()).toMatchObject({ guest: true, name: 'Eva' }); expect(kept.has('micar.session')).toBe(false);
+    const theirs = await member('Ira'); kept.set('micar.session', theirs); await drop(); expect(S().account).toBeNull(); expect(me()).toMatchObject({ guest: true, name: 'Eva' }); expect(kept.get('micar.session')).toBe(theirs); S().disconnect(); kept.clear(); // (somebody signs in in another window: this one is a guest's, and stays it)
+  }, 60_000);
+
+  it('opened on the sign-in kept on this device is let in on it, though the connection goes before the first answer', async () => {
+    await newPage(); kept.set('micar.session', await member('Ulf')); S().connect({ mode: 'session' }); await until(() => !!S().socket?.connected); line.cut(); expect(me()).toBeUndefined();
+    await until(() => !!me()); expect(S().account?.identity).toMatchObject({ email: 'ulf@example.invalid' }); expect(me()).toMatchObject({ name: 'Ulf', guest: false }); expect(kept.has('micar.session')).toBe(true); S().disconnect(); kept.clear();
+  }, 60_000);
+
+  /** A game tab has asked for a link, and the mail opened this page, which picked "Sign in that tab". (The server mails one address three links an hour: there are three of these.) */
+  const mailTab = async (name: string) => {
+    const game = await others.guest(name), email = name.toLowerCase() + '@example.invalid', sent = next(game.s, 'link_sent'), linked = next<any>(game.s, 'account_linked'); game.s.emit('request_link', { email }); await sent; await newPage();
+    S().connect({ mode: 'guest', name: 'Mail' }); await until(() => !!me()); S().linkAccount({ magic: signMagic(email, Date.now(), SECRET) }); await until(() => !!S().linkChoice); S().chooseLinkTarget('requester');
+    const { session, account } = await linked; await until(() => !!S().linkedElsewhere); return { game: game.s, id: account.id as string, session: session as string };
+  };
+  /** "Continue here", and the server's answer to it: asked once, and with that it is answered */
+  const goOn = async () => { const s = S().socket!, says = vi.spyOn(s, 'emit'), answer = new Promise(r => s.once('init', r)); S().continueHere(); await answer; expect(says.mock.calls.filter(c => c[0] === 'join')).toHaveLength(1); says.mockRestore(); };
+
+  it('"Continue here" in the tab of a mail link opens no account that has been signed out since', async () => {
+    const { game, session } = await mailTab('Una'), offer = S().linkedElsewhere, hears = () => { for (const f of onStorage) f({ key: 'micar.session', newValue: null }); }; kept.set('micar.session', session);
+    const stays = () => { expect(S().account).toBeNull(); expect(me()).toMatchObject({ guest: true, name: 'Mail', money: 500 }); expect(kept.has('micar.session')).toBe(false); expect(S().driveNotice).toMatch(/no longer signed in/); };
+    // a press, a sign-out in the other tab, and no connection for either: the server has heard of neither
+    const was = S().playerId; line.cut(); S().continueHere(); kept.delete('micar.session'); hears(); await until(() => S().playerId !== was && !!me()); stays();
+    store.useGameStore.setState({ linkedElsewhere: offer, driveNotice: null }); hears(); expect(S().linkedElsewhere).toBeNull(); expect(S().driveNotice).toMatch(/no longer signed in/); // it hears of one, and offers it no more
+    store.useGameStore.setState({ linkedElsewhere: offer, driveNotice: null }); game.emit('sign_out', {}); await sleep(200); await goOn(); stays(); await drop(); expect(S().account).toBeNull(); S().disconnect(); // a press before it hears: the server says no
+  }, 60_000);
+
+  it('"Continue here" leaves the sign-in of whoever came after in the other tab as it is, and goes on as theirs', async () => {
+    const { game } = await mailTab('Vic'); game.emit('sign_out', {}); const theirs = await member('Wes'); kept.set('micar.session', theirs); await goOn();
+    expect(S().account?.identity).toMatchObject({ email: 'wes@example.invalid' }); expect(kept.get('micar.session')).toBe(theirs); await drop(); expect(S().account?.identity).toMatchObject({ email: 'wes@example.invalid' }); S().disconnect(); kept.clear();
+  }, 60_000);
+
+  it('"Continue here" in another browser goes on in the account that is signed in, with a sign-in of its own, whatever the line does', async () => {
+    const { game, id } = await mailTab('Xen'), gone = new Promise(r => game.on('disconnect', r)); S().continueHere(); line.cut(); // (asked over a line that is gone)
+    await until(() => !!S().account && me()?.guest === false); expect(S().account!.id).toBe(id); expect(me()).toMatchObject({ name: 'Xen' }); await gone;
+    await drop(); expect(S().account?.id).toBe(id); expect(kept.has('micar.session')).toBe(true); S().disconnect();
+    // pressed as the connection comes back, before the page is in again: its turn is next, and that first answer, a guest's, is not taken for the one to it
+    await newPage(); S().connect({ mode: 'guest', name: 'Mail' }); await until(() => !!me()); store.useGameStore.setState({ linkedElsewhere: { key: null } }); S().socket!.once('connect', () => S().continueHere()); let said = 0; store.useGameStore.subscribe(st => { if (st.driveNotice) said++; });
+    line.cut(); await until(() => !!S().account && me()?.guest === false); expect(S().account!.id).toBe(id); expect(said).toBe(0); expect(kept.has('micar.session')).toBe(true); S().disconnect(); kept.clear();
   }, 60_000);
 
   // two windows on a computer that people share: the sign-in kept on it is the same for both, and this window remembers the one it was opened with

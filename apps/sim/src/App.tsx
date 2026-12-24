@@ -4,6 +4,7 @@ import { useDriveUi } from './world/driveUi';
 import { FUEL_LOW, messageFoot, messageH, panelTop } from './world/hudLayout';
 import { getOptions, onOptions } from './world/options';
 import { usePage } from './world/usePage';
+import { Notices } from './world/Notices';
 import { Wallet, LogIn, Activity, Clock, TrendingUp, TrendingDown, DollarSign, Users, FileText, Wrench, ChevronLeft, ChevronRight, BookOpen, HelpCircle, Car, Menu, Gamepad2, Map as MapIcon, X, LineChart, ShieldCheck, MessageSquare, Send, Fuel, Gauge } from 'lucide-react';
 import { useLang, t } from './i18n';
 import { MECHANIC_LIB, BODY_LIB } from './constants';
@@ -1851,7 +1852,7 @@ const TouchDPad = () => (
 );
 
 // Fuel HUD: the gas gauge while driving (the speed and gear are on the driving HUD canvas,
-// world/hud.ts), and short notices (a refused refuel).
+// world/hud.ts), and short notices (a refused refuel: world/Notices.tsx).
 const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
   const lang = useLang();
   const drivingCarId = useGameStore(s => s.drivingCarId);
@@ -1862,14 +1863,8 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
     const c = s.drivingCarId && s.playerId ? s.gameState?.players?.[s.playerId]?.inventory.find(x => x.id === s.drivingCarId) : null;
     return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}|${c.rental ? 1 : ''}|${c.testCar ? 1 : ''}` : '';
   });
-  const driveNotice = useGameStore(s => s.driveNotice);
-  const goodNotice = useGameStore(s => s.goodNotice);
   const inStrip = useDriveUi(s => s.district === 'strip');
-  const inLobby = useDriveUi(s => s.lobby);
-  const { refuel, clearDriveNotice, clearGoodNotice } = useGameStore.getState();
-
-  useEffect(() => { if (driveNotice) { const t = setTimeout(() => clearDriveNotice(), 3200); return () => clearTimeout(t); } }, [driveNotice, clearDriveNotice]);
-  useEffect(() => { if (goodNotice) { const t = setTimeout(() => clearGoodNotice(), 9000); return () => clearTimeout(t); } }, [goodNotice, clearGoodNotice]); // it comes while the world is still loading
+  const { refuel } = useGameStore.getState();
 
   // the car panel starts as a small fuel pill; a tap opens the full card (name, specs, speed) and another closes it
   const [carOpen, setCarOpen] = useState(() => { try { return localStorage.getItem('micar.carPanel') === 'open'; } catch { return false; } });
@@ -1935,21 +1930,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
         </div>
       )}
 
-      {/* Denied toast */}
-      {driveNotice && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[980] pointer-events-none">
-          <div className="bg-red-600/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-2xl">{driveNotice}</div>
-        </div>
-      )}
-      {/* Good news, said once: over the lobby's cards and the account panel, which open just as it comes. At the foot of a phone, however it is held;
-          left of the counter (340 px, 80 from the right edge) wherever that stands at the side */}
-      {goodNotice && (
-        <div role="status" className={`fixed z-[1050] pointer-events-none w-max -translate-x-1/2 ${inLobby
-          ? 'left-1/2 bottom-4 max-w-[calc(100vw-32px)] md:bottom-auto md:top-36 md:left-[calc(50vw-210px)] md:max-w-[calc(100vw-452px)] [@media(max-height:480px)]:top-auto [@media(max-height:480px)]:bottom-4 [@media(max-height:480px)]:left-[max(88px,calc(50vw-210px))] [@media(max-height:480px)]:max-w-[max(160px,calc(100vw-452px))]'
-          : 'left-1/2 top-36 max-w-[calc(100vw-32px)]'}`}>
-          <div className="bg-emerald-600/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-2xl">{goodNotice}</div>
-        </div>
-      )}
+      <Notices />
     </>
   );
 };
