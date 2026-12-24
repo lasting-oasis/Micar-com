@@ -6,7 +6,9 @@
 // of it. Then a run started with no server at all: the driver is told at the start and on the card that it is not paid or
 // saved, and it is not. Then a connection that drops, and a server that starts again, both back before the line: the race goes
 // on in the same car and is settled once. Last a guest's race that the server forgot in between: it is driven to its end, and
-// the card says what became of it; Restart in the middle of one leads to the lobby, not into a race that nobody would pay.
+// the card says what became of it; Restart in the middle of one leads to the lobby, not into a race that nobody would pay;
+// free practice, which asks nothing of the server, goes on through a restart to its card. And an account that is opened on
+// another device: the page that had it says so, and one button brings it back.
 // PAGE_LANG=es: in Spanish. PORT: default 3390. Screenshots go to e2e/out/.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,7 +57,7 @@ try {
   const card = async (says: string) => {
     const r = await p.evaluate(t => { // (no function kept in a const here: tsx would wrap it in a helper the page does not have)
       const menu = document.querySelector('[data-menu]')!, title = menu.querySelector('.text-market')!.getBoundingClientRect(), chip = [...document.querySelectorAll('a')].find(a => /^mi\s*car$/i.test(a.textContent!.trim()))?.getBoundingClientRect();
-      const [says, on] = [[...menu.querySelectorAll('[role=status], .text-market')].find(e => e.textContent!.includes(t)), menu.querySelector('[data-first]')].map(e => {
+      const [says, on] = [[...menu.querySelectorAll('*')].filter(e => e.textContent!.includes(t)).pop(), menu.querySelector('[data-first]')].map(e => { // (the innermost element that says it)
         if (!e) return false; const b = e.getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight + .5 && !!at && (e.contains(at) || at.contains(e));
       });
@@ -109,9 +111,10 @@ try {
   const last = disk(); ok(last.runs === 1 && last.money === paid.money, `the server is back: still one run and $${last.money}`);
   await p.keyboard.press('Escape'); await until('!window.__micar.event()');
 
+  const practise = async () => { ok(await M<boolean>('practice("ronin")'), 'a car to practise in'); await until('window.__micar.drive()'); };
   /** The connection goes in the middle of a race and is back before the line, with somebody else busy on the server all the while. */
-  const back = async (name: string, how: string, go: () => Promise<void>) => {
-    await rent(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); await p.waitForTimeout(700);
+  const back = async (name: string, how: string, go: () => Promise<void>, car0 = rent) => {
+    await car0(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); await p.waitForTimeout(700);
     const car = (await M<string[]>('cars()'))[0]; await go();
     const all = people(() => server.url), bo = await all.guest('Bo'); let k = 0; const stir = setInterval(() => { bo.s.emit(k++ % 2 ? 'practice_return' : 'practice_car', { key: 'ronin' }); }, 80);
     await new Promise<void>((yes, no) => { const t = setTimeout(() => no(new Error(name + ' did not come back')), 40_000); bo.s.on('update', (u: any) => { if (Object.values<any>(u.players).some(q => q.name === name)) { clearTimeout(t); yes(); } }); });
@@ -134,6 +137,16 @@ try {
   await open('Again'); await back('Again', "another guest's server that started again", async () => { await server.kill(); server = await up(); });
   await p.keyboard.press('Escape'); await p.getByRole('button', { name: DICT['pause.restart'][LANG], exact: true }).click(); await until('window.__micar.lobby()', 20_000);
   ok(!await M('event()') && !await M('drive()') && !(await body()).includes(said('res.noEntry')), 'Restart in a car the server no longer has: the lobby, and no race begun');
+  await open('Learner'); await back('Learner', 'practice, and a server that started again', async () => { await server.kill(); server = await up(); }, practise);
+  await home(); const pays = DICT['practice.pays'][LANG].split('{cash}')[0]; await shows(pays); await until('!window.__micar.drive()', 20_000); await card(pays);
+  ok(await p.getByRole('button', { name: DICT['res.again'][LANG], exact: true }).count() === 0, 'practice is driven to its card, which offers no second run in a car that is gone'); await shot('practice');
+  await p.keyboard.press('Enter'); await until("window.__micar.lobby() && !document.body.textContent.includes(" + JSON.stringify(pays) + ")", 20_000); ok(true, 'and from there it is the counter again');
+
+  // 7. the account is opened on another device: said here, and taken back with one key
+  await open('Two places'); await M(`linkMagic(${JSON.stringify(signMagic('places@example.invalid', Date.now(), SECRET))})`); await p.waitForFunction(() => !!localStorage.getItem('micar.session'), undefined, { polling: 50 });
+  const other = people(() => server.url), there = await other.joinAs({ mode: 'session', session: await p.evaluate(() => localStorage.getItem('micar.session')) });
+  await shows(said('strip.else.text')); await card(said('strip.else.title')); await shot('elsewhere'); let let_go = ''; there.s.on('disconnect', why => { let_go = why; });
+  await p.keyboard.press('Enter'); await p.waitForFunction(t => !document.body.textContent?.includes(t), said('strip.else.text'), { polling: 50 }); await until('window.__micar.lobby()'); ok(await M<number>('money()') > 0 && !!let_go, 'the account is back on this page, and the other one let go'); other.closeAll();
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   console.log('SETTLE SMOKE PASSED');
 } catch (e) {

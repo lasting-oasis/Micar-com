@@ -3,7 +3,7 @@ import { saveRecord } from './accounts';
 import { ENTRY_TTL_MS } from './payout';
 import { heldRental, lend, lendPractice, rent } from './rental';
 import { guestPlayer } from './stripFlow';
-import { takeUp, Visits, VISITS_KEPT, VISIT_MS, type Visit } from './visits';
+import { leftUnraced, takeUp, Visits, VISITS_KEPT, VISIT_MS, type Visit } from './visits';
 
 const T = 1_800_000_000_000, key = (n: number) => 'page-key-' + String(n).padStart(8, '0');
 const visit = (n: number, at = T): Visit => ({ page: key(n), at, guest: { rec: saveRecord(guestPlayer('a', 'Ana', T)) } });
@@ -44,5 +44,17 @@ describe('takeUp', () => {
   it('a practice car is a rental like any other here; one lent for a challenge is the room\'s', () => {
     const p = guestPlayer('x', 'X', T), practice = lendPractice(p, 'civet', T); const q = guestPlayer('y', 'Y', T); takeUp(q, { page: key(1), at: T, car: practice }, undefined, T); expect(q.inventory[0].practice).toBe(true);
     const r = guestPlayer('z', 'Z', T); expect(lend(r, 'civet', '#fff', T).loan).toBe(true); // (server.ts visitOf leaves it out)
+  });
+});
+
+describe('leftUnraced', () => {
+  const left = (car: Visit['car']): Visit => ({ page: key(1), at: T, car }), ana = guestPlayer('a', 'Ana', T);
+  it('is what the rental cost, if no race was begun in it', () => {
+    const car = rent(ana, 'civet', T); expect(leftUnraced(left(car), undefined)).toBe(300); expect(leftUnraced(left(car), { eventId: 'royal_drag', startedAt: T, carId: 'another' })).toBe(300);
+    expect(leftUnraced(left(car), { eventId: 'royal_drag', startedAt: T, carId: car.id })).toBe(0);
+  });
+  it('is nothing for a car that cost nothing, or none', () => {
+    expect(leftUnraced(left(lendPractice(guestPlayer('b', 'Bo', T), 'brute', T)), undefined)).toBe(0); expect(leftUnraced(left(lend(guestPlayer('c', 'Cy', T), 'brute', '#fff', T)), undefined)).toBe(0);
+    expect(leftUnraced(left(undefined), undefined)).toBe(0); expect(leftUnraced(undefined, undefined)).toBe(0);
   });
 });

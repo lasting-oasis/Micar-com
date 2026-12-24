@@ -15,7 +15,7 @@ import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrd
 import { explainCondition, overallCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
 import { TOO_EARLY, isRunKey, lastPaid, onRecord, rewardOf, withRun, type SettledRun } from './src/world/settle.js';
-import { takeUp, Visits, type Visit } from './src/world/visits.js';
+import { leftUnraced, takeUp, Visits, type Visit } from './src/world/visits.js';
 import { RunCheck } from './src/world/runCheck.js';
 import { gridPlace } from './src/world/strip/grid.js';
 import { REPAIR_JOBS, repairJobFor } from './src/bay/catalog.js';
@@ -1297,6 +1297,7 @@ io.on('connection', (socket) => {
           // the same of a guest's page: its old connection may not be noticed to be gone yet
           if (page && !account) for (const [id, of] of [...pageOf]) if (of === page && id !== socket.id && gameState.players[id]?.guest) { letGo(id); io.sockets.sockets.get(id)?.disconnect(true); }
           const back = !page ? undefined : account ? (account.visit?.page === page ? account.visit : undefined) : visits.take(page, Date.now());
+          if (account && !back) { account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit; } // (once: the visit it is paid for goes with it)
           const p = spawnVisitor(name, account, tester, back);
           if (lost) deny('Your saved account was not found on this server');
           console.log('--- VISITOR JOIN ---', { account: !!account, tester });
@@ -1955,6 +1956,7 @@ io.on('connection', (socket) => {
       }
       const { account, replaced } = linkGuest(gameState.accounts, identity, player, Date.now());
       if (replaced) { // the guest's run (and any rental it held) is set aside for the saved one
+          account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit;
           leaveRace(targetId); // and its place in a challenge room: the saved player was never in it
           applyRecord(player, structuredClone(account.player));
           explainAll(player);

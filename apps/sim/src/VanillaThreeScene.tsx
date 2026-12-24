@@ -752,7 +752,7 @@ export function VanillaThreeScene() {
         const say = (txt: string, bad = false, hold = false) => useDriveUi.setState({ banner: { txt, bad, hold, id: ++bannerId } });
         // Paid runs, from the line to the server's disk (world/outbox.ts). Only over a connection that is up: socket.io would hold
         // them back and send them on the next one before the join, to a player who is not there yet.
-        let runName = '', entered = false; // the live run's key, new with every start; whether the server was there to hear of it
+        let runName = '', entered = false, known = false; // the live run's key, new with every start; whether the server was there to hear of it; whether it knew the car
         const toldRun = (run: HeldRun, a: RunAnswer | null) => {
             const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string) => useGameStore.setState({ driveNotice: s });
             const { resultKey, reward } = useDriveUi.getState();
@@ -777,11 +777,11 @@ export function VanillaThreeScene() {
          *  would tell it before the join, of a player who is not there yet): the driver is told now, not at the end. A server that
          *  started again does not know a guest's rental either: no race is begun in one, and the driver is back in the lobby. */
         const enterRun = (eventId: string) => {
-            const up = !!useGameStore.getState().socket?.connected; runName = runKey(); entered = up && !!drivenCar();
+            const up = !!useGameStore.getState().socket?.connected; known = !!drivenCar(); runName = runKey(); entered = up && known;
             if (entered) socketEmit('enter_event', { eventId, key: runName }); else if (!up) useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
         };
-        /** a paid run is on, from its count to its results */
-        const runOn = () => { const a = district === 'strip' ? strip?.runner.active : null; return !!a && !a.net && !a.results && entered && !drivingPractice; };
+        /** A run of one's own is on, from its count to its results: its car stays with it, whatever a server that started again knows of either. Practice asks nothing of the server at all. */
+        const runOn = () => { const a = district === 'strip' ? strip?.runner.active : null; return !!a && !a.net && !a.results && (drivingPractice || known); };
         /** a paid run's word to the server (entered, finished, quit, an outrun): practice has none to send */
         const emitRun = (ev: string, payload: unknown) => { if (!drivingPractice) socketEmit(ev, payload); };
         const styleNow = () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0;
@@ -1733,7 +1733,7 @@ export function VanillaThreeScene() {
                 // Clean up 3D meshes (and every per-car record) for sold cars
                 const ownedIds = new Set(me.inventory.map(c => c.id));
                 Object.keys(carMeshes).forEach(carId => {
-                    if (ownedIds.has(carId) || (carId === localDrivingCarId && carId === rentalId && runOn())) return; // (a server that started again does not know a guest's race: it is driven to its end, and the card says what became of it)
+                    if (ownedIds.has(carId) || (carId === localDrivingCarId && carId === rentalId && runOn())) return; // (a server that started again does not know a guest's car: the race is driven to its end, and the card says what became of it)
                     if (carId === localDrivingCarId && (carId === rentalId || visitor())) rentalGone(me.money); // a rental went back: the lobby
                     else if (carId === localDrivingCarId) {
                         // The car was sold/removed while we were driving it: step out (leaving the Strip and any event).

@@ -70,6 +70,13 @@ describe('results on their way to the server', () => {
     answer!({ ok: true, saved: true }); for (const junk of [null, 'x', {}, 7]) answer!(junk); // late, or no answer at all: nothing more is said
     expect(told).toHaveLength(2);
   });
+  it('a shelf that takes nothing more: what is settled is not sent again', () => {
+    const S = shelf(), sent: string[] = [], told: (RunAnswer | null)[] = []; let answer: ((a: unknown) => void) | null = null;
+    const o = new Outbox({ all: S }, (r, a) => { sent.push(r.key); answer = a; return true; }, (_r, a) => { told.push(a); });
+    o.put(run('a', Date.now(), 'me')); S.setItem = () => { throw new Error('closed'); };
+    o.send(); answer!({ ok: true, saved: true }); expect(o.list()).toEqual([]); expect(JSON.parse(S.m[HELD_KEY])).toHaveLength(1);
+    vi.advanceTimersByTime(120_000); o.send(); expect(sent).toEqual(['a']); expect(told).toHaveLength(1);
+  });
   it('storage that throws, or holds junk, loses nothing of this visit', () => {
     const bad = { getItem: () => { throw new Error('closed'); }, setItem: () => { throw new Error('full'); } }, o = new Outbox({ all: bad, tab: bad }, () => true, () => {});
     o.put(run('a')); o.put(run('b', Date.now(), 'me')); expect(o.list()).toHaveLength(2);

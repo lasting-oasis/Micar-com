@@ -32,8 +32,18 @@ describe('the page when its connection drops', () => {
     expect(missing).toBe(0); S().disconnect();
   }, 60_000);
 
+  /** an account of their own, as a visit on another device leaves it: its session */
+  const member = async (name: string) => { const p = await others.guest(name), linked = next<any>(p.s, 'account_linked'); p.s.emit('link_account', { magic: signMagic(name.toLowerCase() + '@example.invalid', Date.now(), SECRET) }); const { session } = await linked; p.s.close(); await sleep(200); return session as string; };
+
+  it('says so when its account is opened on another page, and comes back when its driver asks', async () => {
+    const session = await member('Fay'); kept.set('micar.session', session); S().connect({ mode: 'session', session }); await until(() => !!S().account); expect(S().superseded).toBe(false);
+    const other = await others.joinAs({ mode: 'session', session }), gone = new Promise(r => other.s.on('disconnect', r)); await until(() => S().superseded); await sleep(1500); expect(S().superseded).toBe(true); // (it does not come back by itself)
+    S().playHere(); await until(() => !S().superseded && me()?.name === 'Fay' && S().socket!.connected); expect(await gone).toBe('io server disconnect'); expect(S().account).not.toBeNull();
+    const id = S().playerId; await drop(); expect(S().superseded).toBe(false); expect(S().playerId).not.toBe(id); S().disconnect(); expect(S().superseded).toBe(false); kept.clear();
+  }, 60_000);
+
   it('of someone who has signed out since stays signed out', async () => {
-    const p = await others.guest('Eva'), linked = next<any>(p.s, 'account_linked'); p.s.emit('link_account', { magic: signMagic('eva@example.invalid', Date.now(), SECRET) }); const { session } = await linked; p.s.close(); await sleep(200);
+    const session = await member('Eva');
     kept.set('micar.session', session); S().connect({ mode: 'session', session }); await until(() => !!S().account);
     S().signOut(); await until(() => !S().account && !!me()?.guest); await drop();
     expect(S().account).toBeNull(); expect(me()).toMatchObject({ guest: true, name: 'Eva' }); expect(kept.has('micar.session')).toBe(false); S().disconnect();

@@ -98,6 +98,14 @@ describe.concurrent('a run is settled once', () => {
     expect(await ask(n, 'finish_event', result(two))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null });
   }, 90_000);
 
+  it('a rental nobody raced goes back for its price when its driver comes in as another page, once; one that was entered does not', async () => {
+    const page = (session: string) => r.joinAs({ mode: 'session', session, page: newKey() }), mine = (q: Person) => q.init.state.players[q.id];
+    const p = await r.joinAs({ mode: 'guest', name: 'Left', page: newKey() }), { account, session } = await r.signIn(p, 'left@example.invalid'); await rent(p); p.s.close(); await sleep(300); expect(onDisk(server, account).money).toBe(0);
+    const back = await page(session); expect(mine(back)).toMatchObject({ money: 500, inventory: [] }); back.s.close(); await sleep(300);
+    const third = await page(session); expect(mine(third)).toMatchObject({ money: 500, inventory: [] }); await enter(third, newKey()); await sleep(200); third.s.close(); await sleep(300);
+    expect(mine(await page(session))).toMatchObject({ money: 0, inventory: [] });
+  }, 60_000);
+
   it('a page whose old connection is not noticed to be gone takes its place, and nothing is there twice', async () => {
     const page = newKey(), key = newKey(), p = await r.joinAs({ mode: 'guest', name: 'Twice', page }); await enter(p, key); await sleep(300);
     const gone = new Promise(res => p.s.once('disconnect', res)), q = await r.joinAs({ mode: 'guest', name: 'Twice', page }); await gone;

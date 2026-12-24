@@ -6,6 +6,7 @@
 import type { Car, Player } from '../types';
 import type { SavedPlayer } from './accounts';
 import { ENTRY_TTL_MS, type EventEntry } from './payout';
+import { fleetOf } from './rental';
 import type { SettledRun } from './settle';
 
 export type Visit = {
@@ -40,4 +41,9 @@ export function takeUp(p: Player, v: Visit, run: EventEntry | undefined, now: nu
   const live = run && now - run.startedAt <= ENTRY_TTL_MS ? run : undefined;
   if (v.car && (!run || live) && !p.inventory.some(c => c.id === v.car!.id)) p.inventory.push({ ...v.car, ownerId: p.id });
   return live && p.inventory.some(c => c.id === live.carId) ? live : undefined;
+}
+/** What an account gets back when its driver comes in as another page (this one was closed or loaded again): the price of a rental that nobody raced. One that was
+ *  entered in a race is settled with it (`run`), and a car that cost nothing gives nothing back. */
+export function leftUnraced(v: Visit | undefined, run: EventEntry | undefined): number {
+  const car = v?.car; return car && !car.practice && !car.loan && car.id !== run?.carId ? fleetOf(car)?.price ?? 0 : 0;
 }

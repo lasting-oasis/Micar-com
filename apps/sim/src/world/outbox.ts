@@ -30,16 +30,18 @@ export class Outbox {
   private tries = 0; private timer: ReturnType<typeof setTimeout> | null = null;
   /** put here and not answered yet, whatever the shelves say (they may be full or closed, or another tab brought the run in); and the one no server has heard of */
   private own: HeldRun[] = []; private news: string | null = null;
+  /** done with here, though a shelf that takes nothing more may still hold them */
+  private readonly gone = new Set<string>();
   /** `shelves`: this browser's, and this tab's. `emit` sends one run and says whether there was a connection; `told` hears each
    *  answer, and null when a run is still here for want of a connection. `settles`: whether the server answers a run by its name. */
   constructor(private readonly shelves: { all?: Shelf; tab?: Shelf }, private readonly emit: (run: HeldRun, answer: (a: unknown) => void) => boolean,
     private readonly told: (run: HeldRun, a: RunAnswer | null) => void, private readonly settles: () => boolean = () => true, private readonly now: () => number = Date.now) {}
   /** The runs still to be settled. */
-  list(): HeldRun[] { const now = this.now(); return [...new Map([...onShelf(this.shelves.all, now), ...onShelf(this.shelves.tab, now), ...this.own.filter(r => now - r.at < HOLD_MS)].map(r => [r.key, r])).values()]; }
+  list(): HeldRun[] { const now = this.now(); return [...new Map([...onShelf(this.shelves.all, now), ...onShelf(this.shelves.tab, now), ...this.own.filter(r => now - r.at < HOLD_MS)].filter(r => !this.gone.has(r.key)).map(r => [r.key, r])).values()]; }
   /** One run on or off a shelf: what the other tabs have put there stays (it is read again each time). */
   private shelve(s: Shelf | undefined, key: string, run?: HeldRun): void { try { s?.setItem(HELD_KEY, JSON.stringify([...without(onShelf(s, this.now()), key), ...(run ? [run] : [])])); } catch { /* full or closed: kept for this visit */ } }
   put(run: HeldRun): void { this.own = [...without(this.own, run.key), run]; this.news = run.key; this.shelve(run.who ? this.shelves.all : this.shelves.tab, run.key, run); }
-  drop(key: string): void { this.own = without(this.own, key); for (const s of [this.shelves.all, this.shelves.tab]) if (onShelf(s, this.now()).some(r => r.key === key)) this.shelve(s, key); }
+  drop(key: string): void { this.own = without(this.own, key); this.gone.add(key); for (const s of [this.shelves.all, this.shelves.tab]) if (onShelf(s, this.now()).some(r => r.key === key)) this.shelve(s, key); }
   /** Send every run kept, and again after a while if any is still here: at the results, and on each new connection. */
   send(fresh = true): void {
     const news = this.news, settles = this.settles(); this.news = null; if (fresh) this.tries = 0;

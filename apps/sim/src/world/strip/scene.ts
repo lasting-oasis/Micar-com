@@ -565,7 +565,7 @@ export class StripScene {
     for (const R of a.racers) {
       if (!R.remote || !R.pid || R.parked) continue;
       const p = where(R.pid, a.route);
-      R.quiet = this.opts.remoteQuiet?.(R.pid) ?? (a.state === 'race' ? a.time * 1000 : undefined); // one who has sent nothing at all has been quiet since the green
+      R.quiet = this.opts.remoteQuiet?.(R.pid) ?? (a.go === null ? undefined : Math.max(0, a.net.now() - a.go)); // one who has sent nothing at all has been quiet since the green, also for a driver who is home
       if (!p) continue; // no pose yet: on its grid place
       R.x = p.x; R.z = p.z; R.h = p.h; R.v = p.v;
       if (!R.done) { R.s = p.s; R.score = p.sc; }

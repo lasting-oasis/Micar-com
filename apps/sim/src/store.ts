@@ -78,6 +78,10 @@ interface StoreState {
   pendingLink: LinkPayload | null;        // the payload to resend with confirmReplace: true
   linkSent: boolean;
   connectFailed: boolean;
+  /** the account was opened on another page and the server let this one go (strip/Superseded.tsx) */
+  superseded: boolean;
+  /** take the account back to this page */
+  playHere: () => void;
   /** why the server refused the join from the Strip's entry card (a tester key it did not take); cleared by the next join */
   joinRefused: string | null;
   rentCar: (key: string) => void;
@@ -339,6 +343,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
   pendingLink: null,
   linkSent: false,
   connectFailed: false,
+  superseded: false,
+  playHere: () => { get().socket?.connect(); },
   joinRefused: null,
   linkedElsewhere: null,
   linkChoice: null,
@@ -496,7 +502,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   disconnect: () => {
     const socket = get().socket;
     if (socket) socket.disconnect();
-    set({ socket: null, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
+    set({ socket: null, superseded: false, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
       // Per-session prompts and modal state: left set, they reappear in the next
       // session (the gate keypad at spawn).
       myWorldPos: null, drivingFuel: null, drivingSpeed: 0, gatePrompt: false, activeInteraction: null, driveNotice: null,
@@ -618,7 +624,9 @@ export const useGameStore = create<StoreState>((set, get) => ({
         return { chatMessages: next, unreadChat: mine ? s.unreadChat : s.unreadChat + 1 };
     }));
     socket.on('connect_error', () => set({ connectFailed: true }));
-    socket.on('connect', () => set({ connectFailed: false, orderPending: false }));
+    socket.on('connect', () => set({ connectFailed: false, superseded: false, orderPending: false }));
+    // the server ends a connection itself only when its account comes in on another page: socket.io comes back by itself from every other end, not from this one
+    socket.on('disconnect', (why: string) => { if (why === 'io server disconnect') set({ superseded: true }); });
     set({ socket });
   },
   rentCar: (key) => { const s = get().socket; if (s) s.emit('rent_car', { key }); },
