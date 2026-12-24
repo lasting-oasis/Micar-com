@@ -40,6 +40,7 @@ export class Pilot {
     I.back = clamp(over * .5 - .2, 0, 1); I.fwd = I.back > 0 ? 0 : clamp(.35 - over * .8, 0, 1);
     // power it cannot put down turns the car round: ease off while the driven wheels spin or the tail is out
     if (V.spinR > .2 || Math.abs(V.beta) > .12) I.fwd *= clamp(1 - V.spinR * .7 - Math.max(0, Math.abs(V.beta) - .12) * 4, .1, 1);
+    I.shiftUp = V.gear > 0 && V.gear < P.gears.length && V.shift <= 0 && V.rpm > P.redline * .95; // where the gears are the driver's (a drag); an automatic takes no notice
     return I;
   }
 }

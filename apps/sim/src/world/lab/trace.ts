@@ -14,8 +14,8 @@ export type TraceHeader = {
   physics: string; hz: number;
   /** the event, its route's version (routeVersion) and the seed the Strip ran on; null: free driving */
   event: string | null; route: string | null; seed: number | null; stage: number;
-  /** the player's grid place, and which rivals a drift met (EventRunner.start) */
-  grid?: number; round?: number;
+  /** the player's grid place, which rivals a drift met, and whether a drag called false starts (EventRunner.start) */
+  grid?: number; round?: number; falseStart?: boolean;
   /** other people in the race: such a run cannot be made again from its seed */
   people: number;
   car: VehicleSpec; perf: PerfCfg; tune: Tune;
