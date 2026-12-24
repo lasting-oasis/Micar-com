@@ -76,3 +76,10 @@ describe('the results card', () => {
     expect([...drawn(1280, 720, { results: { ...card, rows: rows.map(r => ({ ...r, gap: '' })) } }).over.matchAll(/<td class="pl-1 py-1">([^<]*)<\/td>/g)].map(m => m[1])).toEqual(['1', '–']);
   });
 });
+
+describe('the cards over a drive', () => {
+  it('begin under the MiCar link on a narrow upright phone, which would lie over their corner', () => {
+    const on = { driving: true, district: 'strip' }, card = { title: 'Did not finish', sub: '', pos: 2, failed: null, rows: [] };
+    for (const [name, ui] of [['Paused', { ...on, paused: true }], ['Did not finish', { ...on, results: card }]] as const) expect(+(new RegExp(`aria-label="${name}" class="[^"]*\\[@media\\(max-width:480px\\)\\]:pt-\\[(\\d+)px\\]`).exec(drawn(375, 667, ui).over)?.[1] ?? 0), name).toBeGreaterThan(16 + 37); // (the link: top-4, 37 px high)
+  });
+});

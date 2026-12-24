@@ -76,7 +76,9 @@ export type HudState = {
   carName?: string;
 };
 
-const ACCENT = '#ffd23f', ACCENT_HI = '#fff1b0', BLUE = '#79a6ff', CHROME = '#f3f6fb', GOLD = '#ffd23f', DIM = '#8e9bb0', INK = '#dfe7f2', RED = '#ff5a6a';
+const ACCENT = '#ffd23f', ACCENT_HI = '#fff1b0', BLUE = '#79a6ff', CHROME = '#f3f6fb', GOLD = '#ffd23f', DIM = '#8e9bb0', INK = '#dfe7f2', RED = '#ff5a6a', EDGE = 'rgba(5,7,10,.85)';
+/** Words that stand before the open world with no panel behind them: edged in the dark, to be read before a pale sky or a portal's beam of light. */
+const edged = (hx: CanvasRenderingContext2D, text: string, x: number, y: number): void => { hx.strokeStyle = EDGE; hx.lineWidth = 3; hx.lineJoin = 'round'; hx.strokeText(text, x, y); hx.fillText(text, x, y); };
 const DF = "'Barlow Condensed','Arial Narrow',sans-serif", UF = "'Barlow',sans-serif";
 
 /** how long (ms) the gear stays red after a press the car could not take */
@@ -215,7 +217,7 @@ export class Hud {
       ? phoneRaceIn(page, ctl, { rows: rv.rows.length, laps: rv.laps, lapDone: rv.lapDone, panel: panelB ? { bottom: panelB, left: s.topPanelL ?? 0, right: s.topPanelR ?? 0 } : null })
       : { W: HW, H: HH, insT, insB, inset: Math.max(0, (s.topInset ?? 0) + 8 - this.offT), small, rows: rv.rows.length, laps: rv.laps, lapDone: rv.lapDone, cx: HW / 2, cy: HH - (small ? 60 : 80) - insB, leftTop: HH, rightTop: HH, colL: 0, colR: 0, panelL: s.topPanelR ? s.topPanelL : undefined, panelR: s.topPanelR || undefined }));
     if (rv && lay) drawRaceHud(hx, rv, s, lay);
-    else { hx.textAlign = flush ? 'right' : 'left'; hx.textBaseline = 'top'; hx.font = Fo.cash; hx.fillStyle = GOLD; if (!(phone && a)) hx.fillText(moneyStr(s.money), lx, ty); } // on a phone an event has the corner to itself
+    else { hx.textAlign = flush ? 'right' : 'left'; hx.textBaseline = 'top'; hx.font = Fo.cash; hx.fillStyle = GOLD; if (!(phone && a)) edged(hx, moneyStr(s.money), lx, ty); } // on a phone an event has the corner to itself
     if (!rv && a && (a.state === 'race' || a.state === 'done')) {
       const st = s.standings; let me = -1; for (let i = 0; i < st.length; i++) if (st[i].me) { me = i; break; }
       const pos = me + 1, y = ty + (phone ? 0 : small ? 30 : 38), n = Math.max(1, st.length);
@@ -261,10 +263,10 @@ export class Hud {
       // in the bend there is no distance left to say; on a phone the arrow rides in the race timer's first row, with just the distance beside it, and outside a lap race has a row of its own
       const togo = turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units), far = cue ? cue.txt : togo, text = lay?.cueIn || !label || (cue && !turn) ? far : [label, togo, cue?.txt].filter(Boolean).join(' · '); // (a sprint keeps its bend beside the difference)
       hx.font = Fo.sub; const ax = lay ? lay.arrow.x : row != null ? mid - (hx.measureText(text).width + 17) / 2 : mid;
-      hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore();
+      hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); if (!lay?.cueIn) { hx.strokeStyle = EDGE; hx.lineWidth = 3; hx.lineJoin = 'round'; hx.stroke(); } hx.fill(); hx.restore();
       hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK;
-      if (lay?.cueIn || row != null) { hx.textAlign = 'left'; hx.textBaseline = 'alphabetic'; hx.fillText(text, ax + (row != null ? 17 : 16), ly); }
-      else { hx.textAlign = 'center'; hx.fillText(text, ax, ly); }
+      if (lay?.cueIn || row != null) { hx.textAlign = 'left'; hx.textBaseline = 'alphabetic'; if (lay?.cueIn) hx.fillText(text, ax + 16, ly); else edged(hx, text, ax + 17, ly); }
+      else { hx.textAlign = 'center'; edged(hx, text, ax, ly); }
       hx.textAlign = 'left';
     }
     /* drag: the start tree under the car panel, and the tach */

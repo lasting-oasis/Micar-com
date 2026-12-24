@@ -55,6 +55,13 @@ describe('Hud', () => {
     expect(canvas.width).toBeGreaterThan(0);
   });
 
+  it('what stands before the open world with no panel behind it is edged in the dark, to be read before a pale sky and a beam of light: the money, the guide\'s line and its arrow', () => {
+    for (const [w, h] of [[1280, 720], [390, 844]] as const) {
+      const log: unknown[][] = [], { canvas, texts } = stubCanvas(w, h, 0, log); new Hud(canvas).draw(state({ touch: w < 500, gps: { label: 'SPRINT: TEST', target: [300, 300], path: [[100, 100], [300, 300]] } }));
+      const line = texts.find(t => t.startsWith('SPRINT: TEST')), edged = log.filter(c => c[0] === 'strokeText').map(c => c[1]); expect(edged, `${w} px`).toEqual(expect.arrayContaining(['$12,345', line])); expect(new Set(log.filter(c => c[0] === 'set:strokeStyle').map(c => c[1]))).toContain('rgba(5,7,10,.85)');
+    }
+  });
+
   it("the other racers' names go on first, under every panel, and only in the Strip", () => {
     const { canvas, texts } = stubCanvas(), hud = new Hud(canvas), labels = [{ x: 640, y: 200, scale: 1, alpha: 1, num: '7', name: 'Ana', color: '#2a9df4' }];
     hud.draw(state({ labels })); expect(texts.slice(0, 2)).toEqual(['7', 'Ana']);

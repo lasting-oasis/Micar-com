@@ -358,7 +358,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           )}
 
           {paused && district === 'strip' && !results && (
-            <Card modal name={t(lang, 'pause.title')} className="pointer-events-auto absolute inset-0 grid place-items-center overflow-y-auto bg-night/60 p-4 backdrop-blur-[3px]">
+            <Card modal name={t(lang, 'pause.title')} className="pointer-events-auto absolute inset-0 grid place-items-center overflow-y-auto bg-night/60 p-4 [@media(max-width:480px)]:pt-[62px] backdrop-blur-[3px]">
               <div className="flex flex-col sm:flex-row items-stretch gap-3 max-w-[calc(100vw-32px)]">
               <div className="w-[300px] max-w-full rounded-xl border border-line bg-night/95 p-5 flex flex-col gap-2">
                 <div className="h-1 w-14 bg-market" />
