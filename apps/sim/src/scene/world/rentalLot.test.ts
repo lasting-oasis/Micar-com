@@ -15,6 +15,11 @@ describe('rental lot and gate', () => {
     expect(near).toBe(true);
     lot.dispose();
   });
+  it('hidden, its lamp goes dark but stays a light: how many lights there are is part of every shader', () => {
+    const lot = buildRentalLot(), spot = lot.lamp.children.find(o => (o as THREE.Light).isLight) as THREE.SpotLight, on = spot.intensity;
+    expect(on).toBeGreaterThan(0); lot.setVisible(false); expect([lot.group.visible, lot.lamp.visible, spot.intensity]).toEqual([false, true, 0]);
+    lot.setVisible(true); expect([lot.group.visible, spot.intensity]).toEqual([true, on]); lot.dispose();
+  });
   it('the exit ring is the hub exit', () => {
     expect(STRIP_EXIT).toEqual({ x: HUB.exit.x, z: HUB.exit.z, r: HUB.exit.r });
   });

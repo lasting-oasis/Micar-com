@@ -2798,7 +2798,8 @@ async function startServer() {
         app.use(vite.middlewares);
     } else {
         const distDir = path.join(process.cwd(), 'dist');
-        app.use(express.static(distDir));
+        // What is in /assets is named after its content, so a browser may keep it: a year, without asking again.
+        app.use(express.static(distDir, { setHeaders: (res, file) => { if (file.startsWith(path.join(distDir, 'assets') + path.sep)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } }));
         // A missing build file (e.g. a chunk from before the last deploy) is a 404.
         // Answering with index.html instead made the browser reject it as a script
         // with a confusing MIME-type error.

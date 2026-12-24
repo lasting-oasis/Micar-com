@@ -6,9 +6,10 @@
    beam per event / portal / return spot, and a park-name sign over each portal. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { warm, warmSky, within } from './warm';
 import { EVENTS, EV_COL, TRACK_NAMES } from '../data';
 import { WORLD_PER_M } from '../units';
-import { HUB, getAssetBase, type TrackData } from './district';
+import { HUB, getAssetBase, loadTrack, type TrackData, type TrackId } from './district';
 import { applyTrackMaterials, makeTrackLib, type TexLoad, type TrackLib } from './trackMaterials';
 import type { RoadData, Route } from './routes';
 
@@ -27,11 +28,12 @@ export type SceneMarker = { id: string; kind: 'event' | 'portal' | 'return'; x: 
 /** setVisible hides or shows the hub's scenery (model, ribbons, portal markers) while a circuit is mounted; cpMark stays.
  *  setWeather: the hub's sunny flat look, or the circuits' overcast day (sky panorama, grey fog, soft light, grass). */
 export type Weather = 'hub' | 'circuit';
-export type Hub = { scene: THREE.Scene; markers: SceneMarker[]; cpMark: THREE.Group; roads: THREE.Mesh; modelReady: Promise<void>; setVisible(v: boolean): void; setWeather(w: Weather): void; dispose(): void };
-export type Mounted = { group: THREE.Group; markers: SceneMarker[]; roads: THREE.Mesh; modelReady: Promise<void>; model(): THREE.Object3D | null; dispose(): void };
+export type Hub = { scene: THREE.Scene; markers: SceneMarker[]; cpMark: THREE.Group; roads: THREE.Mesh; modelReady: Promise<void>; setVisible(v: boolean): void; setWeather(w: Weather): void; /** the circuits' sky, once it has come */ sky(): THREE.Texture | null; dispose(): void };
+export type Mounted = { group: THREE.Group; markers: SceneMarker[]; roads: THREE.Mesh; /** its model is up, or did not come */ modelReady: Promise<void>; model(): THREE.Object3D | null; failed(): boolean; dispose(): void };
 /** assetBase defaults to district's setAssetBase setting. */
 /** trackLib: the circuits' materials (default: the session's, in a browser; null keeps the glb's flat colours). */
-export type ParkOpts = { loadModel?: Loader | null; assetBase?: string; trackLib?: TrackLib | null };
+/** `renderer`: circuits are drawn once, piece by piece, before they are shown (warm.ts). */
+export type ParkOpts = { loadModel?: Loader | null; assetBase?: string; trackLib?: TrackLib | null; renderer?: THREE.WebGLRenderer };
 const baseOf = (opts: ParkOpts): string => opts.assetBase ?? getAssetBase();
 
 // ---------------------------------------------------------------------------------- textures (browser only)
@@ -187,7 +189,10 @@ export function gltfLoader(mod: () => Promise<Gltf>, base: () => string): Loader
     finally { users--; }
   };
 }
-const defaultLoader: Loader = gltfLoader(() => import('three-stdlib'), getAssetBase);
+/** Only the two loaders, three's own, as the cars' (scene/car/carMeshes.ts): asked for by name, the whole three-stdlib comes along (2.4 MB). */
+const threeLoaders = () => Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/loaders/DRACOLoader.js')])
+  .then(([g, d]) => ({ GLTFLoader: g.GLTFLoader, DRACOLoader: d.DRACOLoader }) as unknown as Gltf);
+const defaultLoader: Loader = gltfLoader(threeLoaders, getAssetBase);
 /** The session's circuit materials (textured from public/strip/tex), made on first use in a browser. */
 let trackLib: TrackLib | null = null;
 export function sessionTrackLib(): TrackLib | null {
@@ -209,6 +214,7 @@ function trackMaterialLoader(loader: Loader, lib: TrackLib | null): Loader {
   if (!w) { w = async url => { const root = await loader(url); applyTrackMaterials(root, lib); return root; }; withMats.set(loader, w); }
   return w;
 }
+const libOf = (opts: ParkOpts): TrackLib | null => opts.trackLib === undefined ? sessionTrackLib() : opts.trackLib;
 function loaderOf(opts: ParkOpts): Loader | null {
   if (opts.loadModel === null) return null;
   if (opts.loadModel) return opts.loadModel;
@@ -239,21 +245,21 @@ function cachedLoader(loader: Loader): Loader {
 }
 /** Load a model into `parent` (scaled to world units); hide `roads` on success, warn and keep them on failure.
  *  `shared`: the model is a clone of a cached original, so it owns no geometry or material (nothing to dispose).
- *  `hidden`: the owner is hidden, so the model arrives hidden. */
-function attachModel(loader: Loader | null, url: string, parent: THREE.Object3D, roads: THREE.Mesh, label: string, isDisposed: () => boolean, o: { shared?: boolean; hidden?: () => boolean } = {}): { ready: Promise<void>; model(): THREE.Object3D | null } {
-  let model: THREE.Object3D | null = null;
-  if (!loader) return { ready: Promise.resolve(), model: () => null };
+ *  `hidden`: the owner is hidden, so the model arrives hidden. `before`: what to wait for before it is shown. */
+function attachModel(loader: Loader | null, url: string, parent: THREE.Object3D, roads: THREE.Mesh, label: string, isDisposed: () => boolean, o: { shared?: boolean; hidden?: () => boolean; before?: (root: THREE.Object3D) => Promise<unknown> } = {}): { ready: Promise<void>; model(): THREE.Object3D | null; failed(): boolean } {
+  let model: THREE.Object3D | null = null, failed = false;
+  if (!loader) return { ready: Promise.resolve(), model: () => null, failed: () => false };
   const ready = (async () => {
     try {
-      const root = await loader(url);
+      const root = await loader(url); if (o.before) await o.before(root);
       if (isDisposed()) { if (!o.shared) disposeObject(root); return; }
       if (o.hidden?.()) root.visible = false;
       root.scale.setScalar(W);
       root.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
       root.name = 'model'; parent.add(root); roads.visible = false; model = root;
-    } catch (err) { console.warn(label, err); }
+    } catch (err) { failed = true; console.warn(label, err); }
   })();
-  return { ready, model: () => model };
+  return { ready, model: () => model, failed: () => failed };
 }
 
 /** The circuits' look: the CC0 overcast panorama (public/strip/tex/sky.jpg, Poly Haven overcast_soil_puresky) for
@@ -346,7 +352,7 @@ export function buildHub(opts: ParkOpts = {}): Hub {
       roads.visible = v && !m; // the model replaces the ribbons once it is in
       for (const mk of markers) { mk.ring.visible = mk.beam.visible = v; if (mk.sign) mk.sign.visible = v; }
     },
-    setWeather,
+    setWeather, sky: () => look.sky,
     dispose() {
       if (disposed) return; disposed = true;
       const m = att.model(); if (m) disposeObject(m);
@@ -361,6 +367,16 @@ export function buildHub(opts: ParkOpts = {}): Hub {
 }
 
 // ---------------------------------------------------------------------------------- a circuit
+/** A circuit on its way before it is entered: its road, model and pictures into the session's caches, then on to the GPU.
+ *  An entry that comes meanwhile waits for the same files, not for new ones. Says whether its model came; never rejects. */
+export async function preloadTrack(id: TrackId, scene: THREE.Scene, opts: ParkOpts & { fetchTrack?: (url: string) => Promise<TrackData>; sky?: () => THREE.Texture | null }, off: () => boolean): Promise<boolean> {
+  const loader = loaderOf(opts), lib = libOf(opts);
+  try {
+    const [, root] = await Promise.all([loadTrack(id, opts.fetchTrack), loader ? cachedLoader(trackMaterialLoader(loader, lib))(baseOf(opts) + 'strip/tracks/' + id + '.glb') : null]);
+    if (!root || off()) return false; await within(lib?.settled?.() ?? Promise.resolve(), 8000);
+    if (opts.renderer) { warmSky(opts.renderer, opts.sky?.() ?? null); await warm(opts.renderer, root, scene, off); } return !off();
+  } catch (err) { console.warn('strip: could not fetch circuit ahead', id, err); return false; }
+}
 export function mountTrack(scene: THREE.Scene, track: TrackData, opts: ParkOpts = {}): Mounted {
   const [ox, oz] = track.offset;
   const group = new THREE.Group(); group.name = 'track:' + track.id; group.position.set(ox * W, 0, oz * W);
@@ -382,10 +398,12 @@ export function mountTrack(scene: THREE.Scene, track: TrackData, opts: ParkOpts 
   scene.add(group);
 
   let disposed = false;
-  const loader = loaderOf(opts);
-  const att = attachModel(loader && cachedLoader(trackMaterialLoader(loader, opts.trackLib === undefined ? sessionTrackLib() : opts.trackLib)), baseOf(opts) + 'strip/tracks/' + track.id + '.glb', group, roads, 'strip track model ' + track.id, () => disposed, { shared: true });
+  const loader = loaderOf(opts), lib = libOf(opts), r = opts.renderer;
+  // the plain road is there to drive on meanwhile: the pictures get a moment to come with the model, so it is not built twice
+  const before = r && (async (root: THREE.Object3D) => { await within(lib?.settled?.() ?? Promise.resolve(), 1500); await warm(r, root, scene, () => disposed); });
+  const att = attachModel(loader && cachedLoader(trackMaterialLoader(loader, lib)), baseOf(opts) + 'strip/tracks/' + track.id + '.glb', group, roads, 'strip track model ' + track.id, () => disposed, { shared: true, before });
   return {
-    group, markers, roads, modelReady: att.ready, model: att.model,
+    group, markers, roads, modelReady: att.ready, model: att.model, failed: att.failed,
     dispose() {
       if (disposed) return; disposed = true;
       group.removeFromParent();

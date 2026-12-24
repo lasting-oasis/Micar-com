@@ -42,6 +42,7 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'msg.outrunWon': { en: 'Outrun won', es: 'Persecución ganada' },
   'msg.outrunLost': { en: 'Outrun lost', es: 'Persecución perdida' },
   'msg.noCircuit': { en: 'Could not load the circuit', es: 'No se pudo cargar el circuito' },
+  'msg.noScenery': { en: 'The scenery did not load. You can race without it.', es: 'El decorado no se cargó. Puede correr sin él.' },
   'msg.loading': { en: 'Loading the circuit…', es: 'Cargando el circuito…' },
   'msg.driftMode': { en: 'Drift mode', es: 'Modo derrape' },
   'msg.gripMode': { en: 'Grip mode', es: 'Modo agarre' },

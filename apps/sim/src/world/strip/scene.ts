@@ -21,8 +21,10 @@ import { rnd } from '../random';
 import { t, type Lang } from '../../i18n';
 import { buildRentalLot } from '../../scene/world/rentalLot';
 import { RENTAL_BAY, RENTAL_CAM, RENTAL_KIOSK } from '../rental';
-import { buildHub, mountTrack, sessionTrackLib, nameSprite, rewriteSign, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
+import { buildHub, mountTrack, preloadTrack, sessionTrackLib, nameSprite, rewriteSign, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
 import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
+import { warm, within } from './warm';
+import { LoadMarks, type Load } from '../loadMarks';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
 import { zoneBounds, zoneGround, zoneRoads, zoneWalls, type Zone } from './zone';
@@ -42,6 +44,8 @@ import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, p
 import { StripSim } from './sim';
 
 const W = WORLD_PER_M;
+/** a circuit is fetched from this far off its portal (m; they stand 50 apart); an event waits this long for its circuit's scenery (ms) */
+const AHEAD_M = 30, SCENERY_MS = 8000;
 const RACER_STYLES: BodyStyle[] = ['coupe', 'sports'];
 const TRAFFIC_COLS = ['#c8102e', '#e9ecef', '#1f4fbf', '#3d434b', '#0c0c0e', '#b9bec5', '#ffd21f', '#0f8b8d', '#134a32', '#5a0a14'];
 const RIVAL_NAMES = ['Kira', 'Dex', 'Mako'];
@@ -207,14 +211,14 @@ export class StripScene {
   get outrun(): Outrun | null { return this.sim.outrun; }
   set outrun(o: Outrun | null) { this.sim.outrun = o; }
 
-  private get parkOpts(): ParkOpts { return { loadModel: this.opts.loadModel, trackLib: this.opts.trackLib }; }
+  private get parkOpts(): ParkOpts { return { loadModel: this.opts.loadModel, trackLib: this.opts.trackLib, renderer: this.opts.renderer }; }
 
   /** Build the hub and its cars (synchronous; idempotent). */
   load(): void {
     if (this.ready) return;
     const hub = this.hub = buildHub(this.parkOpts);
     this.scene = hub.scene;
-    this.lot = buildRentalLot(); this.scene.add(this.lot.group);
+    this.lot = buildRentalLot(); this.scene.add(this.lot.group, this.lot.lamp);
     this.warmView = new WarmupView(); this.scene.add(this.warmView.group);
     this.markers = hub.markers;
     setWallZone(zoneWalls(this.zone));
@@ -367,14 +371,15 @@ export class StripScene {
   /** Mount a circuit (fetching its file if needed) and put the player at its lobby; the hub's traffic is parked. */
   async enterTrack(id: TrackId): Promise<void> {
     this.load();
-    const gen = this.gen;
+    const gen = this.gen, l = this.loads.begin(id);
     let track: TrackData;
     try { track = await loadTrack(id, this.opts.fetchTrack); }
-    catch (err) { if (gen === this.gen) { console.warn('strip: could not load circuit', id, err); this.opts.onBanner('Could not load the circuit', true); } return; }
-    if (!this.ready || gen !== this.gen) return; // the player left (exit, back to the paddock, dispose) while it loaded
-    if (this.zone.kind === 'track' && this.zone.track.id === id) return;
+    catch (err) { this.loads.fail(l, 'data'); if (gen === this.gen) { console.warn('strip: could not load circuit', id, err); this.opts.onBanner('Could not load the circuit', true); } return; }
+    // the player left (exit, back to the paddock, dispose) while it loaded, or is on it already
+    if (!this.ready || gen !== this.gen || (this.zone.kind === 'track' && this.zone.track.id === id)) return this.loads.leave(l);
+    this.loads.mark(l, 'data');
     if (this.zone.kind === 'track') { if (this.runner.active) this.runner.cleanup(); this.sim.reported = null; this.unmount(); }
-    this.mounted = mountTrack(this.scene, track, this.parkOpts);
+    this.mounted = mountTrack(this.scene, track, this.parkOpts); this.loads.mark(l, 'drivable'); void this.dress(this.mounted, l);
     this.showHub(false);
     this.zone = { kind: 'track', track };
     this.markers = this.mounted.markers;
@@ -384,6 +389,24 @@ export class StripScene {
     this.setGps(null); this.endWarmup(true);
     if (this.entered) this.placePlayer(track.lobby.x + track.offset[0], track.lobby.z + track.offset[1], track.lobby.h);
     this.opts.onZone?.(this.zone, this.PV);
+  }
+  /** Follows a circuit's scenery in: when it is up, and when it has all its pictures. The player is told if it does not come; there is a road to race on without it. */
+  private async dress(m: Mounted, l: Load): Promise<void> {
+    await m.modelReady; if (this.mounted !== m) return this.loads.leave(l);
+    if (m.failed()) { this.loads.fail(l, 'model'); this.opts.onBanner('The scenery did not load. You can race without it.', true); } else this.loads.mark(l, 'model');
+    const lib = this.opts.trackLib === undefined ? sessionTrackLib() : this.opts.trackLib, bad = await lib?.settled?.() ?? 0;
+    if (this.mounted !== m) return this.loads.leave(l);
+    if (bad) this.loads.fail(l, 'texture'); this.loads.mark(l, 'dressed');
+  }
+  /** How long each circuit took to come, part by part (the load smoke reads it). */
+  readonly loads = new LoadMarks(() => performance.now()); private drawnAt = 0;
+  private ahead: { id: TrackId; done: Promise<boolean> } | null = null; private looked = 0; /** the circuit whose portal the car is at */ private near: TrackId | null = null;
+  /** Fetch a circuit before the player is on it (its map is on the screen, its portal is near) and get it ready to draw. The last one asked for wins. */
+  preload(id: TrackId): Promise<boolean> {
+    if (this.ahead?.id === id) return this.ahead.done;
+    this.load(); const gen = this.gen, mine = this.ahead = { id, done: Promise.resolve(false) };
+    return mine.done = preloadTrack(id, this.scene, { ...this.parkOpts, fetchTrack: this.opts.fetchTrack, sky: () => this.hub?.sky() ?? null }, () => this.ahead !== mine || gen !== this.gen)
+      .then(ok => { if (!ok && this.ahead === mine) this.ahead = null; return ok; });
   }
   /** Drop the mounted circuit and make the hub the current zone (markers, walls). */
   private unmount(): void {
@@ -409,7 +432,7 @@ export class StripScene {
   /** The hub's scenery (model, ribbons, portals, rental lot) shows only while the hub is the zone; its sunny look too
    *  (a circuit has the overcast day: sky, fog, light, grass and reflections). */
   private showHub(v: boolean): void {
-    this.hub?.setVisible(v); if (this.lot) this.lot.group.visible = v;
+    this.hub?.setVisible(v); this.lot?.setVisible(v);
     const w: Weather = v ? 'hub' : 'circuit';
     this.hub?.setWeather(w); if (this.env) this.scene.environment = this.env[w].texture;
   }
@@ -429,7 +452,7 @@ export class StripScene {
   /** Put the player's car group (and the cars' contact shadows) in the Strip; PV is the player's vehicle (metres). */
   enter(PV: Vehicle, carGroup: THREE.Group): void {
     if (this.entered) this.exit();
-    this.load();
+    this.load(); this.drawnAt = 0;
     this.PV = PV; this.runner.PV = PV;
     this.carGroup = carGroup; this.prevParent = carGroup.parent;
     this.scene.add(carGroup);
@@ -437,6 +460,8 @@ export class StripScene {
     this.prevShadow = carShadowScene();
     attachCarShadows(this.scene);
     this.entered = true;
+    // while the counter is open: or the first car of the traffic that comes close builds its shaders (the wheels') in the middle of a drive
+    const r = this.opts.renderer, car = this.ais.find(A => A.m)?.m as THREE.Group | undefined; if (r && car) warm(r, car, this.scene, () => !this.entered).catch(() => {});
   }
   /** Leave: ends any event or outrun, clears the GPS and the map, gives the car group back to where it was. */
   exit(): void {
@@ -541,7 +566,14 @@ export class StripScene {
     const id = trackOfEvent(ev.id), gen = this.gen, ticket = ++this.startTicket;
     this.startsPending++;
     try {
-      if (this.zone.kind !== 'track' || this.zone.track.id !== id) { this.opts.onBanner('Loading the circuit…'); await this.enterTrack(id); }
+      if (this.zone.kind !== 'track' || this.zone.track.id !== id) {
+        this.opts.onBanner('Loading the circuit…', false, true); await this.enterTrack(id);
+        // its scenery gets a while to come before the count
+        if (this.mounted) await within(this.mounted.modelReady, SCENERY_MS);
+        // the held line goes, unless a later start's or a failure's has taken its place
+        const here = this.zone.kind === 'track' && this.zone.track.id === id && !this.mounted?.failed();
+        if (ticket === this.startTicket && (here || !this.ready || gen !== this.gen)) this.opts.onBanner('');
+      }
       // the load failed, the player left meanwhile (exit, back to the paddock, dispose), another circuit won, or a
       // later start came in while this one loaded
       if (ticket !== this.startTicket || !this.ready || gen !== this.gen || !this.entered || this.zone.kind !== 'track' || this.zone.track.id !== id) return;
@@ -615,8 +647,9 @@ export class StripScene {
   /** Once per frame, after the player's physics: place and draw what the steps left. `dt`: the time that was driven; `live`: the Strip was moving. */
   draw(dt: number, live: boolean): void {
     if (!this.ready) return;
-    const PV = this.PV, run = this.runner;
+    const PV = this.PV, run = this.runner, t0 = performance.now(); if (this.drawnAt) this.loads.frame(t0 - this.drawnAt); this.drawnAt = t0;
     if (live) {
+      if (this.zone.kind === 'hub' && !this.outrun && ++this.looked % 30 === 0) { const p = this.markers.find(m => m.kind === 'portal' && Math.hypot(PV.x - m.x, PV.z - m.z) < AHEAD_M), id = p?.kind === 'portal' ? p.id : null; if (id !== this.near) { this.near = id; if (id) void this.preload(id); } }
       this.placePeople(run.active);
       run.people();
       this.lightGantry();

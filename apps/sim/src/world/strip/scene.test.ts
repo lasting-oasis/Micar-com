@@ -670,3 +670,55 @@ describe('practice goals', () => {
     expect(calls).toBeLessThanOrEqual(5); expect(tris).toBeLessThan(1500); S.dispose(); // (and the first pass's line)
   });
 });
+
+describe('a circuit on its way', () => {
+  const box = () => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial())); return g; };
+  /** a Strip whose files come when they are let through */
+  function slow(o: { model?: 'fails' | 'waits' | 'comes'; extra?: object } = {}) {
+    const said: [string, boolean, boolean][] = [], asked: string[] = []; let come!: () => void; const gate = new Promise<void>(r => { come = r; });
+    const S = new StripScene({ onBanner: (t, bad, hold) => { said.push([t, !!bad, !!hold]); }, onSfx: () => {}, stage: () => 5, trackLib: null, assetBase: undefined, ...o.extra,
+      loadModel: async (url: string) => { asked.push(url); if (url.includes('tracks/')) { if (o.model === 'fails') throw new Error('gone'); if (o.model === 'waits') await gate; } return box(); },
+      fetchTrack: async (url: string) => { asked.push(url); return readTrackSync(url.match(/tracks\/(\w+)\.json/)![1]); } } as ConstructorParameters<typeof StripScene>[0]);
+    S.load(); const PV = makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF)); resetVehicle(PV, STRIP_SPAWN.x, STRIP_SPAWN.z, STRIP_SPAWN.h);
+    const town = new THREE.Scene(), car = new THREE.Group(); town.add(car); S.enter(PV, car); return { S, PV, said, asked, come, of: (id: string) => asked.filter(u => u.includes('tracks/' + id)).length };
+  }
+  it('fetched ahead, it is not fetched again to enter it, and asking twice is asking once', async () => {
+    forgetTrack('monza'); const { S, of } = slow(); const a = S.preload('monza'); expect(S.preload('monza')).toBe(a); expect(await a).toBe(true); const n = of('monza'); expect(n).toBe(2);
+    await S.enterTrack('monza'); await S.mounted!.modelReady; expect(of('monza')).toBe(n); expect(S.zone.kind).toBe('track'); S.dispose();
+  });
+  it('driving up to a portal fetches its circuit; the others stay where they are', async () => {
+    forgetTrack('suzuka'); const { S, PV, of, asked } = slow(), [x, z] = HUB.portals.suzuka;
+    PV.x = x; PV.z = z + 45; for (let i = 0; i < 40; i++) S.draw(1 / 60, true); expect(asked.filter(u => u.includes('tracks/'))).toHaveLength(0);
+    PV.z = z + 25; for (let i = 0; i < 40; i++) S.draw(1 / 60, true); await vi.waitFor(() => expect(of('suzuka')).toBe(2)); expect(new Set(asked.filter(u => u.includes('tracks/')).map(u => u.match(/tracks\/(\w+)/)![1]))).toEqual(new Set(['suzuka'])); S.dispose();
+  });
+  it('a circuit that could not be fetched is asked for once by a car that stands at its gate, and again when it comes back', async () => {
+    forgetTrack('suzuka'); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), { S, PV, asked } = slow({ model: 'fails' }), [x, z] = HUB.portals.suzuka, models = () => asked.filter(u => u.includes('tracks/suzuka.glb')).length;
+    const stand = async (at: number) => { PV.x = x; PV.z = z + at; for (let i = 0; i < 300; i++) { S.draw(1 / 60, true); if (i % 30 === 0) await new Promise(r => setTimeout(r)); } };
+    await stand(20); expect(models()).toBe(1); await stand(45); expect(models()).toBe(1); await stand(20); expect(models()).toBe(2); S.dispose(); warn.mockRestore();
+  });
+  it('the count waits for the scenery, and its line stays up until then', async () => {
+    const { S, said, come } = slow({ model: 'waits' }), p = S.startEvent(ev('royal_gp')); await vi.waitFor(() => expect(S.zone.kind).toBe('track'));
+    expect(S.starting).toBe(true); expect(S.runner.active).toBeNull(); expect(said).toEqual([['Loading the circuit…', false, true]]);
+    come(); await p; expect(S.runner.active?.state).toBe('count'); expect(said[1]).toEqual(['', false, false]); S.dispose();
+  });
+  it('scenery that does not come holds a race back for eight seconds and no longer', async () => {
+    const { S } = slow({ model: 'waits' }); vi.useFakeTimers(); try { const p = S.startEvent(ev('royal_gp')); await vi.advanceTimersByTimeAsync(7900); expect(S.runner.active).toBeNull(); await vi.advanceTimersByTimeAsync(200); await p; expect(S.runner.active?.state).toBe('count'); } finally { vi.useRealTimers(); } S.dispose();
+  });
+  it('a model that failed is said, stays said, and the race starts on the plain road', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), { S, said } = slow({ model: 'fails' }); await S.startEvent(ev('royal_gp'));
+    expect(said.at(-1)).toEqual(['The scenery did not load. You can race without it.', true, false]); expect(S.runner.active?.state).toBe('count'); expect(S.mounted!.roads.visible).toBe(true);
+    expect(S.loads.list.at(-1)).toMatchObject({ what: 'monza', failed: ['model'] }); S.dispose(); warn.mockRestore();
+  });
+  it('a player who leaves while it comes gets no race and no line left on the screen', async () => {
+    const { S, said, come } = slow({ model: 'waits' }), p = S.startEvent(ev('royal_gp')); await vi.waitFor(() => expect(S.zone.kind).toBe('track'));
+    S.exit(); come(); await p; expect(S.runner.active).toBeNull(); expect(said.at(-1)![0]).toBe(''); S.dispose();
+  });
+  it('notes how long each part took, and that the second time is a warm one', async () => {
+    const { S } = slow(); for (let i = 0; i < 2; i++) { await S.enterTrack('monza'); await vi.waitFor(() => expect(S.loads.list.at(-1)!.at.dressed).toBeDefined()); S.returnToHub(); }
+    expect(S.loads.list.map(l => [l.what, l.warm, l.open, Object.keys(l.at)])).toEqual([['monza', false, false, ['data', 'drivable', 'model', 'dressed']], ['monza', true, false, ['data', 'drivable', 'model', 'dressed']]]); S.dispose();
+  });
+  it('the number of lights drawn by is the same on a circuit as in the hub: a different one would build every shader anew', async () => {
+    const { S } = slow(), lit = () => { let n = 0; S.scene.traverseVisible(o => { if ((o as THREE.Light).isLight) n++; }); return n; }, hub = lit();
+    await S.enterTrack('monza'); expect(lit()).toBe(hub); S.returnToHub(); expect(lit()).toBe(hub); S.dispose();
+  });
+});

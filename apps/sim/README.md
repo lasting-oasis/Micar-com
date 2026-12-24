@@ -75,6 +75,14 @@ The computer's cars in a race on a road are cars like the player's: the same phy
 - **Close racing** (Options): a rival far ahead of the player eases off and one far behind tries harder, within the same limits. It is off in the lab, where a race is the same whoever plays, unless the recording says it was on.
 - **Tests.** `strip/course.test.ts`, `strip/racer.test.ts`, and the lab's `rivals`: every race on a road, each stage, three seeds (`lab rivals --full`, about four minutes).
 
+## Loading
+
+- **In stages.** The way to the counter is about 2.4 MB. A circuit is two files, asked for the first time it is needed: its road (it can be driven at once, on a plain ground) and its scenery. Choosing a race or coming near a circuit's gate starts both ahead of time.
+- **Once.** What a circuit needs from the graphics card is made ready a few milliseconds a frame before it is shown (`src/world/strip/warm.ts`), and all of it is kept for the visit. The number of lights in the scene must not change on the way: every shader is built anew when it does.
+- **When something is missing.** Without its road a circuit is not entered, and the driver stays where they are; without its scenery it is raced on the plain road; either way they are told.
+- **A device that cannot keep up** draws fewer pixels while driving (`src/world/shed.ts`), never fewer steps.
+- **Tests.** `__micar.loads()` has how long each circuit took. `e2e/load.smoke.mjs`: all ten circuits three times, and with files taken away.
+
 ## Challenge a friend
 
 A race between people, started from a link. The design, and what was built differently, is in `docs/superpowers/specs/2026-11-12-challenge-a-friend-design.md`.

@@ -65,6 +65,8 @@ function Menu() {
   const close = () => useDriveUi.setState({ racesOpen: false });
   // an event that starts some other way (a challenge's start) closes the menu
   useEffect(() => { if (eventLive) close(); }, [eventLive]);
+  // a circuit is chosen: it is fetched while the driver picks the event
+  useEffect(() => { if (st.step === 'event') useDriveUi.setState({ ahead: CIRCUITS[st.circuit].id }); }, [st.step, st.circuit]);
   const go = (s: MenuState) => { setSt(s); setNote(null); };
   const start = (id: string) => {
     const ev = EVENTS.find(e => e.id === id)!, a = startAction(ev, rec, driving);

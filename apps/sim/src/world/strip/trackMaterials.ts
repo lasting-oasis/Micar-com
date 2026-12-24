@@ -67,20 +67,21 @@ export const TRACK_TEX: Record<string, TexSpec> = {
   trk_lamps: { color: 0xffffff, palette: true, basic: true, double: true },
 };
 
-export type TrackLib = { material(name: string): THREE.Material | null; dispose(): void };
+export type TrackLib = { material(name: string): THREE.Material | null; dispose(): void; /** every picture asked for so far has come or failed: how many failed */ settled?(): Promise<number> };
 
 /** The session's circuit materials, made on first use; textures from `${base}strip/tex/`, each file fetched once. */
 export function makeTrackLib(load: TexLoad, base: string, o: { aniso?: number } = {}): TrackLib {
   const mats = new Map<string, THREE.Material>();
   const files = new Map<string, { tex: THREE.Texture | null; failed: boolean; waiting: ((t: THREE.Texture | null) => void)[] }>();
-  const owned: THREE.Texture[] = [];
+  const owned: THREE.Texture[] = []; let asked = 0, bad = 0; const idle: (() => void)[] = [];
   const file = (name: string, cb: (t: THREE.Texture | null) => void) => {
     let f = files.get(name);
     if (!f) {
       const entry = { tex: null as THREE.Texture | null, failed: false, waiting: [] as ((t: THREE.Texture | null) => void)[] };
       files.set(name, f = entry);
-      load(base + 'strip/tex/' + name, t => { entry.tex = t; owned.push(t); for (const w of entry.waiting.splice(0)) w(t); },
-        () => { entry.failed = true; for (const w of entry.waiting.splice(0)) w(null); });
+      asked++; const came = () => { if (--asked === 0) for (const w of idle.splice(0)) w(); };
+      load(base + 'strip/tex/' + name, t => { entry.tex = t; owned.push(t); for (const w of entry.waiting.splice(0)) w(t); came(); },
+        () => { entry.failed = true; bad++; for (const w of entry.waiting.splice(0)) w(null); came(); });
     }
     if (f.tex || f.failed) cb(f.tex); else f.waiting.push(cb);
   };
@@ -125,6 +126,7 @@ export function makeTrackLib(load: TexLoad, base: string, o: { aniso?: number } 
     return m;
   };
   return {
+    settled: () => asked === 0 ? Promise.resolve(bad) : new Promise(r => { idle.push(() => r(bad)); }),
     material(name) {
       const s = TRACK_TEX[name]; if (!s) return null;
       let m = mats.get(name); if (!m) mats.set(name, m = make(name, s));

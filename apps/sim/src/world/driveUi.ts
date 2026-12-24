@@ -70,6 +70,8 @@ type DriveUi = {
   tap: DriveTap | null;
   /** a quick race asked for from the Garage, taken by the 3D view on its next frame */
   quick: string | null;
+  /** a circuit chosen in the race menu, fetched by the 3D view while the driver picks the event */
+  ahead: string | null;
   /** the car the Garage was left on (Drive, a quick race): the 3D view drives it, swapping cars if it is not the one driven */
   driveCar: string | null;
   /** the Strip's rental lobby: no car, the camera on the bay (a guest's "on foot") */
@@ -104,7 +106,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, ahead: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

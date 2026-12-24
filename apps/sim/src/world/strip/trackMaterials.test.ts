@@ -169,3 +169,12 @@ describe('the gantry lamps', () => {
     expect(gantryLamps(5, false)).toEqual([false, false, false, false, false]);
   });
 });
+
+describe('when its pictures have come', () => {
+  it('is known once each has come or failed, with the number that failed', async () => {
+    const waiting: { ok: (t: THREE.Texture) => void; no: (e: unknown) => void }[] = [], lib = makeTrackLib((_u, ok, no) => { waiting.push({ ok, no }); }, '/s/');
+    expect(await lib.settled!()).toBe(0); lib.material('trk_asphalt'); lib.material('trk_boards'); const n = waiting.length; expect(n).toBeGreaterThan(1);
+    let bad = -1; void lib.settled!().then(k => { bad = k; }); for (const w of waiting.slice(1)) w.ok(new THREE.Texture()); await Promise.resolve(); expect(bad).toBe(-1);
+    waiting[0].no(new Error('gone')); await Promise.resolve(); await Promise.resolve(); expect(bad).toBe(1); expect(await lib.settled!()).toBe(1); lib.dispose();
+  });
+});

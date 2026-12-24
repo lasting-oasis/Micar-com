@@ -26,6 +26,7 @@ import type { StripDrive } from './world/strip/sim';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
+import { Shed } from './world/shed';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
@@ -107,9 +108,11 @@ export function VanillaThreeScene() {
         // sizing: every size change re-allocates the (multisampled) drawing buffer,
         // and a phone on Low used to allocate a 2x one just to drop it again.
         // A phone in the Strip is capped at 1.5x (Low stays at 1x); the town keeps the device ratio.
+        // Driving, a device that cannot keep up draws a share of them (world/shed.ts); on foot always all.
+        const shed = new Shed(1000 / (touchUi ? 30 : 60)); let share = 1;
         const pixelRatioFor = (q: 'high' | 'low'): number => {
             const base = q === 'low' ? 1 : Math.min(window.devicePixelRatio, 2);
-            return district === 'strip' && touchUi ? Math.min(1.5, base) : base;
+            return (district === 'strip' && touchUi ? Math.min(1.5, base) : base) * share;
         };
         /** Re-applies the ratio for the current district and quality; a no-op when it is unchanged (setPixelRatio re-allocates the buffer). */
         const applyPixelRatio = () => {
@@ -1401,6 +1404,10 @@ export function VanillaThreeScene() {
             stripPlayers: () => Object.keys(stripTags),
             /** the mounted circuit as drawn (the smoke): its id, trk_* meshes and whether the asphalt has its picture */
             circuit: () => (district === 'strip' ? strip?.circuitModel() ?? null : null),
+            /** the load smoke: how long each circuit took to come, fetching one ahead, and what the graphics card holds */
+            loads: () => strip?.loads.list ?? [],
+            preload: (id: string) => getStrip().preload(id),
+            held: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0, ratio: renderer.getPixelRatio() }),
             /** what the last frame drew (the smoke's budget check): draw calls and triangles */
             drawn: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
             /** where another player called `name` is drawn, in world units of this district: its name tag in the Strip, its
@@ -1475,6 +1482,8 @@ export function VanillaThreeScene() {
                 useDriveUi.setState({ driveCar: null });
                 if (driver && localDrivingCarId !== wantCar && carMeshes[wantCar] && !aiDriveSequence[wantCar] && meNow()?.inventory.some(c => c.id === wantCar)) { endDriving(); beginDriving(wantCar); }
             }
+            const ahead = useDriveUi.getState().ahead;
+            if (ahead) { useDriveUi.setState({ ahead: null }); void getStrip().preload(ahead); }
             const quick = useDriveUi.getState().quick;
             if (quick) {
                 useDriveUi.setState({ quick: null });
@@ -1482,6 +1491,8 @@ export function VanillaThreeScene() {
                 if (driver) startEventById(quick, true);
             }
             const isDriving = !!localDrivingCarId;
+            if (isDriving && !garageId) shed.frame(real * 1000); else shed.clear();
+            if (share !== (isDriving ? shed.scale : 1)) { share = isDriving ? shed.scale : 1; applyPixelRatio(); }
             viewCam = driver ? driveCam : camera;
             gate.pulse(performance.now());
             const me = current.gameState?.players[current.playerId || ''];
