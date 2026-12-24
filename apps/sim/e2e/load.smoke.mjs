@@ -2,7 +2,7 @@
 // circuits three times, by their portals, and back to the hub each time: ten the first time, then twenty more. It prints how
 // long each took cold and warm (world/loadMarks.ts), and holds that the way in stays light, that a circuit asks for its two
 // files once in a visit, that no shader is built after the first circuit, and that what the graphics card, the audio and the
-// heap hold does not grow with the twenty. Then it takes files away: a circuit without its model is raced on the
+// heap hold does not grow with the twenty, nor the time a frame takes. Then it takes files away: a circuit without its model is raced on the
 // plain road, one without its data leaves the driver where they are and comes when they try again. And it keeps files back,
 // on a phone held sideways: what the driver is told meanwhile, in a ring and in the warm-up too, the ways out, a pause, and
 // what is given up when. On a desktop, a circuit that is there already is entered without a word.
@@ -42,6 +42,8 @@ async function visitor(name, view = { viewport: { width: 480, height: 270 } }) {
     /** keeps a circuit's file back until it is let go; `n`: how often it was asked for */
     hold: async file => { let go; const held = new Promise(r => { go = r; }), url = '**/strip/tracks/' + file + '*', h = { n: 0, free: () => { go(); return p.unroute(url); } }; await p.route(url, async r => { h.n++; await held; await r.continue().catch(() => {}); }); return h; },
     line: () => cdp.send('Network.enable').then(() => cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 2e5, uploadThroughput: 1e5 })),
+    /** how long a frame takes here (ms), as the quickest quarter of forty has it: what else the machine is busy with makes frames longer, never shorter */
+    beat: () => E(() => new Promise(r => { const t = []; let was = 0; const see = now => { if (was) t.push(now - was); was = now; if (t.length < 40) requestAnimationFrame(see); else r(t.sort((a, b) => a - b)[9]); }; requestAnimationFrame(see); })),
     held: async () => { await cdp.send('HeapProfiler.collectGarbage'); const h = await cdp.send('Runtime.getHeapUsage'); return { ...await E(() => ({ ...window.__micar.held(), audio: window.__nodes })), heapMB: +((h.usedSize + (h.backingStorageSize ?? 0)) / 1e6).toFixed(1) }; } };
 }
 
@@ -49,14 +51,14 @@ try {
   const v = await visitor('LoadBot'), sent = v.entry.reduce((a, f) => a + f.bytes, 0) / 1e6;
   console.log(`the way in: ${v.entry.length} files, ${sent.toFixed(2)} MB`); ok(sent < 3, 'the way to the counter is under 3 MB');
   if (SLOW) await v.line();
-  const held = [];
+  const held = [], beats = Object.fromEntries(IDS.map(id => [id, []]));
   for (const tour of [1, 2, 3]) {
     for (const [i, id] of IDS.entries()) {
       const n = v.asked.length; await v.enter(id); await v.p.waitForFunction(id => { const l = window.__micar.loads().at(-1); return l?.what === id && l.at.dressed !== undefined; }, id, { polling: 100 });
       const l = await v.E(() => window.__micar.loads().at(-1)), files = v.asked.slice(n), c = await v.E(() => window.__micar.circuit());
       if (l.failed.length || c?.id !== id || !c.asphaltMap || l.warm !== (tour > 1)) ok(false, `${id} up with its pictures, tour ${tour} (${JSON.stringify(l)})`);
       if (tour > 1 ? files.length : i && files.length !== 2) ok(false, `${id} asks for ${tour > 1 ? 'nothing' : 'its two files'}, tour ${tour} (${files.map(f => f.path)})`);
-      console.log(`${tour} ${id.padEnd(12)} road ${Math.round(l.at.drivable)} ms, model ${Math.round(l.at.model)}, dressed ${Math.round(l.at.dressed)}, longest frame ${Math.round(l.longest)}; ${files.length} files`);
+      beats[id].push(await v.beat()); console.log(`${tour} ${id.padEnd(12)} road ${Math.round(l.at.drivable)} ms, model ${Math.round(l.at.model)}, dressed ${Math.round(l.at.dressed)}, longest frame ${Math.round(l.longest)}, then ${beats[id].at(-1).toFixed(1)}; ${files.length} files`);
       await v.back(id); if (tour === 1 && i === 0) held.push(await v.held());
     }
     held.push(await v.held());
@@ -68,6 +70,7 @@ try {
   // a body style first seen in the hub's traffic is kept, and names over cars come and go: a few either way. One thing left behind at each change would be twenty
   ok(more('audio') === 0 && ['geometries', 'textures'].every(k => more(k) < 2 * IDS.length), `twenty more changes leave nothing behind each time (geometries ${more('geometries')} more, textures ${more('textures')}, audio nodes ${more('audio')})`);
   ok(more('heapMB') < 3, `nor memory (${first.heapMB} MB, then ${last.heapMB})`);
+  const slower = Object.values(beats).map(b => b[2] / Math.min(b[0], b[1])).sort((a, b) => a - b), mid = (slower[4] + slower[5]) / 2; ok(mid < 1.3, `and a frame takes no longer than on the visits before (${mid.toFixed(2)} times as long in the middle of the ten, ${slower[0].toFixed(2)} to ${slower[9].toFixed(2)})`);
   // as wide as a desktop, which has room for the waiting line and the Enter prompt at once (and low: there are no more pixels to draw than need be)
   await v.p.setViewportSize({ width: 1100, height: 260 }); await v.p.waitForTimeout(500); await v.watch(); await v.enter(IDS[0]); await v.p.waitForFunction(id => window.__micar.circuit()?.id === id, IDS[0], { polling: 50 }); await v.p.waitForTimeout(500);
   const lines = await v.E(() => window.__lines); ok(!lines.length, `a circuit that is there already is entered without a word, not even for one frame (${lines.join(' | ') || 'nothing was said'})`);
