@@ -324,6 +324,7 @@ const ShareVehicleCard = ({ v, holding, money, playerId, actions }: { v: any, ho
     : v.condition === 'good' ? 'text-blue-400 bg-blue-500/10 border-blue-500/30'
     : v.condition === 'fair' ? 'text-amber-400 bg-amber-500/10 border-amber-500/30' : 'text-gray-400 bg-white/5 border-white/10';
   const isIssuer = v.issuerId === playerId;
+  const platformBuys = v.issuerId === 'platform'; // the server buys back shares of the platform's own cars only
   const q = Math.max(1, Math.floor(Number(qty) || 1));
   const buyCost = q * buyPx;
 
@@ -352,7 +353,7 @@ const ShareVehicleCard = ({ v, holding, money, playerId, actions }: { v: any, ho
 
       <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
         <div className="bg-black/30 rounded-lg py-1"><div className="text-gray-500 uppercase">Buy</div><div className="text-emerald-400 font-bold">{fmt2(buyPx)}</div></div>
-        <div className="bg-black/30 rounded-lg py-1"><div className="text-gray-500 uppercase">Sell</div><div className="text-red-400 font-bold">{fmt2(mmBid)}</div></div>
+        <div className="bg-black/30 rounded-lg py-1"><div className="text-gray-500 uppercase">Sell</div><div className="text-red-400 font-bold">{platformBuys ? fmt2(mmBid) : 'Players only'}</div></div>
         <div className="bg-black/30 rounded-lg py-1"><div className="text-gray-500 uppercase">Yield/day</div><div className="text-white font-bold">{fmt2(yieldPerShare)}</div></div>
       </div>
 
@@ -370,11 +371,12 @@ const ShareVehicleCard = ({ v, holding, money, playerId, actions }: { v: any, ho
           className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-xs font-black uppercase rounded-lg py-2">
           Buy · {fmt(buyCost)}
         </button>
-        <button onClick={() => actions.sellShares(v.id, q)} disabled={owned < q}
+        {platformBuys && <button onClick={() => actions.sellShares(v.id, q)} disabled={owned < q}
           className="flex-1 bg-red-600/90 hover:bg-red-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-xs font-black uppercase rounded-lg py-2">
           Sell · {fmt(q * mmBid)}
-        </button>
+        </button>}
       </div>
+      {!platformBuys && <p className="text-[10px] text-gray-400">The platform doesn't buy back a player's car. {isIssuer ? 'Sell shares to other players, or liquidate the car.' : 'You can sell its shares only to other players. They pay out if the owner liquidates the car, which the owner can no longer do after leaving the game.'}</p>}
 
       {owned > 0 && (
         <div className="flex items-center gap-2">
