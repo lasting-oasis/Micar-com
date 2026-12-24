@@ -1,3 +1,4 @@
+import { tyreLevels, type TyreLevels } from '../sound/mix';
 import { clamp, type Vehicle } from './physics';
 import { SURFACES, looseShare, type Rgb } from './surface';
 
@@ -62,9 +63,6 @@ export function wheelMark(V: Vehicle, wheel: number): { tint: Rgb; alpha: number
   return wheel > 1 && skidLevel(V) > 0 ? { tint: RUBBER, alpha: .55 } : null;
 }
 
-/** The tires are heard: marks and smoke come off wheels that spin on the spot too, but their sound grows with the car's speed (audio.ts), so on the grid there is none; and none squeals on grass, gravel or earth. */
-export const skidHeard = (V: Vehicle): boolean => skidLevel(V) > 0 && Math.abs(V.u) > 1.5 && looseShare(V.on) <= .5;
-
 /** A slide told in words (the sound captions): once it has lasted `SAY` seconds. One that catches for less than `CATCH` is
  *  still the same slide; and it is not told again before the tires have held for `QUIET`, or it would flash all through a drift. */
 export class SlideWords {
@@ -74,5 +72,18 @@ export class SlideWords {
   step(sliding: boolean, dt: number, free: boolean): boolean {
     if (sliding) { this.slid += dt; this.grip = 0; } else if ((this.grip += dt) >= SlideWords.CATCH) { this.slid = 0; if (this.grip >= SlideWords.QUIET) this.told = false; }
     return sliding && free && dt > 0 && !this.told && this.slid >= SlideWords.SAY && (this.told = true);
+  }
+}
+/** The four things tires are heard to do (sound/mix.ts), the most pressing first: wheels locked by the brakes, a rear that steps out, a front that runs wide, wheels that spin. */
+const SLIDES = [['lock', 'msg.slide.lock'], ['slide', 'msg.slide.rear'], ['scrub', 'msg.slide.front'], ['spin', 'msg.slide.spin']] as const;
+/** From here on, of 0 to 1, one of them is plainly heard. */
+const PLAIN = .3;
+/** What the tires say, in words, for whoever cannot hear it. Each of the four is a slide of its own, told one at a time. They are silent on the spot, and on grass, gravel and earth. */
+export class TireWords {
+  private readonly of = SLIDES.map(() => new SlideWords()); private readonly T: TyreLevels = { scrub: 0, slide: 0, spin: 0, lock: 0 };
+  /** A frame of `dt` seconds: the words to say now (a key), or null. */
+  step(V: Vehicle, dt: number, free: boolean): string | null {
+    const T = tyreLevels(V, this.T), hard = looseShare(V.on) <= .5; let say: string | null = null;
+    SLIDES.forEach(([k, key], i) => { if (this.of[i].step(hard && T[k] > PLAIN, dt, free && !say)) say = key; }); return say;
   }
 }

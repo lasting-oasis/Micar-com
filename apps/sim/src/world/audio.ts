@@ -33,7 +33,7 @@ export function engineLoad(V: Vehicle): number {
 }
 /** What the engine sound is told about the engine each frame, read from the driving model. `cut`: nothing fires at this moment. `limit`: it is held at its limiter. */
 export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; throttle: number; load: number; boost: number; cut: number; limit: number } {
-  const cut = V.shift > 0 || V.blown || V.rpm > V.P.redline + 150 ? 1 : 0, limit = V.thr > 0 && V.shift <= 0 && V.overRev > 0 ? 1 : 0;
+  const cut = V.shift > 0 || V.blown || V.rpm > V.P.redline + 150 ? 1 : 0, limit = V.thr > 0 && V.shift <= 0 && V.overRev > 0 && V.rpm > V.P.redline - 100 ? 1 : 0; // (the over-rev is forgotten slowly: the next gear begins far below the limiter)
   // Factory boost is already in the stock torque curve. Only aftermarket boost has a pressure
   // channel in the driving model. Estimate the factory sound target from load and shaft speed.
   const boost = factoryTurbo && !V.P.turbo ? (cut && !limit ? 0 : V.thr * clamp((V.rpm - 1700) / 3200, 0, 1)) : V.boost;
@@ -169,13 +169,13 @@ export class Audio {
   /** True when the physical model is voicing the engine. */
   get modelActive(): boolean { return !!this.node && !!this.facts; }
 
-  // The car as the Garage built it. A Garage turbo on an engine that has none from the factory still whistles. An ECU
+  // The car as the Garage built it. A Garage turbo on an engine that has none from the factory still whistles, also on one with a supercharger, which keeps its whine (blowerOrder). An ECU
   // remap moves the redline the engine runs to; the exhaust keeps the bore it was sized with (a remap changes no pipe).
   // Each message builds a new model on the audio thread, so it goes only when one of these changes.
   private send(): void {
     const f = this.facts;
     let g = f;
-    if (f && this.sentTurbo && f.engine.induction === 'na') g = { ...f, engine: { ...f.engine, induction: 'turbo' } };
+    if (f && this.sentTurbo && f.engine.induction !== 'turbo') g = { ...f, engine: { ...f.engine, induction: 'turbo' } };
     if (g && this.sentRedline !== g.redline) g = { ...g, redline: this.sentRedline };
     this.node?.port.postMessage({ facts: g, ownVent: !this.sentTurbo });
   }

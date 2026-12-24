@@ -42,6 +42,12 @@ describe('engine sound model wiring', () => {
     let on = 0; for (let i = 0; i < 120; i++) { d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, manual: true }, opts); on += engineDrive(d.V).limit; } expect(on).toBe(120);
     d.stepFrame(1 / 60, NO_INPUT, opts); for (let i = 0; i < 60; i++) d.stepFrame(1 / 60, NO_INPUT, opts); expect(engineDrive(d.V).limit).toBe(0);
   });
+  it('and in the next gear, far below it, is at no limiter, however long it was held there', () => {
+    const d = new Driver(specFor({ make: 'Ford', model: 'Mustang', bodyStyle: 'coupe' }), { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), opts = { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0 };
+    for (let i = 0; i < 9 * 60; i++) d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, manual: true }, opts); expect(engineDrive(d.V).limit).toBe(1);
+    let on = 0, n = 0; for (let i = 0; i < 60; i++) { d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, manual: true, shiftUp: i === 0 }, opts); if (d.V.shift <= 0) { on += engineDrive(d.V).limit; n++; } }
+    expect(d.V.gear).toBe(2); expect(n).toBeGreaterThan(20); expect(on).toBe(0);
+  });
   it('spools a stock turbo under load and vents on lift; installed kits use their own pressure', () => {
     const v = car(); v.rpm = 5000; v.thr = 1;
     expect(engineDrive(v, true).boost).toBe(1);
@@ -325,6 +331,11 @@ describe('one audio output, and waking it', () => {
       ports[0].onmessage?.({ data: { resets: 5 } });   // a late word from the old processor
       expect(a.debugLine()).toContain('resets=4');
     } finally { a.dispose(); }
+  });
+  it('hears a Garage turbo let off its boost on an engine with a supercharger too, which keeps its own whine', async () => {
+    withFake(); withWorklet(); const f = soundFactsFor({ engine: '5.0L Supercharged V8', bodyStyle: 'coupe', redline: 6500 })!; expect(f.engine.induction).toBe('super');
+    const a = new Audio(false, 'model'); a.setCar(f); a.resume(); await modelStarted();
+    try { a.engine(makeVehicle(carParams(ARCHETYPES.coupe, { ...STOCK_CFG.perf, turbo: 2 }, TUNE_DEF)), 10, true); const last = told[told.length - 1]!; expect(last.engine.induction).toBe('turbo'); expect(last.blowerOrder).toBe(f.blowerOrder); expect(f.blowerOrder).toBeGreaterThan(0); } finally { a.dispose(); }
   });
   // The Garage's ECU remap raises the redline 150 rpm a step (carParams). The limiter cut already comes from the
   // driving model's figure, so the rest of the model (its idle, pops, intake hiss, rpm guard) takes the same one.

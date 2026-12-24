@@ -40,7 +40,7 @@ import { LiveRecording } from './world/lab/live';
 import { ChaseCamera } from './world/cameras';
 import { WORLD_PER_M } from './world/units';
 import { CarFeelAdapter } from './scene/carFeelAdapter';
-import { SlideWords, skidHeard } from './world/carFeel';
+import { TireWords } from './world/carFeel';
 import { INTO_THE_CAR, INTO_THE_RACE, captionFree, cardOver, useDriveUi, type ShownResults } from './world/driveUi';
 import { racesAllowed } from './world/raceMenu';
 import { DriveLayer } from './world/DriveLayer';
@@ -669,7 +669,7 @@ export function VanillaThreeScene() {
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
         const carFeel = new CarFeelAdapter(); // body lean/dip/lift, wheel overspin, tyre smoke, skid marks
-        const slideWords = new SlideWords();  // a long slide's caption
+        const tireWords = new TireWords();  // a long slide's caption
         let wheelR = 1;                       // the driven body's wheel radius (world units), for the roll
         let lastStripRec: StripRecord | null | undefined;
         let driftMode = false, paused = false, resultsShown = false, countdownSeen = false;
@@ -1312,7 +1312,7 @@ export function VanillaThreeScene() {
                     else if (e.kind === 'refused') hudState.refusedAt = performance.now();
                 }
                 audio.steps(r.events);
-                if (captionsOn(opt) && slideWords.step(skidHeard(V), simDt, captionFree(useDriveUi.getState()))) useDriveUi.setState({ caption: { key: 'msg.sliding', id: ++bannerId } });
+                const slid = captionsOn(opt) ? tireWords.step(V, simDt, captionFree(useDriveUi.getState())) : null; if (slid) useDriveUi.setState({ caption: { key: slid, id: ++bannerId } });
                 if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();
