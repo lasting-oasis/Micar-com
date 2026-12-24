@@ -37,7 +37,7 @@ export class Pilot {
     let e = Math.atan2(tx - V.x, tz - V.z) - V.h; e = Math.atan2(Math.sin(e), Math.cos(e));
     I.steer = steerFor(P, V, 2 * Math.sin(e) / Math.max(4, Math.hypot(tx - V.x, tz - V.z)));
     const want = Math.min(this.top, planSpeed(this.plan, this.s + v * .12)), over = v - want;
-    I.back = clamp(over * .5 - .2, 0, 1); I.fwd = I.back > 0 ? 0 : clamp(.35 - over * .8, 0, 1);
+    I.back = clamp(over * .5 - .2, 0, 1); I.fwd = I.back > 0 || (Math.abs(I.steer) >= 1 && v > 3) ? 0 : clamp(.35 - over * .8, 0, 1); // with the wheel at its stop more speed would only carry it wide
     // power it cannot put down turns the car round: ease off while the driven wheels spin or the tail is out
     if (V.spinR > .2 || Math.abs(V.beta) > .12) I.fwd *= clamp(1 - V.spinR * .7 - Math.max(0, Math.abs(V.beta) - .12) * 4, .1, 1);
     I.shiftUp = V.gear > 0 && V.gear < P.gears.length && V.shift <= 0 && V.rpm > P.redline * .95; // where the gears are the driver's (a drag); an automatic takes no notice

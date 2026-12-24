@@ -9,7 +9,7 @@ import { trackLoaded, trackOfEvent } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { StripSim } from '../strip/sim';
 import type { EventResults } from '../strip/events';
-import { zoneRoads, zoneWalls, type Zone } from '../strip/zone';
+import { zoneGround, zoneRoads, zoneWalls, type Zone } from '../strip/zone';
 import { LiveRecording } from './live';
 import { Pilot } from './pilot';
 import { eventOf } from './race';
@@ -24,8 +24,8 @@ function game(event: string) {
   const zone: Zone = { kind: 'track', track: trackLoaded(trackOfEvent(event))! }; setWallZone(zoneWalls(zone));
   const D = new Driver(FLEET_SPECS.ronin, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), results: EventResults[] = [];
   let driftMode = false, fuel = 100;
-  const live: LiveRecording = new LiveRecording(() => ({ perf: STOCK_CFG.perf, tune: TUNE_DEF, drift: driftMode, manual: true, device: 'keyboard', stage: 1, build: 'test' }), () => S.runner.active);
-  const S: StripSim = new StripSim(D.V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: live.mark, stage: () => 1, styleRating: () => 0 }, params: () => D.V.P, roads: () => zoneRoads(zone), hub: () => false, entered: () => true, onResults: r => results.push(r) });
+  const live: LiveRecording = new LiveRecording(() => ({ perf: STOCK_CFG.perf, tune: TUNE_DEF, drift: driftMode, manual: true, device: 'keyboard', stage: 1, build: 'test' }), () => S.runner.active, () => trackOfEvent(event));
+  const S: StripSim = new StripSim(D.V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: live.mark, stage: () => 1, styleRating: () => 0 }, params: () => D.V.P, roads: () => zoneRoads(zone), ground: () => zoneGround(zone), hub: () => false, entered: () => true, onResults: r => results.push(r) });
   for (let i = 0; i < 17; i++) { const A = makeAI({ kind: i < 14 ? 'traffic' : 'rival', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); parkAI(A); S.ais.push(A); } // the hub's cars, parked while a circuit is driven
   const opts: DriveOpts = { drift: false, fuel: () => fuel, burn: () => {}, ...S.drive };
   const start = () => { if (S.runner.active) S.runner.cleanup(); live.before(); S.runner.start(eventOf(event)); live.lined(S.runner.active!, D); };

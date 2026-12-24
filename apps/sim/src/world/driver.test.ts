@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveEvent, type DriveOpts } from './driver';
 import { ARCHETYPES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
+import type { Hull } from './contact';
+import { hullFor } from './hull';
 import { NO_INPUT, type Input, type PerfCfg } from './physics';
 
 describe('Driver', () => {
@@ -33,6 +35,18 @@ describe('Driver', () => {
     const P0 = d.V.P; const perf = { ...STOCK_CFG.perf, engine: 3 as const };
     d.rebuild(ARCHETYPES.sedan, { cfg: { ...STOCK_CFG, perf }, tune: TUNE_DEF });
     expect(d.V.P).not.toBe(P0); expect(d.V.P.tqMul).toBeGreaterThan(P0.tqMul); expect([d.V.x, d.V.z, d.V.h]).toEqual([3, 4, 1]);
+  });
+  it('a frame says how fast the car slid along what it touched: the fastest of its steps, and nothing once it touches nothing', () => {
+    const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), slid = [3, 9, 4, 0, 0, 0]; let n = 0;
+    const o: DriveOpts = { drift: false, fuel: () => 50, burn: () => {}, collide: (_V, T) => { T!.slide = Math.max(T!.slide, slid[n++]); return 0; } };
+    expect(d.stepFrame(3 * STEP, NO_INPUT, o)).toMatchObject({ steps: 3, scrape: 9, impact: 0 }); expect(d.stepFrame(3 * STEP, NO_INPUT, o)).toMatchObject({ steps: 3, scrape: 0 });
+    const wall = townCollider([new THREE.Box3(new THREE.Vector3(4, 0, -400), new THREE.Vector3(10, 10, 400))]), lean = (x: number) => { d.V.x = x; d.V.z = 0; d.V.h = 0; d.V.u = d.V.vz = 20; d.V.v = d.V.vx = .3; return { ...d.stepFrame(STEP, NO_INPUT, { ...o, collide: wall }) }; };
+    const on = lean(2 - d.V.P.hull.hw), off = lean(0); expect(on.scrape).toBeGreaterThan(19); expect(on.impact).toBeLessThan(.4); expect(off).toMatchObject({ scrape: 0, impact: 0 }); // along a wall of the town: a scrape, and no crash
+  });
+  it('the walls of the town stop each car at its own size', () => {
+    const near = [new THREE.Box3(new THREE.Vector3(1.8, 0, -20), new THREE.Vector3(6, 10, 20)), new THREE.Box3(new THREE.Vector3(-20, 0, 4.2), new THREE.Vector3(20, 10, 8))].map(b => townCollider([b])); // 0.9 m beside it, 2.1 m ahead
+    const met = (hull: Hull) => near.map((col, i) => { const d = new Driver({ ...ARCHETYPES.sedan, hull }, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }); d.V.vx = i ? 0 : 5; d.V.vz = i ? 5 : 0; return col(d.V) > 0; });
+    expect(met(hullFor({ meshId: 'smart-fortwo' }))).toEqual([false, false]); expect(met(hullFor({ bodyStyle: 'truck' }))).toEqual([true, true]);
   });
   it('ignores empty and overhead boxes in the town', () => {
     const empty = new THREE.Box3(); const sign = new THREE.Box3(new THREE.Vector3(-10, 5, 0), new THREE.Vector3(10, 8, 40));

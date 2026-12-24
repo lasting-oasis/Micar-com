@@ -5,6 +5,7 @@ import type { SoundFacts } from '../sound/facts';
 import { carParams, makeVehicle, NO_INPUT } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { Driver } from './driver';
+import { SURFACES } from './surface';
 
 describe('Audio', () => {
   it('is a no-op before resume and where there is no AudioContext (node)', () => {
@@ -101,6 +102,41 @@ describe('what a physics step did, heard at its own moment', () => {
     } finally { a.dispose(); }
   });
   it('an electric car makes no sound of an engine: no gear change, no turbo letting go, no nitrous', () => { const { a, started } = listen('model'); try { for (const n of ['shift', 'bov', 'nosfire']) { a.setCar('electric'); started.length = 0; a.sfx(n, .5); expect(started, n).toEqual([]); a.setCar(null); a.sfx(n, .5); expect(started, n).toEqual([10.5]); } } finally { a.dispose(); } });
+});
+
+describe('what the car touches is heard', () => {
+  /** an output whose gains and filters take the value they are told at once */
+  const listen = () => {
+    const param = () => { const p = { value: 0, setTargetAtTime(v: number) { p.value = v; }, setValueAtTime(v: number) { p.value = v; }, cancelScheduledValues() {}, exponentialRampToValueAtTime() {} }; return p; };
+    const filters: { type: string; frequency: { value: number }; Q: { value: number } }[] = [], mk = () => ({ connect: (d: unknown) => d, disconnect() {}, gain: param(), frequency: param(), Q: param(), type: '', buffer: null, loop: false, start() {}, stop() {} });
+    class Ctx { state = 'running'; currentTime = 1; sampleRate = 48000; destination = {}; addEventListener() {} removeEventListener() {} resume() { return Promise.resolve(); } close() { return Promise.resolve(); } createBuffer() { return { getChannelData: () => new Float32Array(8) }; } createGain() { return mk(); } createBiquadFilter() { const f = mk(); filters.push(f); return f; } createOscillator() { return mk(); } createBufferSource() { return mk(); } }
+    (globalThis as { AudioContext?: unknown }).AudioContext = Ctx; const a = new Audio(); a.resume();
+    const V = makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF)); V.u = 20; return { a, V, filters, heard: () => { const [, , skid, , , ground, scrape] = a.levels(); return { skid, ground, scrape }; } };
+  };
+  afterEach(() => { delete (globalThis as { AudioContext?: unknown }).AudioContext; });
+  it('kerbs rumble, grass rustles and gravel hisses, each in its own band; asphalt does none of it, nor does a car that stands', () => {
+    const { a, V, filters, heard } = listen();
+    try {
+      a.engine(V, 20, true); expect(heard()).toEqual({ skid: 0, ground: 0, scrape: 0 });
+      for (const s of ['kerb', 'grass', 'gravel'] as const) { V.on.fill(s); a.engine(V, 20, true); expect(heard().ground, s).toBeGreaterThan(.03); expect(filters.some(f => f.frequency.value === SURFACES[s].hz), s).toBe(true); }
+      const full = heard().ground; V.on = ['gravel', 'asphalt', 'gravel', 'asphalt']; a.engine(V, 20, true); expect(heard().ground).toBeCloseTo(full / 2, 9);
+      a.engine(V, 0, true); expect(heard().ground).toBe(0);
+    } finally { a.dispose(); }
+  });
+  it('a tyre squeals on hard ground and not on grass', () => {
+    const { a, V, heard } = listen();
+    try { V.hand = true; V.beta = .5; a.engine(V, 20, true); const hard = heard().skid; expect(hard).toBeGreaterThan(.1); V.on.fill('grass'); a.engine(V, 20, true); expect(heard().skid).toBe(0); V.on = ['asphalt', 'grass', 'kerb', 'grass']; V.beta = .25; V.hand = false; a.engine(V, 20, true); expect(heard().skid).toBeGreaterThan(0); expect(heard().skid).toBeLessThan(hard); }
+    finally { a.dispose(); }
+  });
+  it('a scrape is a sound of its own that lasts as long as the car slides along the wall, louder the faster it does, and never a crash', () => {
+    const { a, V, heard } = listen();
+    try {
+      a.engine(V, 20, true); a.scrape(10); expect(heard().scrape).toBeCloseTo(.06, 9); a.scrape(20); expect(heard().scrape).toBeCloseTo(.12, 9); a.scrape(60); expect(heard().scrape).toBeCloseTo(.14, 9); a.scrape(0); expect(heard().scrape).toBe(0);
+      a.scrape(20); V.on.fill('gravel'); a.engine(V, 20, true); a.engine(V, 20, false); expect(heard()).toEqual({ skid: 0, ground: 0, scrape: 0 }); // paused, or out of the car
+      a.scrape(20); expect(heard().scrape).toBe(0); expect(SFX_NAMES as readonly string[]).not.toContain('scrape');
+    } finally { a.dispose(); }
+  });
+  it('before the sound is on, a scrape is nothing', () => { expect(() => new Audio().scrape(20)).not.toThrow(); });
 });
 
 // A stand-in for the browser's audio: nodes accept anything, and the context counts what matters here.

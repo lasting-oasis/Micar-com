@@ -1,8 +1,8 @@
 // The Strip's routes: arbitrary polylines in metres (pure geometry).
-import { clamp, resetVehicle, type Vehicle } from '../physics';
+import { clamp } from '../physics';
 
 export type Pt = [number, number];
-export type RoadData = { id: string; pts: Pt[]; loop: boolean; width: number };
+export type RoadData = { id: string; pts: Pt[]; loop: boolean; width: number; /** it is driven the way its points run (a circuit) */ oneWay?: true };
 export type Route = { pts: Pt[]; cum: number[]; len: number; loop: boolean; cps: number[] };
 
 /** A polyline -> route; s = distance along. cps (checkpoint distances) default: loop -> [0]; else [0, len]. */
@@ -69,11 +69,6 @@ export function nearestRoadPoint(x: number, z: number, roads: RoadData[]): { x: 
     if (d < bd) { const L = Math.sqrt(L2); bd = d; out = { x: px, z: pz, tx: dx / L, tz: dz / L, road, s: route.cum[a] + t * L }; }
   }
   return out;
-}
-/** Put the car on the nearest road, facing along it the way it was going: stopped, as wherever a car is put back (resetVehicle). */
-export function snapToRoad(V: Vehicle, roads: RoadData[]): void {
-  const q = nearestRoadPoint(V.x, V.z, roads), along = Math.sin(V.h) * q.tx + Math.cos(V.h) * q.tz >= 0 ? 1 : -1;
-  resetVehicle(V, q.x, q.z, Math.atan2(along * q.tx, along * q.tz));
 }
 export function offsetPts(pts: Pt[], offset: Pt): Pt[] { return pts.map((p): Pt => [p[0] + offset[0], p[1] + offset[1]]); }
 const routeCache = new WeakMap<RoadData, Route>();

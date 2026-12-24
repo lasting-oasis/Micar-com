@@ -1,10 +1,12 @@
 // Synth audio, ported as is from Night Tuner 08-hud.js: a three-oscillator engine through a
-// lowpass, turbo whine, tyre skid / nitrous hiss / wind noise beds, and the blip/burst sfx table.
+// lowpass, turbo whine, tyre skid / nitrous hiss / wind noise beds, and the blip/burst sfx table;
+// and since then two more noise beds: the ground under the wheels, and a scrape along a wall.
 // The AudioContext is made lazily on resume() (call it from a user gesture); before that, and in
 // node where there is no AudioContext, every call is a no-op.
 // The physical model in ../sound normally voices the engine. The oscillators cover browsers without
 // an AudioWorklet; ?sound=classic selects the original oscillator sound explicitly.
 import { clamp, type Vehicle } from './physics';
+import { groundSound, looseShare } from './surface';
 import type { DriveEvent } from './driver';
 import type { SoundFacts } from '../sound/facts';
 
@@ -36,7 +38,10 @@ type Nodes = {
   master: GainNode; noise: AudioBuffer;
   e1: OscillatorNode; e2: OscillatorNode; e3: OscillatorNode; ef: BiquadFilterNode; eg: GainNode;
   wh: OscillatorNode; whg: GainNode; skg: GainNode; nsg: GainNode; wdg: GainNode;
+  gdf: BiquadFilterNode; gdg: GainNode; scg: GainNode;
 };
+/** A low band has less of the noise in it than a high one: made up for against this one (Hz), so that a surface is as loud as its figure says. */
+const EVEN_HZ = 1800;
 
 export const SFX_NAMES = ['tick', 'buy', 'ok', 'no', 'beep', 'go', 'cp', 'finish', 'perfect', 'crash', 'horn', 'shift', 'bov', 'nosfire'] as const;
 
@@ -239,22 +244,30 @@ export class Audio {
     A.whg.gain.setTargetAtTime(fallbackBoost * .014 * (1 + (tb?.gain ?? 0) * 4), t, .08);
     A.wh.frequency.setTargetAtTime(1400 + V.rpm * .5 + fallbackBoost * 800, t, .05);
     const skid = clamp((Math.abs(V.beta) - .14) * 3, 0, 1) * Math.min(1, sp / 12) + Math.max(V.spinF, V.spinR) * .6 * Math.min(1, sp / 4) + (V.hand ? .5 * Math.min(1, sp / 6) : 0);
-    A.skg.gain.setTargetAtTime(Math.min(1, skid) * .16, t, .05);
+    A.skg.gain.setTargetAtTime(Math.min(1, skid) * .16 * (1 - looseShare(V.on)), t, .05); // a tyre does not squeal on grass
+    const G = groundSound(V.on, sp); if (G.hz) A.gdf.frequency.setTargetAtTime(G.hz, t, .04);
+    A.gdg.gain.setTargetAtTime(G.hz ? G.gain * Math.sqrt(EVEN_HZ / G.hz) : 0, t, .04);
     A.nsg.gain.setTargetAtTime(V.nosOn ? .09 : 0, t, .05); A.wdg.gain.setTargetAtTime(Math.min(.12, sp * sp * .00006), t, .1);
   }
 
-  /** Fade every engine bed (engine, turbo, skid, nitrous, wind) to silence: out of the car, paused, the Garage.
+  /** The car slides along something it leans on, this fast (m/s; 0: it does not): once per frame, after engine(). A hit is the crash's sound, not this one. */
+  scrape(speed: number): void {
+    const AC = this.AC, A = this.A; if (!AC || !A || this.quiet) return;
+    A.scg.gain.setTargetAtTime(Math.min(.14, .006 * speed), AC.currentTime, speed > 0 ? .02 : .06);
+  }
+
+  /** Fade every bed (engine, turbo, skid, nitrous, wind, ground, scrape) to silence: out of the car, paused, the Garage.
    *  A short fade, then exactly 0 from 0.4 s on. Once quiet, later calls schedule nothing. */
   silence(): void {
     const AC = this.AC, A = this.A; if (!AC || !A || this.quiet) return; const t = AC.currentTime;
-    for (const g of [A.eg, A.whg, A.skg, A.nsg, A.wdg, ...(this.nodeGain ? [this.nodeGain] : [])]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .05); g.gain.setValueAtTime(0, t + .4); }
+    for (const g of [A.eg, A.whg, A.skg, A.nsg, A.wdg, A.gdg, A.scg, ...(this.nodeGain ? [this.nodeGain] : [])]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .05); g.gain.setValueAtTime(0, t + .4); }
     this.quiet = true;
   }
 
-  /** The engine beds' current gains (engine, turbo, skid, nitrous, wind); [] before the context exists. */
   /** the output's clock (s); 0 before the sound is on */
   now(): number { return this.AC?.currentTime ?? 0; }
-  levels(): number[] { const A = this.A; return A ? [A.eg, A.whg, A.skg, A.nsg, A.wdg].map(g => g.gain.value) : []; }
+  /** The beds' current gains (engine, turbo, skid, nitrous, wind, ground, scrape); [] before the context exists. */
+  levels(): number[] { const A = this.A; return A ? [A.eg, A.whg, A.skg, A.nsg, A.wdg, A.gdg, A.scg].map(g => g.gain.value) : []; }
 
   /** Suspend the context (the tab is hidden); wake() picks it up again. */
   suspend(): void { const AC = this.AC; if (AC && AC.state === 'running') void AC.suspend().catch(() => {}); }
@@ -317,9 +330,11 @@ export class Audio {
     const sk = noiseSrc(); const skf = AC.createBiquadFilter(); skf.type = 'bandpass'; skf.frequency.value = 1500; skf.Q.value = 3; const skg = AC.createGain(); skg.gain.value = 0; sk.connect(skf).connect(skg).connect(master);
     const ns = noiseSrc(); const nf = AC.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1800; const nsg = AC.createGain(); nsg.gain.value = 0; ns.connect(nf).connect(nsg).connect(master);
     const wd = noiseSrc(); const wf = AC.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 600; const wdg = AC.createGain(); wdg.gain.value = 0; wd.connect(wf).connect(wdg).connect(master);
-    this.AC = AC; this.A = { master, noise: nb, e1, e2, e3, ef, eg, wh, whg, skg, nsg, wdg };
+    const gd = noiseSrc(); const gdf = AC.createBiquadFilter(); gdf.type = 'bandpass'; gdf.frequency.value = 420; gdf.Q.value = .5; const gdg = AC.createGain(); gdg.gain.value = 0; gd.connect(gdf).connect(gdg).connect(master);
+    const sc = noiseSrc(); const scf = AC.createBiquadFilter(); scf.type = 'bandpass'; scf.frequency.value = 2200; scf.Q.value = 1; const scg = AC.createGain(); scg.gain.value = 0; sc.connect(scf).connect(scg).connect(master);
+    this.AC = AC; this.A = { master, noise: nb, e1, e2, e3, ef, eg, wh, whg, skg, nsg, wdg, gdf, gdg, scg };
     this.setOscillatorTypes(this.A);
-    this.sources = [e1, e2, e3, wh, sk, ns, wd];
+    this.sources = [e1, e2, e3, wh, sk, ns, wd, gd, sc];
     this.startModel(AC, master);
     return AC;
   }

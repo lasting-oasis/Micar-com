@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { SkidMarks } from './skidMarks';
+import { RUBBER } from '../world/carFeel';
+import { SURFACES } from '../world/surface';
 
 const alphas = (m: SkidMarks): number[] => {
   const mesh = m.mesh, a = mesh.geometry.getAttribute('color') as THREE.BufferAttribute, out: number[] = [];
@@ -9,11 +11,17 @@ const alphas = (m: SkidMarks): number[] => {
 };
 
 describe('SkidMarks', () => {
-  it('lay 401 times keeps 400 quads live and draws 400 quads', () => {
-    const m = new SkidMarks(new THREE.Scene());
-    for (let i = 0; i < 401; i++) m.lay(i, 0, 0, .55);
-    expect(m.count).toBe(400);
-    expect(m.mesh.geometry.drawRange.count).toBe(400 * 6);
+  it('lay 801 times keeps 800 quads live, in one mesh of one material: 1,600 triangles in one draw', () => {
+    const scene = new THREE.Scene(), m = new SkidMarks(scene);
+    for (let i = 0; i < 801; i++) m.lay(i, 0, 0, .55, i % 2 ? SURFACES.grass.mark! : RUBBER);
+    expect(m.count).toBe(800);
+    expect(m.mesh.geometry.drawRange.count).toBe(800 * 6);
+    expect(scene.children).toEqual([m.mesh]); expect(Array.isArray(m.mesh.material)).toBe(false); expect(m.mesh.geometry.groups).toEqual([]);
+  });
+  it('each mark has its own colour: rubber unless told, and a slot used again takes the new one', () => {
+    const m = new SkidMarks(new THREE.Scene(), 2), col = m.mesh.geometry.getAttribute('color'), at = (q: number) => [col.getX(q * 4 + 3), col.getY(q * 4 + 3), col.getZ(q * 4 + 3)], near = (c: readonly number[]) => c.map(v => expect.closeTo(v, 6));
+    m.lay(0, 0, 0, .55); m.lay(1, 0, 0, .35, SURFACES.gravel.mark!); expect(at(0)).toEqual(near(RUBBER)); expect(at(1)).toEqual(near(SURFACES.gravel.mark!));
+    m.lay(2, 0, 0, .35, SURFACES.grass.mark!); expect(at(0)).toEqual(near(SURFACES.grass.mark!)); m.lay(3, 0, 0, .55); expect(at(1)).toEqual(near(RUBBER));
   });
   it('fade(10) takes every alpha to 0', () => {
     const m = new SkidMarks(new THREE.Scene());

@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "lab": "tsx src/world/lab/cli.ts",
     "vehicles": "tsx scripts/build-vehicles.ts",
+    "hulls": "tsx scripts/build-hulls.ts",
     "build": "tsc --noEmit && vite build",
     "server": "tsx server.ts",
     "start": "tsx server.ts"

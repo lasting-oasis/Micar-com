@@ -25,14 +25,15 @@ import { buildHub, mountTrack, sessionTrackLib, nameSprite, rewriteSign, routeRi
 import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
-import { zoneBounds, zoneRoads, zoneWalls, type Zone } from './zone';
-import { nearestRoadPoint, routePoint, snapToRoad, type Pt, type RoadData, type Route } from './routes';
+import { zoneBounds, zoneGround, zoneRoads, zoneWalls, type Zone } from './zone';
+import { nearestRoadPoint, routePoint, type Pt, type RoadData, type Route } from './routes';
+import { clearOf } from './reset';
 import { RacerField } from './field';
 import type { Look } from './fieldRules';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
-import { makeAI, parkAI, setWallZone, type AI } from './ai';
+import { bodyOf, makeAI, parkAI, setWallZone, zoneWallHash, type AI } from './ai';
 import { onLoop } from './traffic';
 import { LAP, leftWarmup, resultOf, startWarmup, stepWarmup, WARM, wayOn, type Run, type Warmup, type WarmNote } from './warmup';
 import { WarmupView } from './warmupView';
@@ -182,9 +183,9 @@ export class StripScene {
       banner: (t, bad, hold) => opts.onBanner(t, bad, hold),
       sfx: n => opts.onSfx(n),
       // a person in a challenge drives the car the room lends, stock, under their name; the computer's racers are kitted coupes
-      spawnRacerMesh: (cfg, who) => who
+      spawnRacerMesh: (cfg, who, style) => who
         ? this.spawnPerson((STYLES as string[]).includes(who.style) ? who.style as BodyStyle : 'coupe', cfg.color, who.meshId ?? null)
-        : this.spawnCar(pick(RACER_STYLES), cfg.color, cfg),
+        : this.spawnCar((style as BodyStyle | undefined) ?? pick(RACER_STYLES), cfg.color, cfg),
       disposeMesh: m => this.disposeCar(m as THREE.Group),
       placeCp: (p, t) => this.placeCp(p, t),
       mark: (kind, v, why) => opts.onMark?.(kind, v, why),
@@ -192,7 +193,7 @@ export class StripScene {
       styleRating: () => opts.styleRating?.() ?? 0,
     };
     this.sim = new StripSim(this.PV, {
-      fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered,
+      fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered,
       onResults: r => opts.onResults?.(r), onOutrun: (won, rival) => opts.onOutrun?.(won, rival), onOutrunOver: () => this.clearOutrun(), onNearMiss: () => opts.onNearMiss?.(),
     });
     this.runner.onCleanup = () => { this.dropRibbon(); this.dropGhost(); };
@@ -281,15 +282,15 @@ export class StripScene {
   }
   private spawnTraffic(count: number): void {
     for (let k = 0; k < count; k++) {
-      const m = this.spawnCar(pick(STYLES), pick(TRAFFIC_COLS));
-      this.ais.push(makeAI({ m, vmax: 11 + rnd() * 5, acc: 4, brk: 7, kind: 'traffic' }));
+      const style = pick(STYLES), m = this.spawnCar(style, pick(TRAFFIC_COLS));
+      this.ais.push(makeAI({ m, ...bodyOf(style), vmax: 11 + rnd() * 5, acc: 4, brk: 7, kind: 'traffic' }));
     }
   }
   private spawnRivals(): void {
     for (let k = 0; k < STRIP_RIVALS; k++) {
       const c = clone(STOCK_CFG); c.color = pick(PALETTE)[0]; c.spoiler = (2 + k) as CarCfg['spoiler']; c.rim = 'mesh'; c.neon = RIVAL_NEON[k]; c.finish = 'candy';
-      const m = this.spawnCar(pick(STYLES), c.color, c), tag = m.userData.tag = rivalSign(m, RIVAL_NAMES[k]);
-      this.ais.push(makeAI({ m, vmax: 16, acc: 6, brk: 8, kind: 'rival', name: RIVAL_NAMES[k], tag: tag ?? undefined }));
+      const style = pick(STYLES), m = this.spawnCar(style, c.color, c), tag = m.userData.tag = rivalSign(m, RIVAL_NAMES[k]);
+      this.ais.push(makeAI({ m, ...bodyOf(style), vmax: 16, acc: 6, brk: 8, kind: 'rival', name: RIVAL_NAMES[k], tag: tag ?? undefined }));
     }
   }
   /** roll the wheels `v` m/s for dt, steer the front ones */
@@ -352,8 +353,11 @@ export class StripScene {
     return out;
   }
   hudRoads(): RoadData[] { return zoneRoads(this.zone); }
-  /** R between events: stopped on the nearest road; on the paddock's apron, where there is none, stopped where it stands. */
-  snap(V: Vehicle): void { const p = this.zone.kind === 'hub' ? apronPose(V.x, V.z, V.h, (x, z) => !this.ais.some(A => !A.parked && Math.hypot(A.x - x, A.z - z) < 5.5)) : null; if (p) resetVehicle(V, p.x, p.z, p.h); else snapToRoad(V, zoneRoads(this.zone)); }
+  /** R with no event on: stopped on the nearest road, where there is room for it; on the paddock's apron, which has no road, where it stands or as near to that as there is room. */
+  snap(): void {
+    const V = this.PV, p = this.zone.kind === 'hub' ? apronPose(V.x, V.z, V.h, clearOf(V.P.hull, zoneWallHash(), this.ais.filter(A => !A.parked))) : null;
+    if (p) resetVehicle(V, p.x, p.z, p.h); else this.runner.toRoad();
+  }
 
   // ------------------------------------------------------------------------------ zones
   private placePlayer(x: number, z: number, h: number): void {

@@ -10,7 +10,8 @@ import { STEP } from '../driver';
 import { carParams, copyState, makeVehicle, stepVehicle, type Params, type Vehicle } from '../physics';
 import { collideWalls, setWallZone } from '../strip/ai';
 import { trackLoaded, trackOfEvent } from '../strip/district';
-import { zoneWalls } from '../strip/zone';
+import { zoneGround, zoneWalls, type Zone } from '../strip/zone';
+import { axlesOf, standOn } from '../surface';
 import { WORLD_PER_M } from '../units';
 import { LabWorld } from './race';
 import { cell, driftAt, dryAt, inputAt, type Block, type Column, type Trace } from './trace';
@@ -31,13 +32,15 @@ function compare(d: Difference, b: Block, i: number, V: Vehicle): void {
 export const paramsOf = (t: Trace): Params => carParams(t.header.car, t.header.perf, t.header.tune);
 const carAt = (P: Params, b: Block): Vehicle => Object.assign(makeVehicle(P), copyState(b.from));
 
-/** The recorded controls through this build's physics (`params`: with other parts), each block from the car as it was then, against the same walls.
+/** The recorded controls through this build's physics (`params`: with other parts), each block from the car as it was then, on the same ground and against the same walls.
  *  Nothing else is on the road: a drive that touched another car differs from there on. Time held on the grid is left out; a drag, whose race keeps the car
  *  in its lane, can only be run again whole (rerace). */
 export function redrive(t: Trace, params?: Params): Difference {
-  const P = params ?? paramsOf(t), d = start(), track = t.header.event ? trackLoaded(trackOfEvent(t.header.event)) : null;
-  setWallZone(zoneWalls(track ? { kind: 'track', track } : { kind: 'hub' }));
-  for (const b of t.blocks) { if (b.held) continue; const V = carAt(P, b); for (let i = 0; i < b.n; i++) { stepVehicle(V, inputAt(b, i), STEP, driftAt(b, i)); collideWalls(V); compare(d, b, i, V); } }
+  const P = params ?? paramsOf(t), d = start(), axles = axlesOf(P), home = t.header.event ? trackOfEvent(t.header.event) : null;
+  for (const b of t.blocks) {
+    if (b.held) continue; const id = b.track ?? home, track = id ? trackLoaded(id) : null, zone: Zone = track ? { kind: 'track', track } : { kind: 'hub' }, G = zoneGround(zone), V = carAt(P, b); setWallZone(zoneWalls(zone));
+    for (let i = 0; i < b.n; i++) { standOn(V, G, axles); stepVehicle(V, inputAt(b, i), STEP, driftAt(b, i)); collideWalls(V); compare(d, b, i, V); }
+  }
   return d;
 }
 

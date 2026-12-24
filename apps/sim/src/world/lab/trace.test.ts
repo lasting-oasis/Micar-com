@@ -2,7 +2,7 @@ import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { STOCK_CFG, TUNE_DEF, FLEET_SPECS } from '../data';
 import { STEP } from '../driver';
-import { carParams } from '../physics';
+import { NO_INPUT, carParams } from '../physics';
 import { seedWorld } from '../random';
 import { soundFactsFor } from '../../sound/carSound';
 import { TRACKS } from '../strip/district';
@@ -49,6 +49,18 @@ describe('a recording put through the game again', () => {
   it('the same controls drive the same line, and another set-up is told apart at once', () => {
     const t = readTrace(recorded('mountain_sprint', 40, { rivals: false }).json), same = redrive(t); expect(same.steps).toBeGreaterThan(4000); expect(same.exact).toBe(true); expect(same.gap).toBe(0);
     const other = redrive(t, carParams(FLEET_SPECS.ronin, { ...STOCK_CFG.perf, engine: 1 }, TUNE_DEF)); expect(other.first).not.toBeNull(); expect(other.gap).toBeGreaterThan(1);
+  });
+  it('over the grass and along a wall, the same controls find the same ground and the same wall, in an event and driving free', () => {
+    for (const o of [{ event: 'mountain_sprint', rivals: false }, { circuit: 'bathurst' }]) {
+      const w = new LabWorld({ seed: 5, ...o }), r = w.record('off'), seen = new Set<string>(); let hits = 0;
+      w.hands = () => { w.D.V.on.forEach(s => seen.add(s)); if (w.D.V.hit > 0) hits++; const t = w.D.ticks * STEP; return { ...NO_INPUT, fwd: 1, steer: t < 9 ? 0 : .06 }; };
+      w.play(16, 1 / 60); const t = readTrace(JSON.stringify(r.data())), again = redrive(t);
+      expect(seen.has('grass')).toBe(true); expect(hits).toBeGreaterThan(5); expect(again.steps).toBeGreaterThan(1000); expect(again.exact).toBe(true);
+      expect(t.header.event).toBe('event' in o ? 'mountain_sprint' : null); expect(t.blocks.every(b => b.track === 'bathurst')).toBe(true);
+    }
+  });
+  it('a drive from the hub onto a circuit is against the walls of each in turn, and one that does not say where it was is of its event, or of the hub', () => {
+    const w = new LabWorld({ circuit: 'spa' }), r = w.record('x'); w.play(.1); r.at(null); w.play(.1); r.at('monza'); w.play(.1); const t = r.data(); expect(t.blocks.map(b => b.track)).toEqual(['spa', undefined, 'monza']);
   });
   it('tells the last digit of another JavaScript engine from a real difference', () => {
     const t = readTrace(recorded('mountain_sprint', 12, { rivals: false }).json), rpm = COLUMNS.indexOf('rpm'), x = COLUMNS.indexOf('x'), at = (i: number, c: number) => i * COLUMNS.length + c, b = t.blocks[t.blocks.length - 1];

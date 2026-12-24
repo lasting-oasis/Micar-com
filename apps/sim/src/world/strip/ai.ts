@@ -1,5 +1,8 @@
 // AI drivers and collisions (pure, mesh-free, metres). Ported from Night Tuner 05-world.js.
 // The mesh `m` and `tag` are opaque handles owned by the renderer; visibility toggling lives there.
+import { CAR_MU, HULL_BOX, boxFree, boxPair, hashWalls, hitWalls, noTouch, slideCar, type Body, type Hull, type Touch, type WallHash } from '../contact';
+import { ARCHETYPES, type BodyStyle } from '../data';
+import { hullFor } from '../hull';
 import { clamp, syncBody, type Vehicle } from '../physics';
 import { routePoint, routeProgress, type Pt, type Route } from './routes';
 import type { Pace } from './pace';
@@ -8,6 +11,8 @@ import type { Trip } from './traffic';
 export type AI = {
   x: number; z: number; h: number; v: number; s: number; lane: number;
   route: Route | null;
+  /** its weight (kg) and size, as a car that hits it feels them; and how fast it is being shoved, on top of its own driving (m/s) */ mass: number; hull: Hull; sx: number; sz: number;
+  /** how long something has stood in its way (s; below 0 it is backing off it), and the lane it goes round it in, for so many metres yet (below 0: it is past it), with so much more room (m) as it has had to back off */ jam: number; by: number; round: number; wide: number;
   vmax: number; acc: number; brk: number; stun: number; nm: number; laps: number; done: boolean; ft: number | null;
   kind: 'traffic' | 'rival' | 'racer'; name: string; score: number; hold: boolean; parked: boolean; steer: number; cool: number;
   /** the speed it keeps to along its route (pace.ts); without one it slows for the bends it sees */
@@ -22,31 +27,65 @@ export type AI = {
 };
 
 export function makeAI(opts: Partial<AI> = {}): AI {
-  return Object.assign({ x: 0, z: 0, h: 0, v: 0, s: 0, lane: 3.2, route: null, vmax: 13, acc: 5, brk: 8, stun: 0, nm: 0, laps: 0, done: false, ft: null, kind: 'traffic' as const, name: '', rest: 0, score: 0, hold: false, parked: false, steer: 0, cool: 0 }, opts) as AI;
+  return Object.assign({ x: 0, z: 0, h: 0, v: 0, s: 0, lane: 3.2, route: null, vmax: 13, acc: 5, brk: 8, stun: 0, nm: 0, laps: 0, done: false, ft: null, kind: 'traffic' as const, name: '', rest: 0, score: 0, hold: false, parked: false, steer: 0, cool: 0, mass: 1500, hull: HULL_BOX, sx: 0, sz: 0, jam: 0, by: 0, round: -Infinity, wide: 0 }, opts) as AI;
 }
 
-export function parkAI(A: AI): void { A.parked = true; A.x = -1e4; A.z = -1e4; }
+/** What it is to hit one of these cars: the weight and the size of the body it is drawn with. */
+export const bodyOf = (style: string, meshId?: string | null): Pick<AI, 'mass' | 'hull'> => ({ mass: ARCHETYPES[style as BodyStyle]?.mass ?? 1500, hull: hullFor({ bodyStyle: style, meshId }) });
+
+/** A way to drive, from `s` metres along it: nothing is left of what the car was going round on its last one. */
+export function sendOn(A: AI, route: Route, s: number): void { A.route = route; A.s = s; A.jam = A.wide = 0; A.round = -Infinity; }
+
+export function parkAI(A: AI): void { A.parked = true; A.x = -1e4; A.z = -1e4; A.sx = A.sz = 0; }
+
+/** The step a contact is answered at (driver.ts). */
+const STEP = 1 / 120;
+/** A car slower than CRAWL m/s that it runs into is in its way: it goes round it at that speed, ROOM m clear, and no further than EDGE m from the middle of the road if the other side has room.
+ *  Held by it, or by a wall, for HELD s, it first backs off for BACK_S at up to BACK_V m/s, and leaves WIDER m more the next time. */
+const CRAWL = 5, EDGE = 4.5, ROOM = .8, HELD = .4, BACK_S = 2, BACK_V = 3, WIDER = 1;
+/** Whether a push of (px, pz) is from something that stands before it. */
+const ahead = (A: AI, px: number, pz: number): boolean => px * Math.sin(A.h) + pz * Math.cos(A.h) < -.5 * Math.hypot(px, pz);
+function heldBy(A: AI): void { if (A.jam >= 0 && A.v < CRAWL && !A.hold && !A.done) A.jam += 2 * STEP; }
+/** The lane that clears the car it has met, and how far along it is past it: on the side with less to go, and on the side it has begun on. */
+function goRound(A: AI, V: Vehicle): void {
+  if (!A.route) return; const p = routePoint(A.route, A.s), side = (x: number, z: number) => (z - p.z) * p.tx - (x - p.x) * p.tz, fx = Math.sin(V.h), fz = Math.cos(V.h), H = V.P.hull, on = Math.abs(fx * p.tx + fz * p.tz), over = Math.abs(fz * p.tx - fx * p.tz);
+  const going = A.round > 0; if (!going) A.wide = 0; const clear = H.hl * over + H.hw * on + A.hull.hw + ROOM + A.wide, at = side(V.x, V.z), from = going ? A.by : side(A.x, A.z), far = (l: number) => Math.abs(l - from) + 99 * Math.max(0, Math.abs(l) - EDGE);
+  A.by = far(at - clear) < far(at + clear) ? at - clear : at + clear; A.round = (V.x - p.x) * p.tx + (V.z - p.z) * p.tz + H.hl * on + H.hw * over + A.hull.hl + ROOM;
+}
+
+const body: Body = { x: 0, z: 0, h: 0, vx: 0, vz: 0, w: 0, P: { mass: 1, Iz: Infinity } }, felt = noTouch();
+/** The walls hold it as they hold the player's car: out of them and along them, slower by what that cost. */
+function wallsHold(A: AI): void {
+  const fx = Math.sin(A.h), fz = Math.cos(A.h); body.x = A.x; body.z = A.z; body.h = A.h; body.vx = fx * A.v + A.sx; body.vz = fz * A.v + A.sz; body.w = 0;
+  const hit = hitWalls(body, A.hull, zoneHash, noTouch(felt)); A.x = body.x; A.z = body.z; if (!(hit > 0)) return;
+  const on = body.vx * fx + body.vz * fz; A.v = clamp(on, Math.min(0, A.v), Math.max(0, A.v)); A.sx = body.vx - fx * A.v; A.sz = body.vz - fz * A.v; if (ahead(A, felt.jx, felt.jz)) heldBy(A);
+}
+
+/** A car somebody else moves (traffic.ts): only the shove it has had, as far as a wall. */
+export function shove(A: AI, dt: number): void { if (!A.sx && !A.sz) return; slideCar(A, dt); wallsHold(A); }
 
 export function stepAI(A: AI, dt: number, playerS: number | null, _stage: number): void {
-  if (A.hold || A.done || A.parked || !A.route) return;
-  const rt = A.route, la = 7 + A.v * .5;
-  const p = routePoint(rt, A.s + la); let lane = A.lane;
-  if (A.kind === 'rival') { const o = routePoint(rt, A.s); lane += clamp(Math.atan2(o.tz * p.tx - o.tx * p.tz, o.tx * p.tx + o.tz * p.tz) * (la / 2 - 1.44), -4, 4); } // aiming at a point ahead cuts the bend by this much: past the traffic it keeps to the middle
+  if (A.parked) return; slideCar(A, dt);
+  if (A.hold || A.done || !A.route) return wallsHold(A);
+  if (A.jam > HELD) { A.jam = -BACK_S; A.wide += WIDER; } else A.jam = A.jam > 0 ? Math.max(0, A.jam - dt) : Math.min(0, A.jam + dt); const back = A.jam < 0, round = A.round > 0;
+  const rt = A.route, la = (round ? 2 : 7) + A.v * .5;
+  const p = routePoint(rt, A.s + la); let lane = round ? A.by : A.lane;
+  if (!round && A.kind === 'rival') { const o = routePoint(rt, A.s); lane += clamp(Math.atan2(o.tz * p.tx - o.tx * p.tz, o.tx * p.tx + o.tz * p.tz) * (la / 2 - 1.44), -4, 4); } // aiming at a point ahead cuts the bend by this much: past the traffic it keeps to the middle
   const tx = p.x - p.tz * lane, tz = p.z + p.tx * lane;
-  const want = Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-  const steer = clamp(dh * 1.8, -.6, .6); A.steer += (steer - A.steer) * Math.min(1, dt * 8); A.h += clamp(A.v * Math.tan(A.steer) / 2.6, -2.5, 2.5) * dt;
+  const want = back ? Math.atan2(p.tx, p.tz) : Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+  const steer = clamp(dh * 1.8, -.6, .6) * (back ? -1 : 1); A.steer += (steer - A.steer) * Math.min(1, dt * 8); A.h += clamp(A.v * Math.tan(A.steer) / 2.6, -2.5, 2.5) * dt;
   let vT = A.vmax; let pa = Math.atan2(p.tx, p.tz);
   if (A.pace) vT = Math.min(vT, A.pace.at(A.s + A.v * dt));
   else for (let d = 10; d <= 150; d += 10) {
     const q = routePoint(rt, A.s + la + d); const qa = Math.atan2(q.tx, q.tz); let turn = qa - pa; turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))); pa = qa;
     if (turn > .12) { const vc = Math.sqrt(150 / turn) + 1.5; vT = Math.min(vT, Math.sqrt(vc * vc + 2 * A.brk * .85 * Math.max(0, d - 8))); }
   }
-  if (Math.abs(dh) > .6) vT = Math.min(vT, 7);
+  if (Math.abs(dh) > .6) vT = Math.min(vT, 7); if (round) vT = Math.min(vT, CRAWL);
   if (A.kind === 'racer' && playerS != null) { const gap = A.s - playerS; if (gap < -70) vT *= 1.22; else if (gap < -25) vT *= 1.08; else if (gap > 60) vT *= .86; }
   if (A.stun > 0) { A.stun -= dt; vT = Math.min(vT, A.v * .9); }
-  if (A.v < vT) A.v = Math.min(vT, A.v + A.acc * dt); else A.v = Math.max(vT, A.v - A.brk * dt);
-  A.x += Math.sin(A.h) * A.v * dt; A.z += Math.cos(A.h) * A.v * dt;
-  A.s = routeProgress(rt, A.x, A.z, A.s + A.v * dt, 40).s;
+  if (back) A.v = Math.max(-BACK_V, A.v - A.brk * dt); else if (A.v < vT) A.v = Math.min(vT, A.v + A.acc * dt); else A.v = Math.max(vT, A.v - A.brk * dt);
+  A.x += Math.sin(A.h) * A.v * dt; A.z += Math.cos(A.h) * A.v * dt; wallsHold(A);
+  const s = A.s; A.s = routeProgress(rt, A.x, A.z, s + A.v * dt, 40).s; A.round -= A.s - s;
   A.nm = Math.max(0, A.nm - dt);
 }
 
@@ -65,67 +104,24 @@ export function separateAIs(list: AI[]): void {
   }
 }
 
-const WCELL = 40;
-type WallHash = { segs: number[]; cells: Map<number, number[]> };
-let extraWalls: Pt[][] | null = null;
-let extraHash: WallHash = { segs: [], cells: new Map() };
-let zoneHash: WallHash = { segs: [], cells: new Map() };
-const ck = (i: number, j: number): number => i * 100003 + j;
+const NONE: AI[] = [], spare = noTouch();
+let extraWalls: Pt[][] | null = null, extraHash: WallHash = hashWalls([]), zoneHash: WallHash = hashWalls([]);
 
-function buildHash(walls: Pt[][]): WallHash {
-  const segs: number[] = [], cells = new Map<number, number[]>();
-  for (const w of walls) for (let k = 0; k + 1 < w.length; k++) {
-    const id = segs.length / 4; segs.push(w[k][0], w[k][1], w[k + 1][0], w[k + 1][1]);
-    const i0 = Math.floor(Math.min(w[k][0], w[k + 1][0]) / WCELL), i1 = Math.floor(Math.max(w[k][0], w[k + 1][0]) / WCELL);
-    const j0 = Math.floor(Math.min(w[k][1], w[k + 1][1]) / WCELL), j1 = Math.floor(Math.max(w[k][1], w[k + 1][1]) / WCELL);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = ck(i, j); const l = cells.get(key); if (l) l.push(id); else cells.set(key, [id]); }
-  }
-  return { segs, cells };
+export function setWallZone(walls: Pt[][]): void { zoneHash = hashWalls(walls); }
+/** The walls of the zone, for whoever looks for a clear place in it (reset.ts). */
+export const zoneWallHash = (): WallHash => zoneHash;
+
+/** The car against the walls (the zone's unless others are given): out of them, and what it lost. Returns the closing speed of the hardest hit (m/s). */
+export function collideWalls(V: Vehicle, walls?: Pt[][], T: Touch = noTouch(spare)): number {
+  if (walls && walls !== extraWalls) { extraWalls = walls; extraHash = hashWalls(walls); }
+  const hit = hitWalls(V, V.P.hull, walls ? extraHash : zoneHash, T); if (hit > 0) syncBody(V); return hit;
 }
 
-export function setWallZone(walls: Pt[][]): void { zoneHash = buildHash(walls); }
-
-export function collideWalls(V: Vehicle, walls?: Pt[][]): number {
-  if (walls && walls !== extraWalls) { extraWalls = walls; extraHash = buildHash(walls); }
-  const H = walls ? extraHash : zoneHash; let hit = 0;
-  for (const off of [1.25, -1.25]) {
-    const r = .98; let cx = V.x + Math.sin(V.h) * off, cz = V.z + Math.cos(V.h) * off;
-    const i0 = Math.floor((cx - r) / WCELL), i1 = Math.floor((cx + r) / WCELL), j0 = Math.floor((cz - r) / WCELL), j1 = Math.floor((cz + r) / WCELL);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const l = H.cells.get(ck(i, j)); if (!l) continue;
-      for (const id of l) {
-        const ax = H.segs[id * 4], az = H.segs[id * 4 + 1], bx = H.segs[id * 4 + 2], bz = H.segs[id * 4 + 3];
-        const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
-        const t = L2 > 1e-12 ? clamp(((cx - ax) * ex + (cz - az) * ez) / L2, 0, 1) : 0;
-        const qx = ax + ex * t, qz = az + ez * t, dx = cx - qx, dz = cz - qz, d = Math.hypot(dx, dz);
-        if (d >= r) continue;
-        let nx: number, nz: number;
-        if (d > 1e-4) { nx = dx / d; nz = dz / d; } else { const L = Math.sqrt(L2) || 1; nx = -ez / L; nz = ex / L; }
-        const pen = r - d;
-        V.x += nx * pen; V.z += nz * pen; cx += nx * pen; cz += nz * pen;
-        const vn = V.vx * nx + V.vz * nz;
-        if (vn < 0) { V.vx -= 1.3 * vn * nx; V.vz -= 1.3 * vn * nz; V.vx *= .92; V.vz *= .92; V.w += off * (nx * Math.cos(V.h) - nz * Math.sin(V.h)) * (-vn) * .05; hit = Math.max(hit, -vn); }
-      }
-    }
-  }
-  if (hit > 0) syncBody(V);
-  return hit;
-}
-
-export function collideCar(V: Vehicle, A: AI): number {
+/** The car against one of the computer's: both are pushed, by their weights. Returns the closing speed (m/s). */
+export function collideCar(V: Vehicle, A: AI, T: Touch = noTouch(spare)): number {
   if (A.parked) return 0;
-  if (Math.abs(V.x - A.x) > 7 || Math.abs(V.z - A.z) > 7) return 0;
-  let imp = 0; const fx = Math.sin(V.h), fz = Math.cos(V.h), ax = Math.sin(A.h), az = Math.cos(A.h);
-  for (const po of [1.2, -1.2]) for (const co of [1.2, -1.2]) {
-    const px = V.x + fx * po, pz = V.z + fz * po, cx = A.x + ax * co, cz = A.z + az * co;
-    const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz);
-    if (d < 2.1 && d > 1e-4) {
-      const nx = dx / d, nz = dz / d, pen = 2.1 - d;
-      V.x += nx * pen * .6; V.z += nz * pen * .6; A.x -= nx * pen * .4; A.z -= nz * pen * .4;
-      const rvn = (V.vx - ax * A.v) * nx + (V.vz - az * A.v) * nz;
-      if (rvn < 0) { V.vx -= 1.4 * rvn * nx; V.vz -= 1.4 * rvn * nz; A.v *= .85; A.stun = Math.max(A.stun, 1.2); V.w += po * (nx * Math.cos(V.h) - nz * Math.sin(V.h)) * (-rvn) * .04; imp = Math.max(imp, -rvn); }
-    }
-  }
-  if (imp > 0) syncBody(V);
-  return imp;
+  const x = A.x, z = A.z, u = V.vx * Math.sin(A.h) + V.vz * Math.cos(A.h), hit = boxPair(V, V.P.hull, A, 1 / A.mass, CAR_MU, T);
+  if ((A.x !== x || A.z !== z) && !boxFree(A.x, A.z, A.h, A.hull, zoneHash, NONE, 0)) { V.x += x - A.x; V.z += z - A.z; A.x = x; A.z = z; } // it has a wall behind it: the player's car does all the giving way
+  if (hit > 0) { syncBody(V); if (Math.abs(u) < CRAWL && ahead(A, -T.jx, -T.jz)) { heldBy(A); goRound(A, V); } } if (hit > 2) A.stun = Math.max(A.stun, 1.2);
+  return hit;
 }

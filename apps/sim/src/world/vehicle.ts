@@ -1,5 +1,5 @@
 /* Which car a car is. Everything that needs to know asks here and gets the same answer: the road (specFor), the panels (panelSpecOf),
-   the sound (drivingSoundFacts), the parts it takes (partFits). In this order:
+   the sound (drivingSoundFacts), the parts it takes (partFits), what it touches (hull.ts). In this order:
      1. a rental, or a tester's fleet car: the fleet's own
      2. a researched car (vehicleRecords.ts) of its own model years
      3. a car with a row of figures (carSpecs.ts), fitted to them
@@ -11,6 +11,7 @@ import { getCarSpec, hasModelSpec, type CarSpec } from '../carSpecs';
 import voices from '../sound/catalogVoices.json';
 import { ARCHETYPES, FLEET_NAMES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, chassisOf, rowFor, type BodyStyle, type PartValue } from './data';
 import { FIT_VERSION, fitCar, fitRecord, recordFrom, type Got, type RecordRow } from './fit';
+import { hullFor } from './hull';
 import { carParams, type Tune, type VehicleSpec } from './physics';
 import { MPH, peaks } from './predict';
 import { DRIVER_KG, checkable, engineWords, marksOf, recordFor, recordSpec, type FieldKey, type Mark, type VehicleRecord } from './vehicleRecords';
@@ -100,6 +101,7 @@ export function resolveVehicle(named: CarRef): ResolvedVehicle {
   let v = known.get(key); if (v) return v;
   if (fleet) { const panel = getCarSpec(car); v = { kind: 'fleet', recordId: null, version: FLEET_VERSION, style, power: 'combustion', engine: panel.engine, spec: FLEET_SPECS[fleet], driverKg: 0, panel, marks: {}, unread: [], figures: 0, ofYears: null }; }
   else v = resolve(car, style);
+  v = { ...v, spec: { ...v.spec, hull: hullFor({ make: car.make, model: car.model, bodyStyle: style }) } }; // as big as it is drawn
   if (known.size >= KEEP) known.delete(known.keys().next().value!);
   known.set(key, v); return v;
 }

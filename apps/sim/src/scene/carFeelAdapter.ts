@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../world/physics';
-import { feelStep, freshFeel, skidLevel, smokeLevel, wheelRollRate, type Feel } from '../world/carFeel';
+import { feelStep, freshFeel, puff, wheelMark, wheelRollRate, type Feel } from '../world/carFeel';
 import { WORLD_PER_M } from '../world/units';
 import { SkidMarks } from './skidMarks';
 import { TireSmoke } from './tireSmoke';
@@ -8,7 +8,7 @@ import { TireSmoke } from './tireSmoke';
 const W = WORLD_PER_M;
 type Rig = { tilt: THREE.Group; pivots: THREE.Object3D[]; wheels: THREE.Object3D[] };
 
-/** The driven car's visual feel in the scene: body lean/dip/lift, wheel overspin, tyre smoke, skid marks.
+/** The driven car's visual feel in the scene: body lean/dip/lift and the shake of rough ground, wheel overspin, tyre smoke and dust, tyre marks.
  *  Wheel nodes are FL, FR, RL, RR (carGeometry's wheelPos order). */
 export class CarFeelAdapter {
   private feel: Feel = freshFeel();
@@ -26,8 +26,9 @@ export class CarFeelAdapter {
     const rig = mesh.userData.car as Rig | undefined;
     if (!rig) return;
     feelStep(V, simDt, this.feel);
-    rig.tilt.rotation.set(-this.feel.pitch * this.lean, 0, -this.feel.roll * this.lean); // the body faces -Z under the pi yaw
-    rig.tilt.position.y = this.feel.lift * W;
+    const k = this.lean; // low motion takes the shaking down with the leaning
+    rig.tilt.rotation.set(-this.feel.pitch * k, 0, -(this.feel.roll + this.feel.sway) * k); // the body faces -Z under the pi yaw
+    rig.tilt.position.y = (this.feel.lift + this.feel.shake * k) * W;
     if (!halt && simDt > 0) {
       const k = W / wheelR * simDt;
       rig.wheels.forEach((w, i) => w.rotateX(-wheelRollRate(V, i < 2) * k));
@@ -38,18 +39,19 @@ export class CarFeelAdapter {
       this.smoke = new TireSmoke(mesh, idx.map(i => new THREE.Vector3(rig.pivots[i].position.x, 0, rig.pivots[i].position.z)));
       this.smokeFor = mesh;
     }
-    this.smoke!.update(simDt, smokeLevel(V));
+    const off = puff(V); this.smoke!.update(simDt, off.level, off.dust);
     this.skids[district]?.fade(simDt);
-    if (skidLevel(V) > 0 && !halt) {
+    const left = halt ? [] : rig.pivots.map((_p, i) => wheelMark(V, i));
+    if (left.some(Boolean)) {
       const x = V.x, z = V.z;
       if (!this.last || Math.hypot(x - this.last[0], z - this.last[1]) >= .4) {
         this.last = [x, z];
         const marks = (this.skids[district] ??= new SkidMarks(at));
         const th = mesh.rotation.y, c = Math.cos(th), s = Math.sin(th);
-        for (const i of [2, 3]) {
-          const lx = rig.pivots[i].position.x, lz = rig.pivots[i].position.z;
-          marks.lay(mesh.position.x + lx * c + lz * s, mesh.position.z - lx * s + lz * c, th - Math.PI, .55);
-        }
+        left.forEach((m, i) => {
+          if (!m) return; const lx = rig.pivots[i].position.x, lz = rig.pivots[i].position.z;
+          marks.lay(mesh.position.x + lx * c + lz * s, mesh.position.z - lx * s + lz * c, th - Math.PI, m.alpha, m.tint);
+        });
       }
     } else this.last = null;
   }

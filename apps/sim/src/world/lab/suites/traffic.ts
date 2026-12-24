@@ -1,8 +1,10 @@
+import { HULL_BOX, boxGap } from '../../contact';
+import { STYLES } from '../../data';
 import { STEP } from '../../driver';
 import { seedWorld } from '../../random';
 import { HUB } from '../../strip/district';
 import { FENCES, SOLIDS, segDist, type Solid } from '../../strip/nav';
-import { makeAI, type AI } from '../../strip/ai';
+import { bodyOf, makeAI, type AI } from '../../strip/ai';
 import { nearestRoadPoint, roadRoute, routePoint } from '../../strip/routes';
 import { Traffic, type Mover } from '../../strip/traffic';
 import { Report, type Suite } from '../suite';
@@ -19,8 +21,8 @@ export const PLACES: Record<string, (t: number) => Mover | null> = {
   'in an aisle': () => at(27, 40, Math.PI), 'on a portal': () => at(-60, -40, 0),
   'round and round': t => onLoopAt(20 * t, 3.2, 1, 20), 'the other way round': t => onLoopAt(-20 * t, 3.2, -1, 20), 'on the wrong side': t => onLoopAt(15 * t, -3.2, 1, 15),
 };
-/** 14 cars and 3 rivals, as in the game (their top speeds spread as evenly). */
-export const cars = (): AI[] => [...Array.from({ length: 14 }, (_, k) => makeAI({ vmax: 11 + k * 5 / 13, acc: 4, brk: 7, kind: 'traffic', name: 'car ' + k })), ...['Kira', 'Dex', 'Mako'].map(name => makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name }))];
+/** 14 cars and 3 rivals, as in the game (their top speeds spread as evenly, and two of each kind of body). */
+export const cars = (): AI[] => [...Array.from({ length: 14 }, (_, k) => makeAI({ vmax: 11 + k * 5 / 13, acc: 4, brk: 7, kind: 'traffic', name: 'car ' + k, ...bodyOf(STYLES[k % STYLES.length]) })), ...['Kira', 'Dex', 'Mako'].map((name, k) => makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name, ...bodyOf(STYLES[k * 2]) }))];
 export type Watch = { /** longest a car stood, s; how many stood over 5 and over 15 s; how many stand for good: standing at the end, and not moving in the minute after it */ longest: number; over5: number; over15: number; stuck: number; /** pairs of cars that came to touch; and with the player's */ contacts: number; bumps: number;
   /** journeys begun; ways round something taken; cars that had to start afresh */ trips: number; rounds: number; afresh: number; slips: number; /** least room to the fence and to what stands on the apron, m; furthest from the middle of a road, m; mean speed, m/s */ fence: number; solid: number; off: number; speed: number };
 /** The hub's traffic for `seconds`, looked at ten times a second. */
@@ -32,9 +34,9 @@ export function watch(seed: number, seconds: number, place: keyof typeof PLACES 
     ais.forEach((A, k) => {
       if (A.trip !== trip[k]) { trip[k] = A.trip; if (A.trip) w.trips++; } if (A.parked) { stood[k] = 0; return; }
       seen++; w.speed += A.v; const fx = Math.sin(A.h), fz = Math.cos(A.h), was = stood[k]; stood[k] = A.v < .5 ? was + .1 : 0; w.longest = Math.max(w.longest, stood[k]); if (was <= 5 && stood[k] > 5) w.over5++; if (was <= 15 && stood[k] > 15) w.over15++;
-      const hull = (B: { x: number; z: number; h: number }) => Math.abs(A.x - B.x) < 6 && Math.abs(A.z - B.z) < 6 && [1.2, -1.2].some(a => [1.2, -1.2].some(b => Math.hypot(A.x + fx * a - B.x - Math.sin(B.h) * b, A.z + fz * a - B.z - Math.cos(B.h) * b) < 2.1)); // as collideCar sees it
+      const hull = (B: Parameters<typeof boxGap>[1]) => Math.abs(A.x - B.x) < 7 && Math.abs(A.z - B.z) < 7 && boxGap(A, B) < 0; // the bodies themselves
       for (let j = k + 1; j < ais.length; j++) if (!ais[j].parked && hull(ais[j])) { const key = k + ':' + j; now.add(key); if (!touching.has(key)) w.contacts++; }
-      if (V && hull(V)) { const key = 'me:' + k; now.add(key); if (!touching.has(key)) w.bumps++; }
+      if (V && hull({ ...V, hull: HULL_BOX })) { const key = 'me:' + k; now.add(key); if (!touching.has(key)) w.bumps++; }
       for (const o of [1.25, -1.25]) { const x = A.x + fx * o, z = A.z + fz * o; if (z > 135) continue; const gap = (l: readonly Solid[]) => Math.min(...l.map(([ax, az, bx, bz, r]) => segDist(x, z, ax, az, bx, bz) - r - .98)); w.fence = Math.min(w.fence, gap(FENCES)); w.solid = Math.min(w.solid, gap(SOLIDS)); }
       if (A.z > 145) { const q = nearestRoadPoint(A.x, A.z, HUB.roads); w.off = Math.max(w.off, Math.hypot(q.x - A.x, q.z - A.z)); }
     });

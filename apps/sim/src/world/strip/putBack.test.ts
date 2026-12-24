@@ -59,7 +59,7 @@ describe('R in traffic', () => {
     const w = new LabWorld({ event: 'lagoons_gp', seed: 5 }), r = w.S.runner, a = r.active!, V = w.D.V, P = w.pilot(); w.play(12, STEP, () => a.state === 'race'); w.play(20); r.putBack(); P.s = a.pS; const s = a.pS;
     a.racers.forEach((R, i) => { const back = 40 + i * 45, p = routePoint(a.route, s - back); R.s = s - back; R.x = p.x; R.z = p.z; R.h = Math.atan2(p.tx, p.tz); R.v = 30; R.lane = 0; });
     let hit = 0, on = 0; w.play(STILL_S + 2.9, STEP, () => { hit = Math.max(hit, V.hit); if (a.racers.some(R => Math.hypot(R.x - V.x, R.z - V.z) < 3)) on++; return false; }); expect(on).toBeGreaterThan(0); expect(hit).toBe(0);
-    w.play(.2); const R = a.racers[0]; R.x = V.x + Math.sin(V.h) * 2; R.z = V.z + Math.cos(V.h) * 2; R.v = 0; V.u = 15; V.vx = 15 * Math.sin(V.h); V.vz = 15 * Math.cos(V.h); expect(w.S.collide(V)).toBeGreaterThan(1); // and then they are cars again
+    w.play(.2); const R = a.racers[0]; R.x = V.x + Math.sin(V.h) * 4; R.z = V.z + Math.cos(V.h) * 4; R.h = V.h; R.v = 0; V.u = 15; V.vx = 15 * Math.sin(V.h); V.vz = 15 * Math.cos(V.h); expect(w.S.collide(V)).toBeGreaterThan(1); // and then they are cars again
   });
 });
 

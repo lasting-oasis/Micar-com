@@ -8,7 +8,7 @@ import { rnd } from '../random';
 import { HUB, type Pt } from './district';
 import { buildRoute, nearestRoadPoint, roadRoute, routePoint, tidy, type Route } from './routes';
 import { across, FENCES, GATE, onApron, segDist, SOLIDS } from './nav';
-import { parkAI, type AI } from './ai';
+import { parkAI, shove, type AI } from './ai';
 
 /** what the traffic makes way for besides itself: the player's car, a rival who is racing them */
 export type Mover = { x: number; z: number; h: number; vx: number; vz: number };
@@ -179,7 +179,7 @@ export class Traffic {
     A.rest = 1; if (rnd() < .2) A.trip = undefined;
   }
   private move(A: AI, dt: number, movers: Mover[]): void {
-    const T = A.trip!, dx = A.x - T.x, dz = A.z - T.z;
+    shove(A, dt); const T = A.trip!, dx = A.x - T.x, dz = A.z - T.z;
     if (dx || dz) { const h = spot(T.line, A.s).h, tx = Math.sin(h), tz = Math.cos(h); A.s = clamp(A.s + dx * tx + dz * tz, 0, T.line.len); T.lat = clamp(T.lat - dx * tz + dz * tx, -7.4, 7.4); } // something pushed it: on from there
     const vT = A.stun > 0 ? Math.min(T.vT, A.v * .9) : T.vT; A.stun = Math.max(0, A.stun - dt);
     A.v = A.v < vT ? Math.min(vT, A.v + A.acc * .7 * dt) : Math.max(vT, A.v - 8 * dt); A.s += A.v * dt;

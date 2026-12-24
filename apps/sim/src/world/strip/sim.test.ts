@@ -1,14 +1,16 @@
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { noTouch } from '../contact';
 import { Driver, STEP, type DriveOpts } from '../driver';
-import { NO_INPUT, type Input } from '../physics';
+import { NO_INPUT, resetVehicle, type Input } from '../physics';
 import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
 import { seedWorld } from '../random';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { HUB, TRACKS, trackLoaded, trackOfEvent } from './district';
-import { setWallZone } from './ai';
-import { zoneRoads, zoneWalls, type Zone } from './zone';
-import { makeAI } from './ai';
+import { bodyOf, makeAI, setWallZone } from './ai';
+import { nearestRoadPoint } from './routes';
+import { onLoop } from './traffic';
+import { zoneGround, zoneRoads, zoneWalls, type Zone } from './zone';
 import { NEAR_MISS, StripSim } from './sim';
 import type { EventFx, EventResults } from './events';
 
@@ -23,7 +25,7 @@ function world(seed: number, event?: EventDef) {
   seedWorld(seed);
   const zone: Zone = event ? { kind: 'track', track: trackLoaded(trackOfEvent(event.id))! } : { kind: 'hub' }; setWallZone(zoneWalls(zone));
   const D = new Driver(FLEET_SPECS.ronin, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: HUB.spawn.x, z: HUB.spawn.z, h: HUB.spawn.h }), log: string[] = [], results: EventResults[] = [];
-  const S = new StripSim(D.V, { fx: fx(log), params: () => D.V.P, roads: () => zoneRoads(zone), hub: () => zone.kind === 'hub', entered: () => true, onResults: r => { results.push(r); } });
+  const S = new StripSim(D.V, { fx: fx(log), params: () => D.V.P, roads: () => zoneRoads(zone), ground: () => zoneGround(zone), hub: () => zone.kind === 'hub', entered: () => true, onResults: r => { results.push(r); } });
   if (event) S.runner.start(event); else { for (let i = 0; i < 6; i++) S.ais.push(makeAI({ kind: 'traffic', vmax: 12, acc: 4, brk: 7 })); S.traffic.scatter(D.V); }
   return { D, S, log, results, zone };
 }
@@ -52,16 +54,40 @@ describe('the Strip runs on the physics step', () => {
   });
   /** One car standing in the hub, the player's driven by hand past it: `lat` m to its side at v m/s, from 40 m before it to 40 m after. */
   const passes = (lat: number, v: number, times = 1, gap = 0) => {
-    const w = world(5); w.S.ais.length = 0; let n = 0, after = 0; const A = makeAI({ kind: 'traffic', x: 400, z: 0, h: 0, hold: true }), V = w.D.V; w.S.ais.push(A);
+    const w = world(5); w.S.ais.length = 0; let n = 0, after = 0, touched = false; const A = makeAI({ kind: 'traffic', x: 400, z: 0, h: 0, hold: true }), V = w.D.V; w.S.ais.push(A);
     const S = new StripSim(V, { fx: fx([]), params: () => V.P, roads: () => zoneRoads(w.zone), hub: () => true, entered: () => true, onNearMiss: () => { n++; after = V.z; } }); S.ais.push(A);
-    for (let k = 0; k < times; k++) { for (let z = -40; z < 40; z += v * STEP) { Object.assign(V, { x: 400 + lat, z, h: 0, u: v, vx: 0, vz: v }); S.collide(V); S.tick(STEP); } for (let t = 0; t < gap; t += STEP) { V.x = 500; S.tick(STEP); } }
-    return { n, after, touched: A.stun > 0 };
+    for (let k = 0; k < times; k++) { for (let z = -40; z < 40; z += v * STEP) { Object.assign(V, { x: 400 + lat, z, h: 0, u: v, vx: 0, vz: v }); S.collide(V); if (V.x !== 400 + lat) touched = true; S.tick(STEP); } for (let t = 0; t < gap; t += STEP) { V.x = 500; S.tick(STEP); } }
+    return { n, after, touched };
   };
   it('a near miss is a close pass at speed that is over, and never one with a touch in it', () => {
     const clean = passes(3, 30); expect(clean.n).toBe(1); expect(clean.touched).toBe(false); expect(clean.after).toBeGreaterThan(NEAR_MISS.IN - 1); // told once past it, not on the way in
     const scrape = passes(1.9, 30); expect(scrape.touched).toBe(true); expect(scrape.n).toBe(0); // it used to be told before the scrape
     expect(passes(3, 20).n).toBe(0); expect(passes(3.6, 30).n).toBe(0);
     expect(passes(3, 30, 2).n).toBe(1); expect(passes(3, 30, 2, NEAR_MISS.REST).n).toBe(2); // to and fro past the same car: once in 3 s
+  });
+  it('a car of the traffic that is rammed is shoved aside, without a jump, and goes on to where it was going', () => {
+    for (const [how, turn, v] of [['from behind', 0, 25], ['from the side', Math.PI / 2, 30], ['from the other side', -Math.PI / 2, 15], ['head on', Math.PI, 15], ['a glancing blow', .35, 25]] as const) {
+      const w = world(1), V = w.D.V, A = makeAI({ kind: 'traffic', vmax: 13, acc: 4, brk: 7, ...bodyOf('sedan') }); w.S.ais.length = 0; w.S.ais.push(A); w.S.traffic.scatter(null); for (let i = 0; (!onLoop(A) || A.s < A.trip!.join + 40) && i < 400 / STEP; i++) w.S.tick(STEP);
+      const h = A.h + turn, away = v * .5 + 4.8, to = A.trip!; w.D.place(A.x + Math.sin(A.h) * A.v * .5 - Math.sin(h) * away, A.z + Math.cos(A.h) * A.v * .5 - Math.cos(h) * away, h); V.u = v; V.vx = Math.sin(h) * v; V.vz = Math.cos(h) * v;
+      let hit = 0, last = 0, back = -1, x = A.x, z = A.z; for (let t = 0; t < 14 && back < 0; t += STEP) {
+        const r = w.D.stepFrame(STEP, { ...NO_INPUT, hb: true }, { ...OPTS, ...w.S.drive }); if (r.impact > 0) last = t; hit = Math.max(hit, r.impact); expect(Math.hypot(A.x - x, A.z - z) / STEP, how).toBeLessThan(25); x = A.x; z = A.z;
+        const q = nearestRoadPoint(x, z, HUB.roads); if (hit > 0 && t > last + .5 && A.v > 8 && Math.abs(Math.hypot(q.x - x, q.z - z) - 3.2) < .5) back = t;
+      }
+      expect(hit, how).toBeGreaterThan(5); expect(back, how).toBeGreaterThan(0); expect(A.trip, how).toBe(to);
+    }
+  });
+  it('a car shoved by another is held against the wall and not pushed into it; one that leans on a wall is told as a scrape', () => {
+    const w = world(5), V = w.D.V, T = noTouch(), A = makeAI({ kind: 'traffic', x: 4.5, h: -Math.PI / 2, v: 8, hold: true, mass: 2600 }); setWallZone([[[0, -500], [0, 500]]]); w.S.ais.length = 0; w.S.ais.push(A); resetVehicle(V, 1.2, 0, 0); let last = 0;
+    for (let i = 0; i < 240; i++) { A.v = Math.min(8, A.v + 5 * STEP); A.x += Math.sin(A.h) * A.v * STEP; V.x += V.vx * STEP; const hit = w.S.collide(V, noTouch(T)); expect(V.x).toBeGreaterThan(V.P.hull.hw - 1e-6); expect(A.x - A.hull.hl).toBeGreaterThan(V.P.hull.hw); if (hit > 3) last = i; }
+    expect(last).toBeLessThan(60); // one crash, and then it is only being leaned on
+    w.S.ais.length = 0; resetVehicle(V, V.P.hull.hw - .001, 0, 0); V.vx = -.2; V.vz = 10; expect(w.S.collide(V, noTouch(T))).toBeCloseTo(.2, 6); expect(T.slide).toBeCloseTo(10, 6);
+  });
+  it('the wheels stand on the circuit\'s own ground before every step; the hub is asphalt, and so is a drag strip, its outer lanes too', () => {
+    const w = world(5, ev('ardennes_gp')), V = w.D.V, c = zoneRoads(w.zone)[0], stood = (d: number, i = 200) => { const [x, z] = c.pts[i], [x1, z1] = c.pts[i + 1], L = Math.hypot(x1 - x, z1 - z), tx = (x1 - x) / L, tz = (z1 - z) / L; resetVehicle(V, x + tz * d, z - tx * d, Math.atan2(tx, tz)); w.S.drive.ground(V); return V.on.join(' '); };
+    expect(stood(0)).toBe('asphalt asphalt asphalt asphalt'); expect(stood(8)).toBe('grass grass grass grass'); expect(V.ground.f).toBeLessThan(.6); expect(stood(6)).toBe('grass asphalt grass asphalt'); expect(stood(-6)).toBe('asphalt grass asphalt grass');
+    const seen = new Set<string>(); w.D.stepFrame(1 / 60, NO_INPUT, { ...OPTS, ...w.S.drive, after: X => { X.on.forEach(o => seen.add(o)); } }); expect([...seen].sort()).toEqual(['asphalt', 'grass']); // the driver asks for it in each step
+    const d = world(11, ev('royal_drag')), L = d.S.runner.active!.drag; for (const lane of [-6, 6]) { resetVehicle(d.D.V, L.p0!.x + L.right[0] * lane, L.p0!.z + L.right[1] * lane, L.dir); expect(zoneGround(d.zone)!.edge(d.D.V.x, d.D.V.z)).toBeLessThan(.5); d.S.drive.ground(d.D.V); expect(d.D.V.on).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); }
+    const h = world(5); h.D.V.on.fill('grass'); h.S.drive.ground(h.D.V); expect(h.D.V.on).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); expect(h.D.V.ground).toEqual({ f: 1, r: 1, drag: 0 });
   });
   it('reports the results once, and an event that is over stays over', () => {
     const w = world(3, ev('royal_drag')); play(w, () => 1 / 60, 40 / STEP); expect(w.results).toHaveLength(1); expect(w.S.runner.active!.state).toBe('done');

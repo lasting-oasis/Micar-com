@@ -1,13 +1,18 @@
 import { clamp, type Vehicle } from './physics';
+import { SURFACES, looseShare, type Rgb } from './surface';
 
-/* Pure visual-feel state derived from the vehicle: body roll, pitch, hydraulic lift,
-   wheel overspin, tyre smoke and skid levels. No THREE or DOM imports. */
+/* Pure visual-feel state derived from the vehicle: body roll, pitch, hydraulic lift, the shake of
+   rough ground, wheel overspin, tyre smoke, dust and marks. No THREE or DOM imports. */
 
-export type Feel = { roll: number; pitch: number; lift: number };
+/** `shake` (m) and `sway` (rad) are what the ground adds to the lift and the roll this moment; `phase` is where in its swing the shake is. */
+export type Feel = { roll: number; pitch: number; lift: number; phase: number; shake: number; sway: number };
 
-export const freshFeel = (): Feel => ({ roll: 0, pitch: 0, lift: 0 });
+export const freshFeel = (): Feel => ({ roll: 0, pitch: 0, lift: 0, phase: 0, shake: 0, sway: 0 });
+/** Kerb blocks are this long (m), and that is how often a car is shaken; never quicker than this (Hz), which a screen of 60 pictures a second can still show. */
+const BLOCK = 1.5, FASTEST = 8;
 
-export function feelStep(V: Vehicle, dt: number, F: Feel): Feel {
+/** `comfort`: how much of the shake is wanted, 0..1. */
+export function feelStep(V: Vehicle, dt: number, F: Feel, comfort = 1): Feel {
   if (!(dt > 0) || ![V.u, V.w, V.ax, V.hyd.f, V.hyd.r, V.hyd.l].every(Number.isFinite)) return F;
   const roll = clamp(V.u * V.w * .012 + V.hyd.l * .6, -.08, .08);
   const pitch = clamp(-V.ax * .01 + (V.hyd.f - V.hyd.r) * .45, -.06, .06);
@@ -16,6 +21,10 @@ export function feelStep(V: Vehicle, dt: number, F: Feel): Feel {
   F.roll += (roll - F.roll) * k;
   F.pitch += (pitch - F.pitch) * k;
   F.lift += (lift - F.lift) * k;
+  // the bumps under the four wheels, and over to the side that has more of them
+  const [fl, fr, rl, rr] = V.on.map(id => SURFACES[id].bump), left = fl + rl, right = fr + rr, all = left + right, spd = Math.abs(V.u);
+  F.phase = (F.phase + 2 * Math.PI * Math.min(FASTEST, spd / BLOCK) * dt) % (2 * Math.PI);
+  F.shake = all / 4 * Math.min(1, spd / 6) * Math.sin(F.phase) * comfort; F.sway = all > 0 ? F.shake / 3 * (left - right) / all : 0;
   return F;
 }
 
@@ -36,4 +45,19 @@ export function skidLevel(V: Vehicle): number {
   const spin = Math.max(V.spinF, V.spinR) > .5 ? 1 : 0;
   const slip = Math.abs(V.beta) > .2 && Math.abs(V.u) > 6 ? 1 : 0;
   return Math.max(handbrake, spin, slip);
+}
+
+/** What comes off the tyres: smoke where they slide on hard ground, dust where they roll over loose. `dust`: how much of it is earth. */
+export function puff(V: Vehicle): { level: number; dust: number } {
+  const loose = looseShare(V.on);
+  return { level: Math.max(smokeLevel(V) * (1 - loose), loose * Math.min(1, Math.abs(V.u) / 15)), dust: loose };
+}
+
+/** #0b0c0e */
+export const RUBBER: Rgb = [.043, .047, .055];
+/** The mark one wheel (FL, FR, RL, RR) leaves this moment, or null: rubber behind a slide on hard ground, a track in the earth behind any wheel that rolls over loose. */
+export function wheelMark(V: Vehicle, wheel: number): { tint: Rgb; alpha: number } | null {
+  const earth = SURFACES[V.on[wheel]].mark;
+  if (earth) return Math.abs(V.u) > 2 ? { tint: earth, alpha: .35 } : null;
+  return wheel > 1 && skidLevel(V) > 0 ? { tint: RUBBER, alpha: .55 } : null;
 }

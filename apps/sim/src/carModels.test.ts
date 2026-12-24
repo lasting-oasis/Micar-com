@@ -5,6 +5,7 @@ import { CAR_MODELS, gameNameOf, realNameOf } from './carModels';
 import { CAR_CATALOG, ORIGINAL_MAKES } from './carCatalog';
 import { getCarSpec, STYLE_SPECS } from './carSpecs';
 import { STYLES, specFor } from './world/data';
+import { hullFor } from './world/hull';
 import { RENTAL_FLEET } from './world/rental';
 import { MESH_MODELS, carMeshId } from './scene/car/carMeshes';
 
@@ -74,7 +75,7 @@ describe("the world's catalog", () => {
         const r = CAR_MODELS.find(x => x.id === 'ferrari-296-gtb')!;
         const own = specFor({ make: r.gameMake, model: r.gameModel, bodyStyle: r.style }), style = specFor({ bodyStyle: r.style });
         expect(own.name).toBe(`${r.gameMake} ${r.gameModel}`);
-        expect({ ...own, name: '' }).toEqual({ ...style, name: '' });
+        expect({ ...own, name: '', hull: null }).toEqual({ ...style, name: '', hull: null }); expect(own.hull).toEqual(hullFor({ meshId: r.id })); // (it is as big as it is drawn)
         expect(specFor({ make: 'Nobody', model: 'Nothing', bodyStyle: 'sports' }).name).toBe(style.name); // unknown cars as before
     });
     it('an added model without its own figures drives on its body style\'s', () => {

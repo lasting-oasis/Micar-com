@@ -81,8 +81,6 @@ DRACO_POS_BITS = 18
 DRACO_UV_BITS = 16
 TREELINE_TILE = 104.0    # m along one tile of tex/treeline.webp (prep_textures.py), 26.5 m high
 BOARD_BACK = 0.7         # braking boards' centre behind the barrier line, m (their 1.1 m face stands clear of it)
-KERB_REACH = 0.3         # a kerb block or edge-line piece reaching further than this inside its own inner edge is left
-                         # out: the inside of a bend tighter than it is wide folds it across the road, a kink cuts a chord
 def material(name):
     mat = bpy.data.materials.get(name)
     if mat is None:
@@ -105,7 +103,7 @@ except ImportError:                       # beside this script (exec'd with __fi
     sys.path.insert(0, os.path.dirname(os.path.abspath(globals()['__file__'])) if globals().get('__file__') else os.path.join(REPO, 'tools', 'blender'))
     import trackside
 from trackside import (dist, lerp, tangents, offset_polyline, cumulative, point_at, resample, curvature, signed_area,  # noqa: F401
-                       wall_runs, longest_straight)
+                       wall_runs, longest_straight, KERB_REACH)
 
 # ----------------------------------------------------------------------------------------- mesh builder
 class Builder:
@@ -341,7 +339,7 @@ def scenery(tid, pts, width, seed=11):
     """A circuit's scenery as a Builder (no bpy: test_build_scenery.py runs it without Blender), from the trackside
     plan. Everything stands on or beside the centreline; barriers on the physics wall line."""
     ts = trackside; closed = True; n = len(pts)
-    cum, total = cumulative(pts, closed); k = ts._an(pts, closed)['k']      # bends from the averaged curvature
+    cum, total = cumulative(pts, closed)
     e = width / 2 + ts.WALL_GAP; B = Builder()
     def frame(s, d):
         """The point at arc length s, offset d (left +), and the tangent there."""
@@ -387,26 +385,14 @@ def scenery(tid, pts, width, seed=11):
             paint(back - 0.15, back, lane + 1.3, lane - 1.3)
             paint(back - 1.4, back, lane + 1.3, lane + 1.15); paint(back - 1.4, back, lane - 1.15, lane - 1.3)
 
-    # 2. kerbs on bends: the inside of every bend, the outside of tighter ones; red and white blocks 1.5 m long
-    for i0, i1, sign in ts.bend_spans(pts, closed, ts.KERB_K):
-        peak = max(abs(k[q % n]) for q in range(i0, i1))
-        s0 = cum[i0 % n]; L = (cum[i1 % n] if i1 % n > i0 % n else cum[i1 % n] + total) - s0
-        if i1 - i0 >= n: L = total
-        for side in (1, -1):
-            if side != sign and peak <= 1 / 100: continue
-            q = 0; s = s0
-            while s < s0 + L - 0.2:
-                s1 = min(s + 1.5, s0 + L)
-                a, _ = frame(s, side * (width / 2 - 0.05)); b, _ = frame(s, side * (width / 2 + 0.9))
-                c, _ = frame(s1, side * (width / 2 + 0.9)); d, _ = frame(s1, side * (width / 2 - 0.05))
-                pa, pb, pc, pd = (a[0], a[1], 0.02), (b[0], b[1], 0.055), (c[0], c[1], 0.055), (d[0], d[1], 0.02)
-                m = 'trk_kerb_red' if q % 2 == 0 else 'trk_kerb_white'
-                mid = ((a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4)
-                if ts.on_grid(s, s1, total): pass                  # the grid has walls either side, not kerbs
-                elif not any(Gc.near(p, width / 2 - 0.05 - KERB_REACH) for p in (a, b, c, d, mid)):   # no fold, no chord
-                    if side > 0: B.quad(m, pb, pa, pd, pc)  # left of travel first: faces up
-                    else: B.quad(m, pa, pb, pc, pd)
-                q += 1; s = s1
+    # 2. kerbs on bends, red and white (tools/tracks/surfaces.py tells the game where they are, from the same blocks)
+    for s, s1, side, q in ts.kerb_blocks(pts, width, closed):
+        a, _ = frame(s, side * (width / 2 - ts.KERB_IN)); b, _ = frame(s, side * (width / 2 + ts.KERB_OUT))
+        c, _ = frame(s1, side * (width / 2 + ts.KERB_OUT)); d, _ = frame(s1, side * (width / 2 - ts.KERB_IN))
+        pa, pb, pc, pd = (a[0], a[1], 0.02), (b[0], b[1], 0.055), (c[0], c[1], 0.055), (d[0], d[1], 0.02)
+        m = 'trk_kerb_red' if q % 2 == 0 else 'trk_kerb_white'
+        if side > 0: B.quad(m, pb, pa, pd, pc)  # left of travel first: faces up
+        else: B.quad(m, pa, pb, pc, pd)
 
     # 3. run-off from the edge to the barrier line: gravel outside tight bends, mown grass (10 m stripes) elsewhere
     for side in (1, -1):

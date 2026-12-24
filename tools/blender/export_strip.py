@@ -11,6 +11,7 @@ checkpoints, a non-finite number or a file over budget.
 import json
 import math
 import os
+import sys
 import bpy
 
 REPO = os.environ.get('MICAR_REPO', r'C:\Users\Owner\Micar-com-strip-tracks')
@@ -37,6 +38,8 @@ def _build_ns():
     ns = {'__file__': path}; exec(compile(src, path, 'exec'), ns); return ns
 NS = _build_ns()
 sample_curve, cumulative, point_at = NS['sample_curve'], NS['cumulative'], NS['point_at']
+sys.path.insert(0, os.path.join(HERE, '..', 'tracks'))
+import surfaces  # noqa: E402
 
 def g1(p):
     """Blender (x, y) -> game (x, z), 1 decimal (walls)."""
@@ -160,7 +163,7 @@ def export_hub():
     return sizes
 
 def export_track(tid, out_dir=None):
-    """The circuit's json (routes, walls, markers) and scenery glb, into the repo (or out_dir)."""
+    """The circuit's json (routes, walls, markers, and the ground beside its road) and scenery glb, into the repo (or out_dir)."""
     vis, data = bpy.data.collections['Track.' + tid], bpy.data.collections['Track.' + tid + '.Data']
     centre = data.objects[tid + '.centre']; cpts, _, clen = sample_curve(centre, STEP); width = float(centre['width'])
     routes = {}; lens = {}
@@ -193,6 +196,7 @@ def export_track(tid, out_dir=None):
         'bounds': bounds_of([[g(p) for p in cpts]] + walls_of(data, tid + '.wall.')),
         'lobby': {'x': lob[0], 'z': lob[1], 'h': round(float(E[tid + '.lobby']['h']), 4)}, 'return': ret,
         'centre': {'pts': [g(p) for p in cpts], 'width': width, 'loop': True},
+        'ground': surfaces.ground_of(*surfaces.load(tid), [g(p) for p in cpts]),
         'routes': routes, 'walls': walls_of(data, tid + '.wall.'), 'markers': markers,
     }
     sizes = {tid + '.glb': export_track_glb(tid, out_dir),

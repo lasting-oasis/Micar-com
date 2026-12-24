@@ -6,7 +6,7 @@
    units (WORLD_PER_M per metre) and the lofted bodies face -Z, so a car's rotation.y is h + PI. */
 import type * as THREE from 'three';
 import { Actions } from './actions';
-import { noTouch, type Touch } from './contact';
+import { WALL_MU, boxPair, noTouch, type Box, type Touch } from './contact';
 import { carParams, makeVehicle, resetVehicle, stepVehicle, syncBody, type Input, type Tune, type Vehicle, type VehicleSpec } from './physics';
 import type { CarCfg } from './data';
 import { WORLD_PER_M } from './units';
@@ -157,38 +157,22 @@ export class Driver {
   }
 }
 
-const OFFS = [1.25, -1.25] as const, R = .98;
 /** above this (world units) a box is overhead: a sign, an awning (the old car's spheres reached 1.6) */
 const TOP = 1.6;
 
 /**
- * The town's walls for the physics car: the axis-aligned boxes (world units) read live each call
- * (gate barriers open and close by changing their box), with collideBlocks' response.
+ * The town's walls for the physics car: the axis-aligned boxes (world units) read live each call (gate barriers open and
+ * close by changing their box). Each is a box that gives way to nothing, answered as another car is.
  */
-export function townCollider(colliders: THREE.Box3[]): (V: Vehicle) => number {
-  return (V: Vehicle): number => {
+export function townCollider(colliders: THREE.Box3[]): (V: Vehicle, T?: Touch) => number {
+  const B: Box = { x: 0, z: 0, h: 0, v: 0, sx: 0, sz: 0, hull: { hl: 0, hw: 0 } }, spare = noTouch();
+  return (V: Vehicle, T: Touch = noTouch(spare)): number => {
     let hit = 0;
-    const sh = Math.sin(V.h), ch = Math.cos(V.h);
-    for (const off of OFFS) {
-      let cx = V.x + sh * off, cz = V.z + ch * off;
-      for (let i = 0; i < colliders.length; i++) {
-        const b = colliders[i], mn = b.min, mx = b.max;
-        if (mn.y > TOP || mx.x < mn.x || mx.z < mn.z || mx.y < mn.y) continue; // overhead or empty
-        const x0 = mn.x / W, x1 = mx.x / W, z0 = mn.z / W, z1 = mx.z / W;
-        if (cx < x0 - R || cx > x1 + R || cz < z0 - R || cz > z1 + R) continue;
-        const qx = Math.max(x0, Math.min(cx, x1)), qz = Math.max(z0, Math.min(cz, z1));
-        const dx = cx - qx, dz = cz - qz, d = Math.hypot(dx, dz);
-        if (d >= R) continue;
-        let nx: number, nz: number, pen: number;
-        if (d > 1e-4) { nx = dx / d; nz = dz / d; pen = R - d; }
-        else {
-          const l = cx - x0, r = x1 - cx, t = cz - z0, bt = z1 - cz, m = Math.min(l, r, t, bt);
-          nx = m === l ? -1 : m === r ? 1 : 0; nz = nx !== 0 ? 0 : m === t ? -1 : 1; pen = m + R;
-        }
-        V.x += nx * pen; V.z += nz * pen; cx += nx * pen; cz += nz * pen;
-        const vn = V.vx * nx + V.vz * nz;
-        if (vn < 0) { V.vx -= 1.3 * vn * nx; V.vz -= 1.3 * vn * nz; V.vx *= .92; V.vz *= .92; V.w += off * (nx * ch - nz * sh) * (-vn) * .05; hit = Math.max(hit, -vn); }
-      }
+    for (let i = 0; i < colliders.length; i++) {
+      const { min: mn, max: mx } = colliders[i];
+      if (mn.y > TOP || mx.x < mn.x || mx.z < mn.z || mx.y < mn.y) continue; // overhead or empty
+      B.x = (mn.x + mx.x) / 2 / W; B.z = (mn.z + mx.z) / 2 / W; B.hull.hw = (mx.x - mn.x) / 2 / W; B.hull.hl = (mx.z - mn.z) / 2 / W;
+      hit = Math.max(hit, boxPair(V, V.P.hull, B, 0, WALL_MU, T));
     }
     if (hit > 0) syncBody(V);
     return hit;

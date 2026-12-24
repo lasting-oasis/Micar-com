@@ -2,6 +2,7 @@
 import hubJson from './hub.json';
 import tracksJson from './tracks.json';
 import { buildRoute, offsetPts, tidy, type Pt, type RoadData, type Route } from './routes';
+import type { Range } from '../surface';
 
 export type { Pt, RoadData };
 export type TrackId = string;
@@ -17,6 +18,8 @@ export type TrackData = {
   version: number; id: string; name: string; offset: Pt; bounds: Bounds;
   lobby: { x: number; z: number; h: number }; return: Pt;
   centre: { pts: Pt[]; width: number; loop: boolean };
+  /** its kerbs and gravel, left of travel and then right, in metres along centre.pts (tools/tracks/surfaces.py) */
+  ground?: { kerb: Range[][]; gravel: Range[][] };
   routes: Record<string, TrackRoute>; walls: Pt[][]; markers: Record<string, Pt>;
 };
 export type TracksIndex = { version: number; tracks: { id: string; name: string; offset: Pt; lenM: number; events: string[]; routeLenM?: Record<string, number> }[] };

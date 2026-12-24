@@ -12,7 +12,7 @@ beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')
 afterAll(() => { seedWorld(null); });
 
 describe('the driving lab', () => {
-  it('has its suites', () => { expect(names).toEqual(expect.arrayContaining(['clock', 'controls', 'nitrous', 'races', 'routes'])); });
+  it('has its suites', () => { expect(names).toEqual(expect.arrayContaining(['clock', 'controls', 'ground', 'nitrous', 'races', 'routes'])); });
   it.each(names)('%s', async name => {
     const { suite } = await import(`./suites/${name}.ts`) as { suite: Suite };
     expect(suite.id).toBe(name); const r = suite.run(false);

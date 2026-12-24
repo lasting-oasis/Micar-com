@@ -10,7 +10,7 @@ import { DRIFT_RULES } from './strip/drift';
 import type { Route } from './strip/routes';
 
 /** What the car physics does, as a code: physicsPrint.test.ts drives a fixed script and says the new one when it changes. */
-export const PHYSICS_PRINT = 'iox81j';
+export const PHYSICS_PRINT = '1055i19';
 /** The physics of a run. A run on another model (H: the new core) passes its own version and print, and its driving help. */
 export const PHYSICS = PHYSICS_VERSION + '-' + PHYSICS_PRINT;
 

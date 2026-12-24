@@ -22,6 +22,7 @@ import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyS
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
 import { StripScene, STRIP_SPAWN } from './world/strip/scene';
+import type { StripDrive } from './world/strip/sim';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
@@ -696,7 +697,7 @@ export function VanillaThreeScene() {
         const recorder = new LiveRecording(() => {
             const b = buildOf(localDrivingCarId!);
             return { perf: b.cfg.perf, tune: b.tune, drift: driftMode, manual: manualNow(), device: touchUi ? 'touch' as const : 'keyboard' as const, stage: stripStage(), build: Array.from(document.scripts, x => x.src).find(x => x.includes('/assets/'))?.split('/').pop() ?? 'dev' };
-        }, () => (district === 'strip' ? strip?.runner.active ?? null : null));
+        }, () => (district === 'strip' ? strip?.runner.active ?? null : null), () => (district === 'strip' && strip?.zone.kind === 'track' ? strip.zone.track.id : null));
         const audio = new NtAudio(getOptions().mute, soundMode(window.location.search)); // the Garage's Options: Sound; the physical engine model unless ?sound=classic
         const resumeAudio = () => audio.resume();
         // An iPhone lets sound start only inside a tap it counts (touchend, click), so listen to those too. Capture: a
@@ -970,7 +971,7 @@ export function VanillaThreeScene() {
         /** Back on the road (R; `still` 0: after a while away, which cost its time already): in a live event where the race has got to
          *  (EventRunner.putBack: nothing in a drag, the count or after the end, so R never throws a race or a win away), else onto the nearest road. */
         const respawn = (S: StripScene, D: Driver, still?: number) => {
-            if (!S.runner.active) { S.snap(D.V); mendEngine(); } else if (!S.runner.putBack(still)) return;
+            if (!S.runner.active) { S.snap(); mendEngine(); } else if (!S.runner.putBack(still)) return;
             chase.reset(D.V);
         };
         /** Our position to the server: in the Strip, the car's pose in the Strip's scene (world units, district 'strip'),
@@ -1159,9 +1160,10 @@ export function VanillaThreeScene() {
         // Each step of the car in the Strip moves the traffic, the race and the outrun on by the same step (StripSim), unless
         // they stand still: behind the results card or the Garage.
         let stripLive = false;
-        const stripOpts: DriveOpts = {
+        const stripOpts: DriveOpts & StripDrive = {
             drift: false, fuel: fuelNow, burn: burnFuel,
             map: (I, dt) => strip!.sim.drive.map(I, dt),
+            ground: V => strip!.sim.drive.ground(V),
             collide: (V, T) => strip!.sim.drive.collide(V, T),
             after: (V, dt, behind) => { if (stripLive && !resultsShown) strip!.sim.drive.after(V, dt, behind); },
         };
@@ -1287,14 +1289,14 @@ export function VanillaThreeScene() {
             const inStrip = district === 'strip' && !!strip, halt = stood || paused || (inStrip && strip!.mapOpen) || racesOpen;
             // simDt: the time the physics ran this frame (0 when halted): the wheels and the camera run on it, so nothing
             // outpaces the player on a slow frame. A race of people catches up on a longer stall than one alone (Driver).
-            let simDt = 0;
+            let simDt = 0, scraped: number | null = null;
             if (!halt) {
                 const opts = inStrip ? stripOpts : townOpts, a = inStrip ? strip!.runner.active : null;
                 opts.drift = driftMode || im.driftHeld() || a?.type === 'drift';
                 opts.maxFrame = a?.net && !a.results ? MAX_FRAME_NET : MAX_FRAME;
                 stripLive = !resultsShown && !garageOpen;
                 recorder.attach(D);
-                const r = D.stepFrame(real, I, opts); simDt = r.steps * STEP;
+                const r = D.stepFrame(real, I, opts); simDt = r.steps * STEP; if (r.steps) scraped = r.scrape; // a frame between two steps has nothing to say about it
                 // what the steps did that is heard or felt once, spaced as it happened
                 for (const e of r.events) {
                     if (e.kind === 'crash') { chase.shake = Math.min(1, chase.shake + e.v / 14); if (captionsOn(opt)) useDriveUi.setState({ caption: { key: 'msg.impact', id: ++bannerId } }); }
@@ -1304,7 +1306,7 @@ export function VanillaThreeScene() {
                 if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();
-            audio.engine(V, Math.abs(V.u), !halt && !garageOpen);
+            audio.engine(V, Math.abs(V.u), !halt && !garageOpen); if (scraped !== null) audio.scrape(scraped);
 
             // ---- the car follows the physics
             const p = D.pose();
@@ -1387,7 +1389,7 @@ export function VanillaThreeScene() {
             lobby: () => lobby,
             startEvent: (id: string) => startEventById(id),
             district: () => district,
-            /** the engine beds' gains (engine, turbo, skid, nitrous, wind); all 0 once out of the car */
+            /** the sound beds' gains (engine, turbo, skid, nitrous, wind, ground, scrape); all 0 once out of the car */
             audioLevels: () => audio.levels(),
             /** your money (dollars), as the client has it */
             money: (): number => meNow()?.money ?? 0,

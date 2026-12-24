@@ -18,4 +18,11 @@ describe('tyre smoke', () => {
     expect(nearNew).toBeGreaterThan(0);
     s.dispose(); expect(disposed).toBe(1);
   });
+  it('is grey behind a slide and the colour of dust off the road, in the same one draw', () => {
+    const car = new THREE.Group(), s = new TireSmoke(car, [new THREE.Vector3()]), mat = () => (car.children[0] as THREE.Points).material as THREE.PointsMaterial, grey = new THREE.Color(0x9aa0a6), dust = new THREE.Color(0xb59f7a), far = (c: THREE.Color) => Math.hypot(mat().color.r - c.r, mat().color.g - c.g, mat().color.b - c.b);
+    for (let i = 0; i < 60; i++) s.update(1 / 60, 1); expect(far(grey)).toBeLessThan(1e-6);
+    for (let i = 0; i < 60; i++) s.update(1 / 60, 1, 1); expect(far(dust)).toBeLessThan(.01);
+    for (let i = 0; i < 30; i++) s.update(1 / 60, 0, 0); expect(far(dust)).toBeLessThan(.01); // back on the road the cloud behind the car is still dust
+    for (let i = 0; i < 60; i++) s.update(1 / 60, 1, .5); expect(far(grey)).toBeCloseTo(far(dust), 2); expect(car.children).toHaveLength(1);
+  });
 });

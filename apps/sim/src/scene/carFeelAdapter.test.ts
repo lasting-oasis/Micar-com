@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CarFeelAdapter } from './carFeelAdapter';
-import { carParams, makeVehicle } from '../world/physics';
+import { RUBBER } from '../world/carFeel';
+import { carParams, makeVehicle, type Vehicle } from '../world/physics';
+import { SURFACES, type Wheels } from '../world/surface';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from '../world/data';
 
 /** A car group as carModel builds it, as far as the adapter reads it: tilt, pivots (FL, FR, RL, RR) and wheels. */
@@ -29,6 +31,32 @@ describe('the driven car\'s feel', () => {
     expect(g.children.filter(o => o instanceof THREE.Points)).toEqual([smoke]); // not rebuilt
     expect(disposed).toBe(0);
     a.release(g); expect(disposed).toBe(1);
+  });
+  /** the car driven straight along +z for `n` frames at `u` m/s on what `on` says is under it */
+  const roll = (on: Wheels, u: number, n: number, set?: (V: Vehicle) => void) => {
+    const a = new CarFeelAdapter(), { g } = rig(), scene = new THREE.Scene(); scene.add(g); const V = makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF)); V.u = u; V.on = on; set?.(V);
+    const side = [-1, 1].map(x => { const o = new THREE.Object3D(); o.position.set(x * 1.8, 0, 0); (g.userData.car as { tilt: THREE.Group }).tilt.add(o); return o; }), high = side.map(() => ({ lo: Infinity, hi: -Infinity })); // the body's two sides: it faces -Z, so its left is -X
+    for (let i = 0; i < n; i++) { V.z += u / 60; g.position.set(V.x * 2, 0, V.z * 2); g.rotation.y = Math.PI; a.frame(g, V, 1 / 60, .68, 'strip', scene, false); g.updateMatrixWorld(true); side.forEach((o, k) => { const y = o.getWorldPosition(new THREE.Vector3()).y; high[k].lo = Math.min(high[k].lo, y); high[k].hi = Math.max(high[k].hi, y); }); }
+    const marks = scene.children.find(o => o instanceof THREE.Mesh) as THREE.Mesh | undefined;
+    return { a, scene, marks, swing: high.map(h => h.hi - h.lo), smoke: g.children.find(o => o instanceof THREE.Points) as THREE.Points };
+  };
+  it('off the road every wheel leaves a track of the earth it runs in, on a kerb and on the road none does', () => {
+    for (const s of ['asphalt', 'kerb'] as const) expect(roll([s, s, s, s], 15, 60).a.skidCount('strip')).toBe(0);
+    for (const s of ['grass', 'gravel'] as const) { const r = roll([s, s, s, s], 15, 60), col = r.marks!.geometry.getAttribute('color'), n = r.a.skidCount('strip'); expect(n % 4).toBe(0); expect(n).toBeGreaterThan(80); expect(n).toBeLessThanOrEqual(160); expect([col.getX(0), col.getY(0), col.getZ(0)]).toEqual(SURFACES[s].mark!.map(v => expect.closeTo(v, 6))); }
+    const two = roll(['asphalt', 'grass', 'asphalt', 'grass'], 15, 60); expect(two.a.skidCount('strip') % 2).toBe(0); const p = two.marks!.geometry.getAttribute('position'), xs = [0, 1].map(q => (p.getX(q * 4) + p.getX(q * 4 + 2)) / 2); expect(xs.every(x => x < 0)).toBe(true); // driving along +z its right wheels are at -x
+    expect(roll(['grass', 'grass', 'grass', 'grass'], 1, 60).a.skidCount('strip')).toBe(0);
+  });
+  it('a slide on the road leaves the two rear tyres\' rubber, as it always did', () => {
+    const r = roll(['asphalt', 'asphalt', 'asphalt', 'asphalt'], 15, 30, V => { V.hand = true; }), col = r.marks!.geometry.getAttribute('color'); expect(r.a.skidCount('strip')).toBeGreaterThan(20); expect(col.getX(0)).toBeCloseTo(RUBBER[0], 6); expect(col.getW(0)).toBeGreaterThan(.35);
+  });
+  it('rough ground shakes the body, most on the side that stands on it; the road does not', () => {
+    expect(roll(['asphalt', 'asphalt', 'asphalt', 'asphalt'], 20, 90).swing).toEqual([0, 0]);
+    const all = roll(['kerb', 'kerb', 'kerb', 'kerb'], 20, 90).swing; expect(all[0]).toBeGreaterThan(.03); expect(all[0]).toBeLessThan(.05); expect(all[0]).toBeCloseTo(all[1], 6); // 1 cm up and 1 cm down, two units a metre
+    const left = roll(['kerb', 'asphalt', 'kerb', 'asphalt'], 20, 90).swing, right = roll(['asphalt', 'kerb', 'asphalt', 'kerb'], 20, 90).swing; expect(left[0]).toBeGreaterThan(left[1] * 1.5); expect(right[1]).toBeGreaterThan(right[0] * 1.5);
+  });
+  it('dust flies behind a car on grass, and none behind one on the road', () => {
+    const lit = (p: THREE.Points) => { const c = p.geometry.getAttribute('color'); let n = 0; for (let i = 0; i < c.count; i++) if (c.getW(i) > 0) n++; return n; };
+    expect(lit(roll(['asphalt', 'asphalt', 'asphalt', 'asphalt'], 20, 60).smoke)).toBe(0); expect(lit(roll(['kerb', 'kerb', 'kerb', 'kerb'], 20, 60).smoke)).toBe(0); expect(lit(roll(['grass', 'grass', 'grass', 'grass'], 20, 60).smoke)).toBeGreaterThan(20);
   });
   it('resetSmoke before any smoke exists does nothing', () => {
     expect(() => new CarFeelAdapter().resetSmoke()).not.toThrow();

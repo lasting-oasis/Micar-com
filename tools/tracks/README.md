@@ -31,3 +31,21 @@ the script; fix a circuit by editing the table and re-running it, never the outp
 
 Offline. Prints `ok <id>` per file; exits 1 with the reason on any failure. The vitest suite
 `apps/sim/src/world/strip/centrelines.test.ts` checks the same files.
+
+## The ground beside the road
+
+    python3 tools/tracks/surfaces.py            # all ten; or name some
+    python3 tools/tracks/surfaces.py --check    # writes nothing, exits 1 when a file is out of date
+
+The builder (`tools/blender/build_strip.py`) places a circuit's kerbs and gravel by rules
+(`tools/blender/trackside.py`). `surfaces.py` runs the same rules and writes the result into the game's files,
+`apps/sim/public/strip/tracks/<id>.json`, as `ground: { kerb: [left, right], gravel: [left, right] }`: ranges
+`[from, to]` in metres along `centre.pts`, left and right of travel. About 1 kB a circuit. The rest beside the road
+is grass. Run it after a change to those rules, to a centreline here or to a circuit's `centre`; `export_strip.py`
+does it by itself.
+
+    python3 tools/tracks/ground_samples.py      # after a change to the drawn circuits
+    python3 -m pytest tools/tracks -q
+
+`ground_samples.py` reads the ground at 1,200 random points of every circuit from the polygons the builder draws, into
+`apps/sim/src/world/surface.samples.json`; `surface.test.ts` beside it holds the game's answer against them.

@@ -28,6 +28,7 @@ const { StripScene, STRIP_SPAWN } = await import('./scene');
 const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
 const { roadRoute, routePoint } = await import('./routes');
+const { bodyOf, parkAI } = await import('./ai');
 const { makeVehicle, carParams, resetVehicle } = await import('../physics');
 const { ARCHETYPES, STOCK_CFG, TUNE_DEF } = await import('../data');
 const { RENTAL_CAM } = await import('../rental');
@@ -77,6 +78,17 @@ describe('StripScene', () => {
     S.dispose();
   });
 
+  it('the traffic and the rivals are as big and as heavy as the bodies they are drawn with', () => {
+    const { S } = setup(); const seen = new Set<string>(); for (const A of S.ais) { const { style } = (A.m as THREE.Object3D).userData.strip as { style: string }; seen.add(style); expect({ mass: A.mass, hull: A.hull }, `${A.kind}: ${style}`).toEqual(bodyOf(style)); }
+    expect(seen.size).toBeGreaterThan(2); expect(bodyOf('truck')).not.toEqual(bodyOf('hatchback')); S.dispose();
+  });
+  it('on a circuit each wheel of the player\'s car finds the ground that is there; the paddock is asphalt all over', async () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); const on = (x: number, z: number, h = 0) => { resetVehicle(PV, x, z, h); S.sim.drive.ground(PV); return [...PV.on]; };
+    expect(on(400, 400)).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); await S.enterTrack('spa');
+    const t = readTrackSync('spa'), [a, b] = t.centre.pts, L = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, at = (right: number) => on(a[0] + t.offset[0] - tz * right, a[1] + t.offset[1] + tx * right, Math.atan2(tx, tz));
+    expect(at(0)).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); const beside = at(t.centre.width / 2 + 3); expect(beside.every(s => s !== 'asphalt')).toBe(true); expect(PV.ground.drag).toBeGreaterThan(0); expect(PV.ground.f).toBeLessThan(1);
+    S.dispose();
+  });
   it('builds the rental lot and leaves the lobby camera on the bay', () => {
     const { S } = setup();
     S.load();
@@ -395,8 +407,8 @@ describe('StripScene', () => {
 
   it('R on the paddock\'s apron stops the car where it stands; on the loop it goes back to the road', () => {
     const { S, PV, car } = setup(); S.enter(PV, car);
-    resetVehicle(PV, 60, 40, 1); PV.vx = 9; S.snap(PV); expect([PV.x, PV.z, PV.h, PV.vx]).toEqual([60, 40, 1, 0]);
-    const p = routePoint(roadRoute(HUB.roads[0]), 300); resetVehicle(PV, p.x + p.tz * 20, p.z - p.tx * 20, 0); S.snap(PV); expect(Math.hypot(PV.x - p.x, PV.z - p.z)).toBeLessThan(3);
+    for (const A of S.ais) parkAI(A); resetVehicle(PV, 60, 40, 1); PV.vx = 9; S.snap(); expect([PV.x, PV.z, PV.h, PV.vx]).toEqual([60, 40, 1, 0]);
+    const p = routePoint(roadRoute(HUB.roads[0]), 300); resetVehicle(PV, p.x + p.tz * 20, p.z - p.tx * 20, 0); S.snap(); expect(Math.hypot(PV.x - p.x, PV.z - p.z)).toBeLessThan(3.5);
     S.dispose();
   });
 

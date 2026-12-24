@@ -11,7 +11,7 @@ export type Baseline = { name: string; fleet: boolean; spec: VehicleSpec; listed
 let all: Baseline[] | null = null;
 export function baselines(): Baseline[] {
   if (all) return all;
-  const out: Baseline[] = Object.values(FLEET_SPECS).map(spec => { const [make, model] = spec.name.split(' '); return { name: spec.name, fleet: true, spec, listed: getCarSpec({ make, model }) }; });
+  const out: Baseline[] = Object.values(FLEET_SPECS).map(({ name }) => { const [make, model] = name.split(' '); return { name, fleet: true, spec: specFor({ make, model, rental: true }), listed: getCarSpec({ make, model }) }; });
   for (const [make, list] of Object.entries(CAR_CATALOG)) for (const { model, style } of list) { const car = { make, model, bodyStyle: style }; if (hasModelSpec(car)) out.push({ name: `${make} ${model}`, fleet: false, spec: specFor(car), listed: getCarSpec(car) }); }
   return all = out;
 }

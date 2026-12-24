@@ -17,6 +17,10 @@ STRAIGHT_K = 1 / 250    # ...that end a straight (|curvature| below this for 160
 START_AHEAD = 150.0     # concrete walls from the line this far ahead...
 START_BEHIND = 250.0    # ...and this far behind it (the start straight)
 GRID_CLEAR = (60.0, 20.0)   # no kerbs from this far behind the line to this far past it: the grid has walls, not kerbs
+KERB_BLOCK = 1.5        # a kerb is red and white blocks this long...
+KERB_IN, KERB_OUT = 0.05, 0.9   # ...from this far inside the road's edge to this far outside it
+KERB_REACH = 0.3        # a kerb block or edge-line piece reaching further than this inside its own inner edge is left
+                        # out: the inside of a bend tighter than it is wide folds it across the road, a kink cuts a chord
 MARSHAL_BACK = 3.0      # marshal posts stand this far behind the barrier
 TREE_CLEAR = 25.0       # no tree nearer the centreline than this
 K_SMOOTH = 6            # curvature averaged over 2 * 6 + 1 points (about 40 m)
@@ -338,6 +342,27 @@ def barrier_kind(pts, width, closed, i, side):
 def runoff_kind(pts, closed, i, side):
     """Gravel on the outside of tight bends, grass elsewhere."""
     return 'gravel' if _bend_flags(pts, closed, side, GRAVEL_K)[i] else 'grass'
+
+def kerb_blocks(pts, width, closed=True):
+    """The kerbs, block by block, as (s0, s1, side, its number in the bend): the inside of every bend, the outside of
+    tighter ones. None beside the grid (it has walls either side), and none that folds or cuts a chord over the road."""
+    a = _an(pts, closed); n = len(pts); cum, total, k, G = a['cum'], a['total'], a['k'], a['grid']; half = width / 2; out = []
+    def at(s, d):
+        p, t = point_at(pts, cum, total, s, closed); return (p[0] - t[1] * d, p[1] + t[0] * d)
+    for i0, i1, sign in bend_spans(pts, closed, KERB_K):
+        peak = max(abs(k[q % n]) for q in range(i0, i1))
+        s0 = cum[i0 % n]; L = (cum[i1 % n] if i1 % n > i0 % n else cum[i1 % n] + total) - s0
+        if i1 - i0 >= n: L = total
+        for side in (1, -1):
+            if side != sign and peak <= 1 / 100: continue
+            q = 0; s = s0
+            while s < s0 + L - 0.2:
+                s1 = min(s + KERB_BLOCK, s0 + L)
+                c = [at(s, side * (half - KERB_IN)), at(s, side * (half + KERB_OUT)), at(s1, side * (half + KERB_OUT)), at(s1, side * (half - KERB_IN))]
+                c.append((sum(p[0] for p in c) / 4, sum(p[1] for p in c) / 4))
+                if not on_grid(s, s1, total) and not any(G.near(p, half - KERB_IN - KERB_REACH) for p in c): out.append((s, s1, side, q))
+                q += 1; s = s1
+    return out
 
 def fence_runs(pts, width, closed=True):
     """Catch fences, 1.5 m behind the barrier (0.1 m along the start straight, on its wall): (point indices, side)

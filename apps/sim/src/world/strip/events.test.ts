@@ -2,14 +2,19 @@ import path from 'node:path';
 import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { DRAG_LANES, EventRunner, countBegun, countProgress, sortStandings, type EventFx, type NetField, type Racer } from './events';
 import { HOLD_MAX_S, soloCountLen } from './lights';
-import { makeAI, type AI } from './ai';
-import { cpPoint, routePoint } from './routes';
+import { bodyOf, makeAI, type AI } from './ai';
+import { cpPoint, nearestRoadPoint, routePoint } from './routes';
 import { gridPlace } from './grid';
-import { routeFor, TRACKS } from './district';
+import { routeFor, trackLoaded, trackOfEvent, TRACKS } from './district';
+import { zoneGround, zoneRoads } from './zone';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { pointOnRoad } from './roadGraph';
 import { makeVehicle, carParams, resetVehicle, NO_INPUT } from '../physics';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
+import { hullFor } from '../hull';
+import { baselines, stock } from '../lab/cars';
+import { axlesOf, standOn } from '../surface';
+import { seedWorld } from '../random';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
 
@@ -22,7 +27,7 @@ const PAST_COUNT = soloCountLen(HOLD_MAX_S) + .1;
 type StubFx = EventFx & { cps: ({ tx: number; tz: number } | undefined)[]; banners: string[]; sounds: string[]; spawned: unknown[]; disposed: unknown[] };
 function stubFx(): StubFx {
   const cps: StubFx['cps'] = [], banners: string[] = [], sounds: string[] = [], spawned: unknown[] = [], disposed: unknown[] = [];
-  return { cps, banners, sounds, spawned, disposed, banner: t => { banners.push(t); }, sfx: n => { sounds.push(n); }, spawnRacerMesh: (cfg, who) => { const m = { cfg, who }; spawned.push(m); return m; }, disposeMesh: m => { disposed.push(m); }, placeCp: (p, t) => { if (p) cps.push(t); }, stage: () => 1, styleRating: () => 0 };
+  return { cps, banners, sounds, spawned, disposed, banner: t => { banners.push(t); }, sfx: n => { sounds.push(n); }, spawnRacerMesh: (cfg, who, style) => { const m = { cfg, who, style }; spawned.push(m); return m; }, disposeMesh: m => { disposed.push(m); }, placeCp: (p, t) => { if (p) cps.push(t); }, stage: () => 1, styleRating: () => 0 };
 }
 function runner(_ev: EventDef): EventRunner {
   const ais: AI[] = [];
@@ -50,6 +55,45 @@ describe('strip events', () => {
     r.start(sprint); tick(r, 1); r.quit(); r.cleanup(); expect(quit).toEqual(['lagoons_sprint']);
     r.start(drag); r.start(sprint); expect(quit).toEqual(['lagoons_sprint', 'royal_drag']); // a new start abandons the old one
     tick(r, PAST_COUNT); teleportToEnd(r); tick(r, 0.5); r.results(); r.cleanup(); expect(quit).toEqual(['lagoons_sprint', 'royal_drag']);
+  });
+  it('put back in a race, the car stands on the route where it had got to, with a computer\'s car there too, facing the way the race runs, and is not told it goes the wrong way', () => {
+    const r = runner(sprint), fx = r.fx as StubFx, V = r.PV; r.start(sprint); tick(r, PAST_COUNT); const a = r.active!; expect(a.state).toBe('race'); for (const R of a.racers) R.hold = true;
+    for (let s = 0; s <= 500; s += 20) { const p = routePoint(a.route, s); resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60); } expect(a.pS).toBeCloseTo(500, 3);
+    for (const s of [500, 494, 488, 482]) for (const lane of [0, 3, -3]) { const p = routePoint(a.route, s); r.ais.push(makeAI({ x: p.x - p.tz * lane, z: p.z + p.tx * lane, h: Math.atan2(p.tx, p.tz), hold: true })); }
+    V.h += Math.PI; r.putBack(); const p = routePoint(a.route, a.pS); expect(a.pS).toBeCloseTo(500, 3); expect(Math.sin(V.h) * p.tx + Math.cos(V.h) * p.tz).toBeGreaterThan(.99); expect(Math.hypot(V.x - p.x, V.z - p.z)).toBeLessThan(.01);
+    fx.banners.length = 0; tick(r, 1); expect(fx.banners).not.toContain('Wrong way'); expect(a.time).toBeGreaterThan(1); // the clock runs on
+  });
+  it('put back from the grass, the car stands where it left the road: not on the piece of it beyond a hairpin, though that one is nearer by then', () => {
+    for (const id of ['airfield_gp', 'airfield_sprint']) {
+      const r = runner(ev(id)), V = r.PV, track = trackLoaded('silverstone')!; r.roads = () => zoneRoads({ kind: 'track', track }); r.start(ev(id)); tick(r, PAST_COUNT); const a = r.active!, half = r.roads()[0].width / 2; for (const R of a.racers) R.hold = true;
+      const to = (x: number, z: number): void => { const L = Math.hypot(x - V.x, z - V.z), n = Math.ceil(L / .5), x0 = V.x, z0 = V.z; for (let i = 1; i <= n; i++) { V.x = x0 + (x - x0) * i / n; V.z = z0 + (z - z0) * i / n; r.update(1 / 120); } };
+      const from = 1640, over = routePoint(a.route, 1705); for (let s = a.pS; s < from; s += 5) { const p = routePoint(a.route, s); to(p.x, p.z); } const p = routePoint(a.route, from); to(p.x, p.z); expect(a.pS).toBeCloseTo(from, 1);
+      let left = from, cut = 0; const x0 = V.x, z0 = V.z;
+      for (let k = 1; k <= 40; k++) {
+        to(x0 + (over.x - x0) * k / 40, z0 + (over.z - z0) * k / 40); const q = nearestRoadPoint(V.x, V.z, r.roads()), off = Math.hypot(q.x - V.x, q.z - V.z); if (off < half) { if (a.pS < from + 25) left = a.pS; else break; } else if (a.pS > left + 20) {
+          cut++; const at = { x: V.x, z: V.z, pS: a.pS, pMax: a.pMax, kept: a.keptS }; r.putBack(); expect(a.pS, `${id}: left at ${left.toFixed(0)}, back at ${a.pS.toFixed(0)}`).toBeLessThan(left + 5.1); expect(left - a.pS).toBeLessThan(3); const b = routePoint(a.route, a.pS); expect(Math.hypot(V.x - b.x, V.z - b.z)).toBeLessThan(3.1);
+          V.x = at.x; V.z = at.z; a.pS = at.pS; a.pMax = at.pMax; a.keptS = at.kept; a.still = 0; }
+      }
+      expect(cut, id).toBeGreaterThan(3);
+      to(over.x, over.z); expect(a.pS).toBeGreaterThan(1700); r.putBack(); expect(a.pS).toBeGreaterThan(1700); // on the road again, it goes on from there
+    }
+  });
+  it('along the edge of the road the place goes with the car; further out over the grass it stays where the road was left', () => {
+    const r = runner(sprint), V = r.PV, track = trackLoaded('interlagos')!; r.roads = () => zoneRoads({ kind: 'track', track }); r.start(sprint); tick(r, PAST_COUNT); const a = r.active!, half = r.roads()[0].width / 2; for (const R of a.racers) R.hold = true;
+    const along = (from: number, to: number, right: number): void => { for (let s = from; s <= to; s++) { const p = routePoint(a.route, s); V.x = p.x - p.tz * right; V.z = p.z + p.tx * right; r.update(1 / 120); } };
+    along(1, 100, 0); along(100, 220, half + 3); r.putBack(); a.still = 0; expect(a.pS).toBeGreaterThan(215); expect(a.pS).toBeLessThan(225);
+    along(220, 260, 0); along(260, 340, half + 9); expect(a.pS).toBeGreaterThan(325); r.putBack(); expect(a.pS).toBeGreaterThan(250); expect(a.pS).toBeLessThan(270);
+  });
+  it('and so on every circuit: a car that comes straight off the road goes back to where it did, give or take the inside of the tightest bends', () => {
+    let n = 0, wide = 0; for (const e of EVENTS) { if (e.type === 'drag') continue; const track = trackLoaded(trackOfEvent(e.id))!, r = runner(e), V = r.PV, roads = zoneRoads({ kind: 'track', track }), half = roads[0].width / 2, onRoad = () => { const q = nearestRoadPoint(V.x, V.z, roads); return Math.hypot(q.x - V.x, q.z - V.z) <= half; }; r.roads = () => roads; r.start(e); tick(r, PAST_COUNT); const a = r.active!; r.ais.length = a.racers.length = 0;
+      for (let s = 20; s < a.route.len - 30; s += 20) for (const side of [1, -1]) { const p = routePoint(a.route, s); V.x = p.x; V.z = p.z; r.update(1 / 120); expect(a.pS).toBeCloseTo(s, 3); let other = false;
+        for (let d = .5; d <= half + 8 && !other; d += .5) { V.x = p.x - p.tz * d * side; V.z = p.z + p.tx * d * side; r.update(1 / 120); other = d > half + .6 && onRoad(); }
+        if (!other) { r.putBack(); n++; expect(Math.abs(a.pS - s), `${e.id} at ${s} m, ${side > 0 ? 'right' : 'left'}`).toBeLessThan(17); if (Math.abs(a.pS - s) > 5) wide++; a.still = 0; } a.pS = a.pMax = a.keptS = s; }
+    } expect(n).toBeGreaterThan(5000); expect(wide).toBeLessThan(n / 100);
+  });
+  it('leaving a race puts the car on the circuit, facing the way it runs, whichever way it was going', () => {
+    const r = runner(sprint), V = r.PV, track = trackLoaded('interlagos')!; r.roads = () => zoneRoads({ kind: 'track', track }); r.start(sprint); tick(r, PAST_COUNT); V.h += Math.PI; r.quit();
+    const q = nearestRoadPoint(V.x, V.z, r.roads()); expect(r.active).toBeNull(); expect(Math.sin(V.h) * q.tx + Math.cos(V.h) * q.tz).toBeGreaterThan(.99);
   });
   it('a sprint counts down, then races, then finishes when the player passes the last node', () => { const r = runner(sprint); r.start(sprint); expect(r.active!.state).toBe('count'); tick(r, PAST_COUNT); expect(r.active!.state).toBe('race'); teleportToEnd(r); tick(r, 0.5); expect(r.active!.state).toBe('done'); const res = r.results()!; expect(res.pos).toBeGreaterThanOrEqual(1); expect(res.failed).toBeNull(); });
   it('a lap race lights five lights a second apart, then goes after the hold', () => {
@@ -85,6 +129,18 @@ describe('strip events', () => {
       expect(st[0].gap ?? null).toBeNull();
       for (const p of st.slice(1)) expect(p.gap == null || (Number.isFinite(p.gap) && p.gap >= 0)).toBe(true);
     } finally { rnd.mockRestore(); }
+  });
+  it('every place on the grid has all four wheels on the asphalt, for every car, and faces the way the circuit runs there', () => {
+    const fleet = baselines().map(c => makeVehicle(stock(c.spec))); let n = 0;
+    for (const e of EVENTS) { if (e.type === 'drag') continue; const zone = { kind: 'track', track: trackLoaded(trackOfEvent(e.id))! } as const, G = zoneGround(zone)!, roads = zoneRoads(zone), r = runner(e); r.start(e); const a = r.active!, cars = [r.PV, ...a.racers]; expect(cars).toHaveLength(4);
+      for (const c of cars) { const q = nearestRoadPoint(c.x, c.z, roads); expect(Math.abs(Math.sin(c.h) * q.tx + Math.cos(c.h) * q.tz), e.id).toBeGreaterThan(.95); for (const V of fleet) { resetVehicle(V, c.x, c.z, c.h); standOn(V, G, axlesOf(V.P)); n++; expect(V.on, `${e.id}, ${c.x.toFixed(1)} ${c.z.toFixed(1)}`).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); } }
+      for (const c of cars) for (const o of cars) if (c !== o) expect(Math.hypot(c.x - o.x, c.z - o.z), e.id).toBeGreaterThan(5); r.cleanup();
+    } expect(n).toBeGreaterThan(2500);
+  });
+  it("the computer's cars are as big and as heavy as the bodies they are drawn with, and those come from the seed, like the drivers", () => {
+    const field = (seed: number) => { seedWorld(seed); try { const r = runner(circuit); r.start(circuit); return { racers: r.active!.racers, styles: ((r.fx as StubFx).spawned as { style: string }[]).map(m => m.style) }; } finally { seedWorld(null); } }, seen = new Set<string>();
+    for (let seed = 1; seed < 9; seed++) { const { racers, styles } = field(seed); expect(styles).toHaveLength(3); racers.forEach((R, i) => { expect({ mass: R.mass, hull: R.hull }).toEqual(bodyOf(styles[i])); seen.add(styles[i]); }); expect(field(seed).styles).toEqual(styles); }
+    expect([...seen].sort()).toEqual(['coupe', 'sports']); expect(bodyOf('sports').mass).toBe(ARCHETYPES.sports.mass); expect(bodyOf('truck').hull).toEqual(hullFor({ bodyStyle: 'truck' })); expect(bodyOf('sedan', 'smart-fortwo').hull).toEqual(hullFor({ meshId: 'smart-fortwo' }));
   });
   it('drag and drift have no timing', () => {
     const r = runner(drag); r.start(drag); expect(r.active!.timing).toBeNull();

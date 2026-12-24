@@ -5,6 +5,7 @@
 import type { Touch } from '../contact';
 import type { Input, Params, Vehicle } from '../physics';
 import { STEP, type DriveOpts } from '../driver';
+import { axlesOf, standOn, type GroundMap } from '../surface';
 import type { RoadData } from './routes';
 import { collideCar, collideWalls, parkAI, separateAIs, stepAI, type AI } from './ai';
 import { touch, Traffic } from './traffic';
@@ -15,6 +16,8 @@ export type StripSimOpts = {
   params: () => Params;
   /** the roads of the zone the player is in */
   roads: () => RoadData[];
+  /** what the wheels stand on in that zone; null or none: asphalt all over */
+  ground?: () => GroundMap | null;
   /** the zone is the hub, with its traffic; else a circuit, where it is parked */
   hub: () => boolean;
   /** the player's car is in the Strip */
@@ -31,6 +34,8 @@ export type StripSimOpts = {
 
 /** middle to middle, m: closer than IN is a close pass; it is over at OUT. Then none with that car for REST seconds, nor after a touch. */
 export const NEAR_MISS = { IN: 3.4, OUT: 4.2, V: 22, REST: 3 };
+/** What the Strip does in every step of the player's car. Whoever drives there passes on all of it: without one of them the car still drives, and nobody sees what is missing. */
+export type StripDrive = Required<Pick<DriveOpts, 'map' | 'ground' | 'collide' | 'after'>>;
 
 export class StripSim {
   readonly ais: AI[] = [];
@@ -45,20 +50,26 @@ export class StripSim {
 
   constructor(PV: Vehicle, private readonly opts: StripSimOpts) { this.runner = new EventRunner(PV, this.ais, opts.fx, opts.params, opts.roads); }
 
-  /** How the player's car is driven here (Driver.stepFrame): the event has its say on the input, then come the walls and
-   *  the cars, then everything else moves on by the same step. */
-  readonly drive: Required<Pick<DriveOpts, 'map' | 'collide' | 'after'>> = {
+  /** How the player's car is driven here (Driver.stepFrame): the event has its say on the input, each wheel finds the ground it stands on, then
+   *  come the walls and the cars, then everything else moves on by the same step. A drag strip is asphalt from edge to edge: its outer lanes run
+   *  along the edge of the tarmac, and a lane drawn by lot must not decide the race. */
+  readonly drive: StripDrive = {
     map: (I: Input, dt: number) => this.runner.input(I, dt),
+    ground: V => { standOn(V, this.runner.active?.type === 'drag' ? null : this.opts.ground?.() ?? null, axlesOf(V.P)); },
     collide: (V, T) => { const hit = this.collide(V, T); this.runner.postStep(STEP, hit); return hit; },
     after: (_V, dt, behind) => this.tick(dt, behind),
   };
 
-  /** The player's collisions in one step (the zone's walls, then the AI cars except in a drag race); returns the impact. */
-  collide(V: Vehicle, _T?: Touch): number {
-    let imp = collideWalls(V); const a = this.runner.active;
+  /** The player's collisions in one step (the zone's walls, then the AI cars except in a drag race), written into T; returns the impact. */
+  collide(V: Vehicle, T?: Touch): number {
+    let imp = collideWalls(V, undefined, T), shoved = false; const a = this.runner.active;
     // people in a challenge pass through each other: each is a moment out of date on the other screens, so a touch would be decided by lag
     // and the computer's cars pass through one that has just been put back on the road (EventRunner.putBack)
-    if (!(a && (a.type === 'drag' || a.time < a.clear))) for (const A of this.ais) { if ((A as Racer).remote) continue; const r = collideCar(V, A); if (r > 0) { imp = Math.max(imp, r); if (A.kind === 'traffic') { A.nm = NEAR_MISS.REST; A.pass = false; } } }
+    if (!(a && (a.type === 'drag' || a.time < a.clear))) for (const A of this.ais) {
+      if ((A as Racer).remote) continue; const x = V.x, z = V.z, r = collideCar(V, A, T); if (V.x === x && V.z === z) continue;
+      shoved = true; imp = Math.max(imp, r); if (A.kind === 'traffic') { A.nm = NEAR_MISS.REST; A.pass = false; } // a touch of any kind is no near miss
+    }
+    if (shoved) imp = Math.max(imp, collideWalls(V, undefined, T)); // a car can shove it against a wall and not into one
     return imp;
   }
 

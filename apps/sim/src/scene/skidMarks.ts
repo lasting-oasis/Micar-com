@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { RUBBER } from '../world/carFeel';
+import type { Rgb } from '../world/surface';
 import { WORLD_PER_M } from '../world/units';
 
 const W = WORLD_PER_M;
 const FADE_RATE = .06; // alpha per second: a .55 mark is gone in about nine seconds
 
-/** Tyre marks on the paving: one mesh of `max` quads (oldest reused), laid in world units. */
+/** Tyre marks, rubber on the paving and tracks in the earth: one mesh of `max` quads (oldest reused), laid in world units. */
 export class SkidMarks {
   readonly mesh: THREE.Mesh;
   private pos: THREE.BufferAttribute;
@@ -13,11 +15,10 @@ export class SkidMarks {
   private live = 0;
   private maxA = 0; // the strongest alpha still on the mesh: 0 means nothing is visible, so nothing needs work
 
-  constructor(private scene: THREE.Scene, private max = 400) {
+  constructor(private scene: THREE.Scene, private max = 800) {
     const geo = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(max * 12), 3);
     this.col = new THREE.BufferAttribute(new Float32Array(max * 16), 4);
-    for (let i = 0; i < max * 4; i++) this.col.setXYZW(i, .043, .047, .055, 0); // #0b0c0e, clear
     const idx = new Uint32Array(max * 6);
     for (let q = 0; q < max; q++) idx.set([q * 4, q * 4 + 2, q * 4 + 1, q * 4, q * 4 + 3, q * 4 + 2], q * 6);
     geo.setAttribute('position', this.pos);
@@ -35,7 +36,7 @@ export class SkidMarks {
   get count(): number { return this.live; }
 
   /** A 0.3 x 0.6 W quad centred on (x, z), long side along heading h (physics heading: forward = (sin h, cos h)). */
-  lay(x: number, z: number, h: number, alpha: number): void {
+  lay(x: number, z: number, h: number, alpha: number, tint: Rgb = RUBBER): void {
     const q = this.head;
     this.head = (q + 1) % this.max;
     this.live = Math.min(this.max, this.live + 1);
@@ -46,7 +47,7 @@ export class SkidMarks {
     for (let k = 0; k < 4; k++) {
       const [s, f] = c[k];
       this.pos.setXYZ(q * 4 + k, x + rx * s + fx * f, y, z + rz * s + fz * f);
-      this.col.setW(q * 4 + k, alpha);
+      this.col.setXYZW(q * 4 + k, tint[0], tint[1], tint[2], alpha);
     }
     this.maxA = Math.max(this.maxA, alpha);
     this.pos.needsUpdate = this.col.needsUpdate = true;

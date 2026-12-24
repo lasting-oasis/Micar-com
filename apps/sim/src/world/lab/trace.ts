@@ -44,8 +44,9 @@ export const cell = (b: Block, i: number, c: Column): number => b.steps[i * N + 
 export type TraceEvent = { seq: number; tick: number; who: string; kind: string; v: number; why?: string };
 /** One picture: the real time it took, the steps driven in it, the time it could not drive, and, when the game says so, the camera's field of view, the sound's clock and the sounds it was given. */
 export type TraceFrame = { real: number; steps: number; lost: number; fov?: number; audio?: number; sounds?: number };
-/** Up to ten seconds of it: a new one begins then, when the car is put somewhere, and when the race lets it go. `from`: the whole car just before the block's first step, to start a replay from; `held`: the race held it on the grid. */
-export type Block = { held?: boolean; from: Omit<Vehicle, 'P'>; n: number; steps: Float64Array | number[]; events: TraceEvent[]; frames: TraceFrame[] };
+/** Up to ten seconds of it: a new one begins then, when the car is put somewhere, and when the race lets it go. `from`: the whole car just before the block's first step, to start a replay from; `held`: the race held it on the grid;
+ *  `track`: the circuit it was driven on, whose walls and ground a replay needs (none: the event's, else the hub). */
+export type Block = { held?: boolean; track?: string; from: Omit<Vehicle, 'P'>; n: number; steps: Float64Array | number[]; events: TraceEvent[]; frames: TraceFrame[] };
 export type Trace = { v: typeof TRACE_VERSION; header: TraceHeader; /** the blocks given up to keep to the size */ dropped: number; blocks: Block[] };
 
 export const BLOCK_STEPS = Math.round(10 / STEP);
@@ -62,15 +63,16 @@ export class Recorder implements DriveTrace {
   private raw: [number, number, number, number] = [0, 0, 0, 0];
   private kept = 0;
   private held = false;
+  private where: string | undefined;
 
   /** `seconds`: at least this much of the end of the drive is kept */
   constructor(readonly header: TraceHeader, private readonly V: Vehicle, private readonly seconds = 120) {}
 
   private block(): Block {
     let b = this.blocks[this.blocks.length - 1];
-    if (!b || b.n >= BLOCK_STEPS || b.from.placed !== this.V.placed || !!b.held !== this.held) {
+    if (!b || b.n >= BLOCK_STEPS || b.from.placed !== this.V.placed || !!b.held !== this.held || b.track !== this.where) {
       if (b) { b.steps = b.steps.slice(0, b.n * N); this.kept += b.n; } // a short block keeps no empty room
-      b = { ...(this.held ? { held: true } : {}), from: snapshot(this.V), n: 0, steps: new Float64Array(BLOCK_STEPS * N), events: [], frames: [] }; this.blocks.push(b);
+      b = { ...(this.held ? { held: true } : {}), ...(this.where ? { track: this.where } : {}), from: snapshot(this.V), n: 0, steps: new Float64Array(BLOCK_STEPS * N), events: [], frames: [] }; this.blocks.push(b);
       while (this.blocks.length > 1 && (this.kept - this.blocks[0].n >= this.seconds / STEP || this.blocks.length > MAX_BLOCKS)) { this.kept -= this.blocks.shift()!.n; this.dropped++; }
     }
     return b;
@@ -86,6 +88,8 @@ export class Recorder implements DriveTrace {
     const b = this.blocks[this.blocks.length - 1] ?? this.block(); if (b.events.length >= MAX_EVENTS) return;
     b.events.push(why ? { seq: ++this.seq, tick: this.tick, who, kind, v, why } : { seq: ++this.seq, tick: this.tick, who, kind, v });
   }
+  /** the circuit the car is on from the next step on; null: on none */
+  at(track: string | null): void { this.where = track ?? undefined; }
   /** the race holds the car where it is from the next step on, or lets it go */
   hold(on: boolean): void { this.held = on; }
   frame(real: number, steps: number, lost: number): void { const b = this.blocks[this.blocks.length - 1]; if (b && b.frames.length < MAX_FRAMES) b.frames.push({ real, steps, lost }); }
