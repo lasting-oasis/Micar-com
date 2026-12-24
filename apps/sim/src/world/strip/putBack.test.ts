@@ -57,7 +57,7 @@ describe('R in a race', () => {
 describe('R in traffic', () => {
   it("the computer's cars go round one that stands after R; one too close for that passes through it, until it is under way again", () => {
     const w = new LabWorld({ event: 'lagoons_gp', seed: 5 }), r = w.S.runner, a = r.active!, V = w.D.V, P = w.pilot(); w.play(12, STEP, () => a.state === 'race'); w.play(20); r.putBack(); P.s = a.pS; const s = a.pS;
-    a.racers.forEach((R, i) => { const back = 10 + i * 45, p = routePoint(a.route, s - back), C = a.pack!.cars[i], M = C.V; R.s = s - back; resetVehicle(M, p.x, p.z, Math.atan2(p.tx, p.tz)); M.u = 30; M.vx = 30 * p.tx; M.vz = 30 * p.tz; M.gear = 4; R.x = M.x; R.z = M.z; R.h = M.h; R.v = C.v = 30; });
+    a.racers.forEach((R, i) => { const back = 10 + i * 40, p = routePoint(a.route, s - back), C = a.pack!.cars[i], M = C.V; R.s = s - back; resetVehicle(M, p.x, p.z, Math.atan2(p.tx, p.tz)); M.u = 22; M.vx = 22 * p.tx; M.vz = 22 * p.tz; M.gear = 3; R.x = M.x; R.z = M.z; R.h = M.h; R.v = C.v = 22; }); // (what this bend of 45 m takes: at 30 m/s the wall had to bring one of them round)
     let hit = 0; const near = a.racers.map(() => Infinity); w.play(STILL_S + 2.9, STEP, () => { hit = Math.max(hit, V.hit); a.racers.forEach((R, i) => { near[i] = Math.min(near[i], Math.hypot(R.x - V.x, R.z - V.z)); }); return false; });
     expect(near[0]).toBeLessThan(1); for (const d of near.slice(1)) expect(d).toBeGreaterThan(2); expect(a.racers.every(R => R.s > s)).toBe(true); expect(hit).toBe(0);
     w.play(.2); const R = a.racers[0]; R.x = V.x + Math.sin(V.h) * 4; R.z = V.z + Math.cos(V.h) * 4; R.h = V.h; R.v = 0; V.u = 15; V.vx = 15 * Math.sin(V.h); V.vz = 15 * Math.cos(V.h); expect(w.S.collide(V)).toBeGreaterThan(1); // and then they are cars again
@@ -103,8 +103,8 @@ describe('R saves nobody time', () => {
 
 describe('R in a drift', () => {
   it('drops the chain that is on, out of the sectors too', () => {
-    const w = live('harbour_drift'), r = w.S.runner, a = r.active!; at(w, 100, 15); a.drift.cur = 900; a.drift.mult = 3; a.drift.dT = 5; a.splits.at.push(2700); a.splits.at.push(2700);
-    r.putBack(); expect(a.drift).toMatchObject({ cur: 0, mult: 1, dT: 0, score: 0 }); w.play(1); expect(a.drift.score).toBe(0); expect(a.splits.at).toEqual([0, 0]);
+    const w = live('harbour_drift'), r = w.S.runner, a = r.active!; at(w, 100, 15); a.drift.cur = 900; a.drift.mult = 3; a.drift.turn = 1.2; a.splits.at.push(2700); a.splits.at.push(2700);
+    r.putBack(); expect(a.drift).toMatchObject({ cur: 0, mult: 1, turn: 0, score: 0 }); w.play(1); expect(a.drift.score).toBe(0); expect(a.splits.at).toEqual([0, 0]);
   });
   it('gains nothing from a stretch slid once already', () => { const w = live('harbour_drift'), a = w.S.runner.active!; at(w, 200, 10); w.play(.1); const far = a.drift.far; a.pS = a.keptS = 150; w.S.runner.putBack(); expect(a.drift.far).toBe(far); expect(routeProgress(a.route, w.D.V.x, w.D.V.z, 150, 20).s).toBeCloseTo(150, 1); });
 });

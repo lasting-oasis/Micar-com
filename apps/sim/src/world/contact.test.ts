@@ -1,14 +1,19 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CAR_MU, WALL_MU, boxFree, boxPair, hashWalls, hitWalls, noTouch, slideCar, type Box, type Hull, type Touch } from './contact';
-import { STOCK_CFG, TUNE_DEF, specFor } from './data';
+import { CAR_MU, WALL_MU, answer, boxFree, boxPair, hashWalls, hitWalls, noTouch, slideCar, type Box, type Hull, type Touch } from './contact';
+import { FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import hulls from './hulls.json';
 import { baselines, stock } from './lab/cars';
-import { NO_INPUT, carParams, makeVehicle, resetVehicle, stepVehicle, syncBody, type Params, type Vehicle } from './physics';
+import { NO_INPUT, carParams, copyState, makeVehicle, resetVehicle, stepVehicle, syncBody, type Params, type Vehicle } from './physics';
 import { seededRandom } from './random';
-import { TRACKS } from './strip/district';
+import { makeAI } from './strip/ai';
+import { bends } from './strip/bends';
+import { courseOf, spot } from './strip/course';
+import { TRACKS, routeFor } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
-import { zoneWalls } from './strip/zone';
+import { Pack, seat, steerFor, type Rival } from './strip/racer';
+import { roadRoute, routePoint, routeProgress } from './strip/routes';
+import { zoneGround, zoneRoads, zoneWalls } from './strip/zone';
 import { axlesOf, standOn, type GroundMap } from './surface';
 
 const D = 1 / 120, STD: Hull = { hl: 2.23, hw: .98 }, CAMRY = carParams(specFor({ make: 'Toyota', model: 'Camry', bodyStyle: 'sedan' }), STOCK_CFG.perf, TUNE_DEF);
@@ -69,12 +74,17 @@ describe('a car against a wall', () => {
       expect(touched, `${name}, ${steer}`).toBeGreaterThan(30); expect(apart, `${name}, ${steer}: ${touched} touches`).toBe(0);
     }
   });
-  it('a glancing hit turns the car along the wall, and a steeper one costs more', () => {
-    let last = 31; for (const deg of [5, 10, 20, 30, 45]) {
-      const a = deg * Math.PI / 180, V = launch(STD.hl * Math.sin(a) + STD.hw * Math.cos(a) + .3, 0, -a, 30), W = hashWalls(straight(3)), T = noTouch(); let first = 0;
-      for (let i = 0; i < 120; i++) { stepVehicle(V, { ...NO_INPUT, fwd: 1 }, D, false); const hit = hitWalls(V, STD, W, noTouch(T)); syncBody(V); first ||= hit; }
-      expect(first).toBeCloseTo(30 * Math.sin(a), 0); expect(speed(V)).toBeLessThan(last); expect(speed(V)).toBeGreaterThan(14); expect(V.x).toBeGreaterThan(.9); last = speed(V);
-    }
+  it('a glancing hit turns the car along the wall, and a steeper one costs more: at ten degrees a quarter of the speed, at twenty a little over half, from thirty on most of it', () => {
+    for (const v of [30, 36]) { let last = v; for (const [deg, least, most] of [[5, .9, 1], [10, .65, .85], [15, .5, .7], [20, .35, .55], [30, .05, .25], [45, 0, .15]]) {
+      const a = deg * Math.PI / 180, V = launch(STD.hl * Math.sin(a) + STD.hw * Math.cos(a) + .3, 0, -a, v), W = hashWalls(straight(3)), T = noTouch(), name = `${v} m/s at ${deg} degrees`; let first = 0;
+      for (let i = 0, since = 0; i < 240 && since < 48; i++) { stepVehicle(V, { ...NO_INPUT, fwd: 1 }, D, false); const hit = hitWalls(V, STD, W, noTouch(T)); syncBody(V); first ||= hit; if (first) since++; } // .4 s: its nose, and then its tail
+      expect(first, name).toBeCloseTo(v * Math.sin(a), 0); expect(speed(V), name).toBeLessThan(last); expect(speed(V) / v, name).toBeGreaterThan(least); expect(speed(V) / v, name).toBeLessThan(most); expect(V.x, name).toBeGreaterThan(.9); last = speed(V);
+    } }
+  });
+  // by its closing speed alone the tail that slaps the wall after the nose took the car's speed a second time: at 36 m/s fifteen degrees left 16 m/s and twenty 7
+  it('a tail that swings into it takes far less off the car\'s way than the whole car does that goes into it as hard', () => {
+    const lost = (vx: number, w: number, z: number) => { const V = launch(STD.hw, 0, 0, 25), T = noTouch(); V.vx = vx; V.w = w; answer(V, -STD.hw, z, 1, 0, WALL_MU, T); expect(T.hit).toBeCloseTo(14, 6); return 25 - V.vz; };
+    const tail = lost(0, 14 / STD.hl, -STD.hl), whole = lost(-14, 0, 0); expect(tail).toBeGreaterThan(3); expect(tail).toBeLessThan(7); expect(whole).toBeGreaterThan(15);
   });
   it('the drawn car stays outside it, whatever its size', () => {
     const W = hashWalls(straight(3)), T = noTouch(); let deep = 0;
@@ -111,6 +121,41 @@ describe('a car along the walls of the circuits', () => {
       }
     }
     expect(hits).toBeGreaterThan(300);
+  }, 60000);
+  // on the inside of a bend tighter than the wall stands off the road the wall's line folded over itself: 21 m/s came down to 4 at the Nurburgring, to .5 at Spa (tools/tracks/walls.py)
+  it('a car that leans on the inside of a tight bend is not caught at its corner', () => {
+    const P = stock(FLEET_SPECS.ronin), T = noTouch(), caught: string[] = []; let leant = 0;
+    for (const [id, at, from] of [['nurburgring', 1003, 60], ['nurburgring', 871, 60], ['monaco', 1826, 60], ['spa', 6695, 60], ['suzuka', 318, 16]] as const) {
+      const zone = { kind: 'track', track: readTrackSync(id) } as const, R = zoneRoads(zone)[0], route = roadRoute(R), G = zoneGround(zone), W = hashWalls(zoneWalls(zone)), aim = { x: 0, z: 0 }, wide = -R.width / 2;
+      for (const v of [12, 16, 20]) for (let s0 = at - from; s0 < at - from / 2; s0 += from / 10) {
+        const p = routePoint(route, s0), V = launch(p.x - p.tz * (wide - 2.2), p.z + p.tx * (wide - 2.2), Math.atan2(p.tx, p.tz), v, P), I = { ...NO_INPUT }; let s = s0, was = v, since = 99; V.gear = 3;
+        for (let i = 0; i < 120 * 8 && s < at + 9; i++) {
+          s = routeProgress(route, V.x, V.z, s, 40).s; const c = routePoint(route, s + 5 + speed(V) * .35), on = s > at - 9; aim.x = c.x - c.tz * (wide - 6); aim.z = c.z + c.tx * (wide - 6); // the wheel towards a place behind the wall
+          I.steer = Math.max(-1, Math.min(1, steerFor(P, V, 2 * Math.sin(Math.atan2(aim.x - V.x, aim.z - V.z) - V.h) / Math.max(4, Math.hypot(aim.x - V.x, aim.z - V.z))))); I.fwd = V.u < v ? .6 : .1;
+          standOn(V, G, axlesOf(P)); stepVehicle(V, I, D, false); const hit = hitWalls(V, P.hull, W, noTouch(T)) > 0; if (hit) { syncBody(V); if (on) leant++; }
+          if (on && since < 12 && was > 8 && speed(V) < was / 2) caught.push(`${id} at ${s.toFixed(0)} m: ${was.toFixed(1)} to ${speed(V).toFixed(1)} m/s`); since = hit ? 0 : since + 1; was = speed(V);
+        }
+      }
+    }
+    expect(leant).toBeGreaterThan(1000); expect(caught).toEqual([]);
+  }, 60000);
+  // flat out, wide over the grass and along the outside wall, was 1.27 and 1.32 s quicker here than the best clean way, from 200 m before the bend to 260 m after it
+  it('the outside wall takes nobody round a bend quicker than the brakes do', () => {
+    const P = stock(FLEET_SPECS.ronin), K = { effort: .96, wander: 0, slip: 0, line: 1, react: 0, guard: false }, T = noTouch(), aim = { x: 0, z: 0 }; type Ride = { a: number; b: number; o: number; cap: number; slow: number; push: number };
+    for (const [ev, near] of [['drylagoon_x', 3108], ['harbour_gp', 3007]] as const) {
+      const track = readTrackSync(ev === 'harbour_gp' ? 'monaco' : 'laguna'), zone = { kind: 'track', track } as const, route = routeFor(ev), half = track.centre.width / 2, c = courseOf(route, half * 2), G = zoneGround(zone), W = hashWalls(zoneWalls(zone)), B = bends(route).find(b => Math.abs(b.a - near) < 2)!;
+      // the best of the computer's drivers, alone; on a ride another hand has the wheel: at the wall, `o` m right of the middle of the road, and the gas down but for a touch of the brakes (`cap`) before the bend
+      const drive = (from: Vehicle | null, s: number, to: number, w?: Ride) => {
+        const A = makeAI({ s }), M: Rival = { ...seat(A, P, 5), K, grip: 1, wait: 0, V: { ...(from ?? makeVehicle(P)) } }, V = M.V; if (from) Object.assign(V, copyState(from)); else { spot(c, s, 0, aim); resetVehicle(V, aim.x, aim.z, Math.atan2(c.tx[Math.round(s / c.ds)], c.tz[Math.round(s / c.ds)])); } A.x = V.x; A.z = V.z; A.v = M.v = V.u; let t = 0;
+        const pack = new Pack(c, [M], {
+          ground: () => { if (w && A.s >= w.a && A.s < w.b) { const v = Math.max(0, V.u), over = A.s < w.slow && v > w.cap; spot(c, A.s + 5 + v * .42, w.o, aim); M.I.steer = Math.max(-1, Math.min(1, steerFor(P, V, 2 * Math.sin(Math.atan2(aim.x - V.x, aim.z - V.z) - V.h) / Math.max(4, Math.hypot(aim.x - V.x, aim.z - V.z))) + (V.hit > 0 ? Math.sign(w.o) * w.push : 0))); M.I.fwd = over ? 0 : 1; M.I.back = over ? 1 : 0; } standOn(V, G, axlesOf(P)); },
+          road: () => { V.hit = hitWalls(V, P.hull, W, noTouch(T)); if (V.hit > 0) syncBody(V); return V.hit; } });
+        for (; A.s < to && t < 60; t += D) pack.step(D, null); return { t, V };
+      };
+      const len = B.b - B.a, from = B.a - 200, to = B.b + 260, { V } = drive(null, from - 600, from), clean = drive(V, from, to).t; let wall = Infinity;
+      for (const cap of [28, 36, 80]) for (const lead of [90, 50]) for (const tail of [0, 35]) for (const over of [2.6, 4.5]) for (const push of [0, .2]) wall = Math.min(wall, drive(V, from, to, { a: B.a - lead, b: B.b + tail, o: -Math.sign(B.turn) * (half + over), cap, slow: B.a + len * .3, push }).t);
+      expect(clean, ev).toBeLessThan(30); expect(wall - clean, `${ev}: ${clean.toFixed(2)} s on the road, ${wall.toFixed(2)} s along the wall`).toBeGreaterThan(.1);
+    }
   }, 60000);
 });
 

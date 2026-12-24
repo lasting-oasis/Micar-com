@@ -16,6 +16,7 @@ import { createFurnitureKit } from './scene/world/furniture';
 import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
+import { inGateway } from './scene/world/gateway';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
@@ -1558,8 +1559,8 @@ export function VanillaThreeScene() {
                     if (near && inside) {
                         open = true;                          // exit sensor: opens from inside
                         gateExitGraceUntil = now + 1500;      // let them fully clear the gate
-                    } else if (near && now < gateExitGraceUntil) {
-                        open = true;                          // still passing through on the way out
+                    } else if (near && (now < gateExitGraceUntil || g.barrier.isEmpty() && inGateway(g, gatePos, driver?.V))) {
+                        open = true;                          // still passing through on the way out, or standing in it: it does not shut on a car
                     } else if (near && !inside) {
                         if (authorized) open = true;          // valid code entered
                         else showGateKeypad = true;           // locked from the outside

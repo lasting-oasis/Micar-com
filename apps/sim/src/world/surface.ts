@@ -21,7 +21,7 @@ export const SURFACES: Record<SurfaceId, { grip: number; drag: number; bump: num
   gravel: { grip: .5, drag: .15, bump: .008, loose: true, loud: .12, hz: 1800, mark: [.30, .25, .17] },
 };
 
-/** The ground of a circuit, in world metres. `edge`: how far inside the road's edge a point is (outside: below 0). */
+/** The ground of a circuit, or of the hub (strip/zone.ts), in world metres. `edge`: how far inside the road's edge a point is (outside: below 0). */
 export type GroundMap = { at(x: number, z: number): SurfaceId; edge(x: number, z: number): number };
 /** Metres along the centreline, from and to. One that ends at a smaller number than it starts at runs over the start line. */
 export type Range = [number, number];
@@ -67,7 +67,7 @@ export const INSIDE = 2.8;
 const TYRE = .11;
 /** How far ahead of and behind the car's middle its axles are. */
 export const axlesOf = (P: Params): { f: number; r: number } => ({ f: P.hull.f ?? P.a, r: P.hull.r ?? P.b });
-/** Writes what each wheel stands on, and what that does to the car: an axle grips as its two wheels do on average, and all four drag. No map (a town, the hub, a drag strip): asphalt. */
+/** Writes what each wheel stands on, and what that does to the car: an axle grips as its two wheels do on average, and all four drag. No map (the town, a drag strip): asphalt. */
 export function standOn(V: Vehicle, G: GroundMap | null, axles: { f: number; r: number }): void {
   const on = V.on, g = V.ground;
   if (!G || G.edge(V.x, V.z) > INSIDE) on.fill('asphalt');

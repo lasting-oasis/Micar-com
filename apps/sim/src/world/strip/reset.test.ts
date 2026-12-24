@@ -2,12 +2,13 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { boxFree, hashWalls, type Box, type WallHash } from '../contact';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF } from '../data';
+import { LabWorld } from '../lab/race';
 import { NO_INPUT, carParams, makeVehicle, resetVehicle, stepVehicle, type Vehicle } from '../physics';
 import { axlesOf, standOn, type GroundMap } from '../surface';
 import { HUB, TRACKS, routeFor, trackOfEvent, type TrackData } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { clearOf, safePose, snapToRoad, snapToRoute } from './reset';
-import { nearestRoadPoint, roadRoute, routePoint, type Pt, type RoadData, type Route } from './routes';
+import { nearestRoadPoint, roadRoute, routePoint, routeProgress, type Pt, type RoadData, type Route } from './routes';
 import { zoneGround, zoneRoads, zoneWalls } from './zone';
 
 type Circuit = { track: TrackData; roads: RoadData[]; walls: WallHash; ground: GroundMap };
@@ -24,10 +25,33 @@ describe('putting a car back on the road', () => {
   it('on a circuit it faces the way the circuit runs, whichever way it was going, on the asphalt and clear of the walls', () => {
     const V = truck();
     for (const c of circuits) { const r = roadRoute(c.roads[0]); for (let i = 0; i < 60; i++) for (let k = 0; k < 4; k++) {
-      const s = r.len * i / 60; beside(V, r, s, (i % 7 - 3) * 3, k * Math.PI / 2); const was = nearestRoadPoint(V.x, V.z, c.roads); snapToRoad(V, c.roads, clearOf(V.P.hull, c.walls, []));
+      const s = r.len * i / 60; beside(V, r, s, (i % 7 - 3) * 3, k * Math.PI / 2); const { x, z } = V, was = nearestRoadPoint(x, z, c.roads); snapToRoad(V, c.roads, clearOf(V.P.hull, c.walls, []));
       const now = nearestRoadPoint(V.x, V.z, c.roads), where = `${c.track.id} ${i} ${k}`; expect(Math.sin(V.h) * now.tx + Math.cos(V.h) * now.tz, where).toBeGreaterThan(.99);
-      expect(Math.hypot(V.x - was.x, V.z - was.z), where).toBeLessThan(1e-9); expect(V.u, where).toBe(0); expect(onAsphalt(V, c.ground), where).toBe(true); expect(boxFree(V.x, V.z, V.h, V.P.hull, c.walls, []), where).toBe(true);
+      if (k % 2) expect(Math.hypot(V.x - x, V.z - z) - Math.hypot(was.x - x, was.z - z), where).toBeLessThan(9); else expect(routeProgress(r, V.x, V.z, s, 40).d, where).toBeLessThan(1e-6); expect(V.u, where).toBe(0); expect(onAsphalt(V, c.ground), where).toBe(true); expect(boxFree(V.x, V.z, V.h, V.P.hull, c.walls, []), where).toBe(true);
     } }
+  });
+  it('where a circuit crosses itself or runs beside itself, it goes back to the leg it was on and not to the nearest: from anywhere between the walls when it faces about along it, and from the tarmac when it has spun right round', () => {
+    const V = truck(), wrong: string[] = []; let near = 0;
+    for (const c of circuits) { const r = roadRoute(c.roads[0]), half = c.roads[0].width / 2, own = (x: number, z: number, at: number): boolean => routeProgress(r, x, z, at, 40).d < .01;
+      for (let at = 0; at < r.len; at += ['suzuka', 'monaco', 'silverstone'].includes(c.track.id) ? 8 : 48) for (const right of [-half - 2.5, -half + 1, 0, half - 1, half + 2.5]) for (const turn of Math.abs(right) < half ? [0, at % 16 ? .25 : -.25, Math.PI] : [0, at % 16 ? .25 : -.25]) {
+        beside(V, r, at, right, turn); const was = nearestRoadPoint(V.x, V.z, c.roads); if (!own(was.x, was.z, at)) near++;
+        snapToRoad(V, c.roads, () => true); if (!own(V.x, V.z, at)) wrong.push(`${c.track.id} at ${at} m, ${right} m right of the middle, turned ${turn}`);
+      } }
+    expect(near).toBeGreaterThan(50); expect(wrong).toEqual([]); // the nearest road alone was the other leg that often
+  });
+  // the way it faces is a guess: spun by 60 to 120 degrees it faced along the other road at every second place about Suzuka's crossing, where the two cross at 60
+  it('driving free, R puts it back on the leg it came by, whichever way it has spun there; on the other one only once it has driven on along that', () => {
+    const wrong: string[] = []; let asked = 0; for (const [id, places] of [['suzuka', [[840, 885], [3210, 3265]]], ['monaco', [[1910, 1960], [2045, 2095]]]] as const) {
+      const w = new LabWorld({ circuit: id }), V = w.D.V, R = w.S.runner, r = roadRoute(zoneRoads(w.zone)[0]), at = (s: number, right: number, turn = 0): void => { const p = routePoint(r, s); V.x = p.x - p.tz * right; V.z = p.z + p.tx * right; V.h = Math.atan2(p.tx, p.tz) + turn; };
+      const come = (from: number, to: number, right: number): void => { const p = routePoint(r, from); resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz)); for (let s = from; s <= to; s += .5) { at(s, right); R.postStep(1 / 120); } };
+      const back = (s: number, what: string): void => { R.postStep(1 / 120); R.toRoad(); asked++; const q = routeProgress(r, V.x, V.z, s, 40), p = routePoint(r, q.s); if (q.d > .01 && q.d > 3.01 || Math.sin(V.h) * p.tx + Math.cos(V.h) * p.tz < .99) wrong.push(`${id} at ${s} m, ${what}`); };
+      for (const [a, b] of places) for (let s = a; s <= b; s += 5) for (const right of [-7, 0, 7]) for (let turn = -150; turn <= 180; turn += 30) { come(s - 40, s, right); at(s, right, turn / 57.29578); back(s, `${right} m right of the middle, turned ${turn}`); }
+    }
+    // at the crossing it turns into the other road and spins 30 m on: that is the road it is on now
+    const w = new LabWorld({ circuit: 'suzuka' }), V = w.D.V, R = w.S.runner, r = roadRoute(zoneRoads(w.zone)[0]); let p = routePoint(r, 820); resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz));
+    for (const [a, b] of [[820, 860], [3240, 3270]]) for (let s = a; s <= b; s += .5) { p = routePoint(r, s); V.x = p.x; V.z = p.z; V.h = Math.atan2(p.tx, p.tz); R.postStep(1 / 120); }
+    V.h += Math.PI / 2; R.toRoad(); expect(routeProgress(r, V.x, V.z, 3270, 40).d).toBeLessThan(3.01);
+    expect(asked).toBeGreaterThan(1000); expect(wrong).toEqual([]);
   });
   it('in every race it goes back to the route, no further on than it had come, facing the way the race runs', () => {
     const V = truck(); for (const e of EVENTS) {

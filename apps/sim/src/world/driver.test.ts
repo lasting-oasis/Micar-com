@@ -1,10 +1,17 @@
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveEvent, type DriveOpts } from './driver';
 import { ARCHETYPES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
-import type { Hull } from './contact';
+import { hashWalls, hitWalls, type Hull } from './contact';
 import { hullFor } from './hull';
-import { NO_INPUT, type Input, type PerfCfg } from './physics';
+import { NO_INPUT, syncBody, type Input, type PerfCfg } from './physics';
+import { readTrackSync, setTrackDir } from './strip/districtNode';
+import { roadRoute, routePoint } from './strip/routes';
+import { zoneGround, zoneRoads, zoneWalls } from './strip/zone';
+import { axlesOf, standOn } from './surface';
+
+setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks'));
 
 describe('Driver', () => {
   it('burns fuel at full throttle and coasts when empty', () => { const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }); let f = 100; for (let i = 0; i < 60 * 60; i++) d.stepFrame(1/60, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => f, burn: (b) => { f -= b; }, collide: () => 0 }); expect(f).toBeLessThan(100); expect(f).toBeGreaterThan(90); f = 0; const u0 = d.V.u; for (let i = 0; i < 60 * 5; i++) d.stepFrame(1/60, { ...NO_INPUT, fwd: 1 }, { drift: false, fuel: () => f, burn: () => {}, collide: () => 0 }); expect(d.V.u).toBeLessThan(u0); });
@@ -36,12 +43,23 @@ describe('Driver', () => {
     d.rebuild(ARCHETYPES.sedan, { cfg: { ...STOCK_CFG, perf }, tune: TUNE_DEF });
     expect(d.V.P).not.toBe(P0); expect(d.V.P.tqMul).toBeGreaterThan(P0.tqMul); expect([d.V.x, d.V.z, d.V.h]).toEqual([3, 4, 1]);
   });
-  it('a frame says how fast the car slid along what it touched: the fastest of its steps, and nothing once it touches nothing', () => {
-    const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), slid = [3, 9, 4, 0, 0, 0]; let n = 0;
-    const o: DriveOpts = { drift: false, fuel: () => 50, burn: () => {}, collide: (_V, T) => { T!.slide = Math.max(T!.slide, slid[n++]); return 0; } };
-    expect(d.stepFrame(3 * STEP, NO_INPUT, o)).toMatchObject({ steps: 3, scrape: 9, impact: 0 }); expect(d.stepFrame(3 * STEP, NO_INPUT, o)).toMatchObject({ steps: 3, scrape: 0 });
-    const wall = townCollider([new THREE.Box3(new THREE.Vector3(4, 0, -400), new THREE.Vector3(10, 10, 400))]), lean = (x: number) => { d.V.x = x; d.V.z = 0; d.V.h = 0; d.V.u = d.V.vz = 20; d.V.v = d.V.vx = .3; return { ...d.stepFrame(STEP, NO_INPUT, { ...o, collide: wall }) }; };
+  it('a frame says how fast the car slid along what it touched: the fastest of its steps, the last of them for .3 s after it has come off, and then nothing', () => {
+    const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), slid = [3, 9, 4]; let n = 0;
+    const o: DriveOpts = { drift: false, fuel: () => 50, burn: () => {}, collide: (_V, T) => { T!.slide = Math.max(T!.slide, slid[n++] ?? 0); return 0; } }, next = (steps: number) => d.stepFrame(steps * STEP, NO_INPUT, o);
+    expect(next(3)).toMatchObject({ steps: 3, scrape: 9, impact: 0 }); expect(next(3)).toMatchObject({ steps: 3, scrape: 4 }); expect(next(12).scrape).toBe(4); expect(next(12).scrape).toBe(4); expect(next(8).scrape).toBe(4); expect(next(3)).toMatchObject({ steps: 3, scrape: 0 });
+    n = 1; expect(next(1).scrape).toBe(9); n = 3; d.place(0, 0, 0); expect(next(1).scrape).toBe(0); // put somewhere else: that wall is not here
+    const wall = townCollider([new THREE.Box3(new THREE.Vector3(4, 0, -400), new THREE.Vector3(10, 10, 400))]), lean = (x: number) => { d.place(x, 0, 0); d.V.u = d.V.vz = 20; d.V.v = d.V.vx = .3; return { ...d.stepFrame(STEP, NO_INPUT, { ...o, collide: wall }) }; };
     const on = lean(2 - d.V.P.hull.hw), off = lean(0); expect(on.scrape).toBeGreaterThan(19); expect(on.impact).toBeLessThan(.4); expect(off).toMatchObject({ scrape: 0, impact: 0 }); // along a wall of the town: a scrape, and no crash
+  });
+  // a circuit's wall is pieces of three metres with a degree or two between them: the car is on it in half of its steps, and the sound broke off and came back up to six times a second
+  it('leaning on the wall of a circuit is one scrape from the first touch to the last, and its joints are no crashes', () => {
+    for (const [id, side, s0, steady] of [['monza', 1, 1984, true], ['monza', 1, 3427, true], ['monaco', -1, 2529, true], ['monaco', -1, 883, false], ['monaco', 1, 2255, false]] as const) for (const u of [18, 30]) for (const steer of [.05, .12]) {
+      const zone = { kind: 'track', track: readTrackSync(id) } as const, R = zoneRoads(zone)[0], p = routePoint(roadRoute(R), s0), off = side * (R.width / 2 + 2), W = hashWalls(zoneWalls(zone)), G = zoneGround(zone), name = `${id}, ${side < 0 ? 'left' : 'right'} at ${s0} m, ${u} m/s, wheel ${steer}`;
+      const d = new Driver(FLEET_SPECS.ronin, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: p.x - p.tz * off, z: p.z + p.tx * off, h: Math.atan2(p.tx, p.tz) }), V = d.V, frames: { on: boolean; scrape: number; crash: number }[] = []; V.u = u; V.vx = p.tx * u; V.vz = p.tz * u; V.gear = 2;
+      for (let i = 0; i < 60 * 4; i++) { let on = false; const r = d.stepFrame(1 / 60, { ...NO_INPUT, fwd: V.u < u ? 1 : .3, steer: side * steer }, { drift: false, fuel: () => 50, burn: () => {}, ground: Q => standOn(Q, G, axlesOf(Q.P)), collide: (Q, T) => { const h = hitWalls(Q, Q.P.hull, W, T); if (h > 0) { syncBody(Q); on = true; } return h; } }); frames.push({ on, scrape: r.scrape, crash: r.events.filter(e => e.kind === 'crash').length }); }
+      const first = frames.findIndex(f => f.on), lean = frames.slice(first, frames.map(f => f.on).lastIndexOf(true) + 1), touches = lean.filter(f => f.on).length; expect(touches, name).toBeGreaterThan(20); expect(touches, name).toBeLessThan(lean.length); // on it and off it
+      if (steady) expect(lean.filter(f => !(f.scrape > 5)).length, `${name}: frames without a sound in ${lean.length} of leaning`).toBe(0); expect(lean.slice(9).reduce((n, f) => n + f.crash, 0), `${name}: crashes after the first touch`).toBe(0);
+    }
   });
   it('the walls of the town stop each car at its own size', () => {
     const near = [new THREE.Box3(new THREE.Vector3(1.8, 0, -20), new THREE.Vector3(6, 10, 20)), new THREE.Box3(new THREE.Vector3(-20, 0, 4.2), new THREE.Vector3(20, 10, 8))].map(b => townCollider([b])); // 0.9 m beside it, 2.1 m ahead

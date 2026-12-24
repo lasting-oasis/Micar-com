@@ -6,7 +6,7 @@ blender -b apps/sim/assets/strip/district.blend -P tools/blender/export_strip.py
 Game coordinates: x = Blender x, z = -Blender y (what the glTF exporter's Y-up conversion does to the
 meshes); headings come from the empties' `h` property. Circuit data is written LOCAL to the circuit
 (the game adds the track's offset). Fails loudly (RuntimeError) on a missing route, a bent drag, bad
-checkpoints, a non-finite number or a file over budget.
+checkpoints, a wall that crosses itself, a non-finite number or a file over budget.
 """
 import json
 import math
@@ -40,6 +40,7 @@ NS = _build_ns()
 sample_curve, cumulative, point_at = NS['sample_curve'], NS['cumulative'], NS['point_at']
 sys.path.insert(0, os.path.join(HERE, '..', 'tracks'))
 import surfaces  # noqa: E402
+import walls as folds  # noqa: E402
 
 def g1(p):
     """Blender (x, y) -> game (x, z), 1 decimal (walls)."""
@@ -187,17 +188,20 @@ def export_track(tid, out_dir=None):
     E = {ob.name: ob for ob in data.objects if ob.type == 'EMPTY'}
     def xz(name): x, y, _ = world_xy(E[name]); return g((x, y))
     lob = xz(tid + '.lobby'); ret = xz(tid + '.return')
+    walls = [folds.clean(w) for w in walls_of(data, tid + '.wall.')]        # a scene built before the builder left the folds out still has them
+    for w in walls:
+        for bad in folds.faults(w): raise RuntimeError('%s: a wall: %s' % (tid, bad))
     markers = {n[7:]: xz(n) for n in E if n.startswith('marker.')}
     for e in routes:
         markers.setdefault(e, routes[e]['pts'][0])
     out = {
         'version': 1, 'id': tid, 'name': NS['TRACK_NAMES'][tid], 'offset': list(NS['offset_of'](tid)),
         'source': 'OpenStreetMap', 'licence': 'ODbL 1.0', 'attribution': 'Map data © OpenStreetMap contributors (ODbL)',
-        'bounds': bounds_of([[g(p) for p in cpts]] + walls_of(data, tid + '.wall.')),
+        'bounds': bounds_of([[g(p) for p in cpts]] + walls),
         'lobby': {'x': lob[0], 'z': lob[1], 'h': round(float(E[tid + '.lobby']['h']), 4)}, 'return': ret,
         'centre': {'pts': [g(p) for p in cpts], 'width': width, 'loop': True},
         'ground': surfaces.ground_of(*surfaces.load(tid), [g(p) for p in cpts]),
-        'routes': routes, 'walls': walls_of(data, tid + '.wall.'), 'markers': markers,
+        'routes': routes, 'walls': walls, 'markers': markers,
     }
     sizes = {tid + '.glb': export_track_glb(tid, out_dir),
              tid + '.json': write_json(os.path.join(out_dir or os.path.join(PUBLIC, 'tracks'), tid + '.json'), out)}

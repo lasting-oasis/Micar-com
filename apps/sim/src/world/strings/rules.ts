@@ -24,7 +24,7 @@ export const RULES_STRINGS: Record<string, Entry> = {
   'races.goal.streetx': { en: 'No nitrous. Make every exit clean.', es: 'Sin nitro. Haga limpia cada salida de curva.' },
   'races.goal.drag': { en: 'Launch on the green, shift in the green band.', es: 'Salga con el verde y cambie en la franja verde.' },
   'races.goal.dragMotor': { en: 'Launch on the green.', es: 'Salga con el verde.' }, // a car with one gear
-  'races.goal.drift': { en: 'Link fast, wide slides for points.', es: 'Enlace derrapes rápidos y amplios para sumar puntos.' },
+  'races.goal.drift': { en: 'Slide fast and wide: only bends give points.', es: 'Derrape rápido y amplio: solo las curvas dan puntos.' },
   // the results card: a guess at a time, a drag's slip, a sprint's splits, a Street X's clean exits
   'res.estimated': { en: '* Estimated: still racing when you finished.', es: '* Estimado: aún corría cuando usted terminó.' },
   'res.reaction': { en: 'Reaction', es: 'Reacción' },

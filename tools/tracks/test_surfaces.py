@@ -61,8 +61,8 @@ class Thing(dict):
     def __init__(self, name, kind, **o): super().__init__(o.pop('props', {})); self.name = name; self.type = kind; self.__dict__.update(o)
 
 
-def test_a_circuit_exported_again_keeps_its_ground(tmp_path):
-    """export_strip.py on a circuit made of its own centreline, Blender itself stood in for."""
+def exported(out, *more):
+    """What export_strip.py writes for a circuit made of its own centreline (and `more` things), Blender itself stood in for."""
     for name in ('bpy', 'mathutils', 'mathutils.geometry'): sys.modules.setdefault(name, types.ModuleType(name))
     sys.modules['mathutils'].Vector = lambda v: v
     sys.modules['mathutils.geometry'].interpolate_bezier = lambda *a: []
@@ -70,12 +70,15 @@ def test_a_circuit_exported_again_keeps_its_ground(tmp_path):
     line = Ob(splines=[Ob(type='POLY', use_cyclic_u=True, points=[Ob(co=Ob(x=x, y=y)) for x, y in pts])])
     at = [[0, 0, 0, pts[0][0]], [0, 0, 0, pts[0][1]], [0, 0, 0, 0]]
     things = [Thing('cota.centre', 'CURVE', data=line, props={'width': width}), Thing('route.lonestar_gp', 'CURVE', data=line),
-              Thing('cota.lobby', 'EMPTY', matrix_world=at, props={'h': 0}), Thing('cota.return', 'EMPTY', matrix_world=at)]
+              Thing('cota.lobby', 'EMPTY', matrix_world=at, props={'h': 0}), Thing('cota.return', 'EMPTY', matrix_world=at), *more]
     sys.modules['bpy'].data = Ob(collections={'Track.cota': None, 'Track.cota.Data': Ob(objects=Named((t.name, t) for t in things))})
     path = os.path.join(HERE, '..', 'blender', 'export_strip.py'); ns = {'__file__': path}
     with open(path, encoding='utf-8') as f: exec(compile(f.read(), path, 'exec'), ns)
     ns['export_track_glb'] = lambda tid, out_dir=None: 0
-    ns['export_track']('cota', str(tmp_path))
-    with open(tmp_path / 'cota.json', encoding='utf-8') as f: d = json.load(f)
-    g = sf.ground_of(pts, width, d['centre']['pts'])
+    ns['export_track']('cota', str(out))
+    with open(out / 'cota.json', encoding='utf-8') as f: return json.load(f)
+
+
+def test_a_circuit_exported_again_keeps_its_ground(tmp_path):
+    d = exported(tmp_path); g = sf.ground_of(*sf.load('cota'), d['centre']['pts'])
     assert d['ground'] == g and len(g['kerb'][0]) > 5 and list(d).index('ground') == list(d).index('centre') + 1

@@ -1,6 +1,7 @@
 /* What a car touches: its own size as a box against walls, other cars and houses, and one contact as everything that hears, shows or answers it reads it.
    Pure and in metres. A contact is a push out of the overlap along its normal, shared by weight, then friction along the surface of at most a share of
-   that push. Neither ever adds energy, so leaning on a wall costs what the rubbing costs and no more, and a heavy car shoves a light one. */
+   that push; and a car driven into something that does not give way digs into it. None of them ever adds energy, so leaning on a wall costs what the
+   rubbing costs and no more, and a heavy car shoves a light one. */
 import type { Params, Vehicle } from './physics';
 
 /** The box a car is to walls and other cars: half its length, and half its width at the tyres, in metres; and how far its axles are from its middle (hull.ts). */
@@ -20,6 +21,9 @@ export type Box = { x: number; z: number; h: number; v: number; hull: Hull; sx: 
 
 /** What comes back of a knock (of a lean nothing does, so a car can rest against a wall), and the friction of bodywork on a wall and on another car. */
 export const BOUNCE = .3, WALL_MU = .3, CAR_MU = .2;
+/** A knock into something that does not give way digs in: it takes off the car's speed along it what it is harder than DIGS (m/s), but no more than DEEP or, where that is more, DRAG of the speed the car is pushed off with. (A tail that swings into a wall hits it hard, and little
+ *  of the car is behind it.) With the rubbing alone a wall cost less than the brakes do: flat out along the outside one was the quicker way round one bend in six. */
+const DIGS = 2, DEEP = 4, DRAG = .7;
 /** Two faces this close to parallel (the sine of the angle) meet along their length and not at a corner, or a car lying flat along a wall would rock from end to end. */
 const FLAT = .08;
 /** A corner that catches this little (m) is brushed aside: it glances off a post, and off the joint in a wall it is leaning on. */
@@ -37,7 +41,7 @@ const clamp = (v: number, a: number, b: number): number => v < a ? a : v > b ? b
 const knock = (closing: number): number => clamp((closing - .5) / 1.5, 0, 1);
 
 /** Answer one contact at (px, pz) from the car's middle, its normal (nx, nz) toward the car, against something moving at (ovx, ovz) that gives way by
- *  `im` (1/kg; 0 for a wall). The push first and the friction from the slide that is left after it, so that each can only take energy away. Returns the
+ *  `im` (1/kg; 0 for a wall). The push first, the friction from the slide that is left after it, and what digging in takes from what is left then, so that each can only take energy away. Returns the
  *  closing speed, 0 when the two are already parting. The car's own velocities (u, v) follow with syncBody. */
 export function answer(V: Body, px: number, pz: number, nx: number, nz: number, mu: number, T: Touch, ovx = 0, ovz = 0, im = 0): number {
   const i1 = 1 / V.P.mass, iI = 1 / V.P.Iz, tx = -nz, tz = nx, rx = V.vx + V.w * pz - ovx, rz = V.vz - V.w * px - ovz, vn = rx * nx + rz * nz, vt = rx * tx + rz * tz;
@@ -45,6 +49,7 @@ export function answer(V: Body, px: number, pz: number, nx: number, nz: number, 
   const an = pz * nx - px * nz, at = pz * tx - px * tz;
   const J = -(1 + BOUNCE * knock(-vn)) * vn / (i1 + im + an * an * iI), Jt = clamp(-(vt + J * an * at * iI) / (i1 + im + at * at * iI), -mu * J, mu * J);
   T.jx = J * nx + Jt * tx; T.jz = J * nz + Jt * tz; V.vx += T.jx * i1; V.vz += T.jz * i1; V.w += (J * an + Jt * at) * iI;
+  if (!im && -vn > DIGS) { const along = V.vx * tx + V.vz * tz, most = Math.min(-vn - DIGS, Math.max(DEEP, DRAG * J * i1)), dug = clamp(along, -most, most); V.vx -= dug * tx; V.vz -= dug * tz; }
   T.hit = Math.max(T.hit, -vn); T.slide = Math.max(T.slide, Math.abs(vt)); T.x = V.x + px; T.z = V.z + pz;
   return -vn;
 }

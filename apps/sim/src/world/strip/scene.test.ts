@@ -87,9 +87,9 @@ describe('StripScene', () => {
     const { S } = setup(); const seen = new Set<string>(); for (const A of S.ais) { const { style } = (A.m as THREE.Object3D).userData.strip as { style: string }; seen.add(style); expect({ mass: A.mass, hull: A.hull }, `${A.kind}: ${style}`).toEqual(bodyOf(style)); }
     expect(seen.size).toBeGreaterThan(2); expect(bodyOf('truck')).not.toEqual(bodyOf('hatchback')); S.dispose();
   });
-  it('on a circuit each wheel of the player\'s car finds the ground that is there; the paddock is asphalt all over', async () => {
+  it('each wheel of the player\'s car finds the ground that is there, on a circuit and in the hub: its paddock is asphalt, and beside its roads there is grass', async () => {
     const { S, PV, car } = setup(); S.enter(PV, car); const on = (x: number, z: number, h = 0) => { resetVehicle(PV, x, z, h); S.sim.drive.ground(PV); return [...PV.on]; };
-    expect(on(400, 400)).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); await S.enterTrack('spa');
+    expect(on(HUB.spawn.x, HUB.spawn.z)).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); expect(on(400, 400)).toEqual(['grass', 'grass', 'grass', 'grass']); await S.enterTrack('spa');
     const t = readTrackSync('spa'), [a, b] = t.centre.pts, L = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, at = (right: number) => on(a[0] + t.offset[0] - tz * right, a[1] + t.offset[1] + tx * right, Math.atan2(tx, tz));
     expect(at(0)).toEqual(['asphalt', 'asphalt', 'asphalt', 'asphalt']); const beside = at(t.centre.width / 2 + 3); expect(beside.every(s => s !== 'asphalt')).toBe(true); expect(PV.ground.drag).toBeGreaterThan(0); expect(PV.ground.f).toBeLessThan(1);
     S.dispose();

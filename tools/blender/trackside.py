@@ -21,6 +21,9 @@ KERB_BLOCK = 1.5        # a kerb is red and white blocks this long...
 KERB_IN, KERB_OUT = 0.05, 0.9   # ...from this far inside the road's edge to this far outside it
 KERB_REACH = 0.3        # a kerb block or edge-line piece reaching further than this inside its own inner edge is left
                         # out: the inside of a bend tighter than it is wide folds it across the road, a kink cuts a chord
+FOLD_PTS = 15           # a barrier's pieces that cross within this many points: its line folds over itself (45 m of road)
+FOLD_END = 3.0          # a fold reaching further than this is the closed end of a barrier between a hairpin's two legs: it stays
+MIN_PIECE = 1.1         # a barrier's pieces are at least this long (1 m in the game's file, whose points are rounded to 0.1 m)
 MARSHAL_BACK = 3.0      # marshal posts stand this far behind the barrier
 TREE_CLEAR = 25.0       # no tree nearer the centreline than this
 K_SMOOTH = 6            # curvature averaged over 2 * 6 + 1 points (about 40 m)
@@ -131,13 +134,48 @@ class Grid:
         return math.sqrt(best)
 
 
+def crossing(a, b, c, d):
+    """Where the pieces a-b and c-d cross, or None."""
+    rx, ry = b[0] - a[0], b[1] - a[1]; sx, sy = d[0] - c[0], d[1] - c[1]; den = rx * sy - ry * sx
+    if abs(den) < 1e-9: return None
+    u = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den; v = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
+    return (a[0] + rx * u, a[1] + ry * u) if 0 < u < 1 and 0 < v < 1 else None
+
+def cut(P, i, j, x):
+    """What unfold puts in a loop's place: from point a up to point b of P, these points. Here none: the pieces that crossed at x become one."""
+    return i + 1, j + 1, []
+
+def drop(P, k):
+    """Takes the piece from point k to the next out of P: of the two points the one that is missed less (never an end of the line)."""
+    def missed(q):
+        a, b, p = P[q - 1], P[q + 1], P[q]; L = dist(a, b) or 1e-9
+        return abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / L
+    del P[min((q for q in (k, k + 1) if 0 < q < len(P) - 1), key=missed)]
+
+def unfold(P, corner=cut, join=drop, least=MIN_PIECE):
+    """A barrier's line (points that begin with x, y) without the loops it makes on the inside of a bend that is tighter
+    than the line is off the road's middle: a car sliding along the wall ran into them nose-on. The closed end of a
+    barrier between a hairpin's legs crosses itself too: that one stays, turned round. Then the pieces under `least` m go."""
+    P = list(P); i = 0
+    while i < len(P) - 3:
+        j = next((j for j in range(min(len(P) - 2, i + FOLD_PTS), i + 1, -1) if crossing(P[i], P[i + 1], P[j], P[j + 1])), None)
+        if j is None: i += 1; continue
+        x = crossing(P[i], P[i + 1], P[j], P[j + 1]); a, b, put = i + 1, j + 1, P[j:i:-1]
+        if max(dist(p, x) for p in put) <= FOLD_END: a, b, put = corner(P, i, j, x)
+        P[a:b] = put; i = max(0, a - FOLD_PTS)
+    while len(P) > 3:
+        k = min(range(len(P) - 1), key=lambda q: dist(P[q], P[q + 1]))
+        if dist(P[k], P[k + 1]) >= least: break
+        join(P, k)
+    return P
+
 def wall_run_idx(pts, closed, d, width):
     """The barrier runs at offset d as point indices. An offset point within width/2 + 2 of a centreline point is
     dropped. Near another part of the track (more than 15 points away: a crossing or a close approach) that opens the
     barrier, as it always has. Where only its own stretch of road is that near (the inside of a bend tighter than |d|
     folds the offset line back over the road) the run bridges the fold instead, straight from the last point before
     it to the first after it, when that chord keeps width/2 + 1 off every part of the centreline. So no barrier stands
-    on the road, and a fold leaves no hole a car fits through."""
+    on the road, and a fold leaves no hole a car fits through. What still folds further out is left out too (unfold)."""
     off = offset_polyline(pts, d, closed); n = len(pts); lim = width / 2 + 2; road = width / 2 + 1
     G = Grid([(p[0], p[1], j) for j, p in enumerate(pts)], cell=max(8.0, lim))
     far = [False] * n; own = [False] * n
@@ -152,9 +190,9 @@ def wall_run_idx(pts, closed, d, width):
                     else: own[i] = True
     keep = [not (far[i] or own[i]) for i in range(n)]
     order = list(range(n))
-    if closed:
-        if all(keep): return [(list(range(n)), True)]
-        start = keep.index(False); order = [(start + k) % n for k in range(n)]
+    clear = lambda ix, loop: [p[2] for p in unfold([(*off[i], i) for i in ix + ix[:loop]])][:-1 if loop else None]
+    if closed and all(keep): return [(clear(order, True), True)]
+    if closed: start = keep.index(False); order = [(start + k) % n for k in range(n)]
     runs = []; cur = []
     for i in order:
         if keep[i]: cur.append(i)
@@ -176,7 +214,7 @@ def wall_run_idx(pts, closed, d, width):
     if closed and bridge(groups[-1][-1], groups[0][0]):        # the hole that holds the first dropped point
         if len(groups) == 1: loop = True
         else: groups[0] = groups.pop() + groups[0]
-    return [(g, loop) for g in groups if len(g) >= 3]
+    return [(clear(g, loop), loop) for g in groups if len(g) >= 3]
 
 def clear_runs(P, closed, G, need):
     """The runs of polyline P whose points and segment middles all keep `need` off every point in G: [(indices, True)]

@@ -49,3 +49,15 @@ does it by itself.
 
 `ground_samples.py` reads the ground at 1,200 random points of every circuit from the polygons the builder draws, into
 `apps/sim/src/world/surface.samples.json`; `surface.test.ts` beside it holds the game's answer against them.
+
+## The walls
+
+    python3 tools/tracks/walls.py               # all ten; or name some
+    python3 tools/tracks/walls.py --check       # writes nothing, exits 1 when a wall crosses itself or has a piece under 1 m
+
+The barriers, and the walls cars run into, stand 4 m off the road's edge. On the inside of a bend tighter than that the
+line folds over itself, and a car sliding along the wall was stopped by the loop. The builder leaves the folds out
+(`unfold` in `tools/blender/trackside.py`); the circuits' models were built before it did, so a few barriers are still
+drawn with them. `walls.py` takes the folds out of `walls` in the game's files and leads the wall round what is drawn
+there, so that no car is seen more than about half a metre inside a barrier (the most is 0.7 m, at one place at the
+Nürburgring). `export_strip.py` does it by itself, and stops when a wall still crosses itself.

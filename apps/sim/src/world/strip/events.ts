@@ -11,10 +11,10 @@ import { raceCapS, type FailWhy, type Outcome } from '../raceResult';
 import { outOfTouch } from './fieldRules';
 import { GRID_LANE_M, GRID_PLACES, gridPlace, type GridPlace } from './grid';
 import { cpPoint, roadRoute, routePoint, routeProgress, type RoadData, type Route } from './routes';
-import { clearOf, snapToRoad, snapToRoute } from './reset';
+import { Leg, clearOf, snapToRoad, snapToRoute } from './reset';
 import { HUB, routeFor, trackLoaded, trackOfEvent } from './district';
 import { NEAR_M } from './nav';
-import { bankDrift, DRIFT_RANK, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftPlan, type DriftState } from './drift';
+import { bankDrift, bendAt, DRIFT_RANK, driftSeed, freshDrift, loseDrift, planAt, planDrift, slipAt, stepDrift, type DriftPlan, type DriftState } from './drift';
 import { GhostRecorder } from './ghost';
 import { cutsOf, Splits, type Secs } from './splits';
 import { bodyOf, makeAI, parkAI, zoneWallHash, type AI } from './ai';
@@ -158,8 +158,8 @@ export class EventRunner {
   active: ActiveEvent | null = null;
   /** ms: how far behind the clock the step being run is */
   private lag = 0;
-  /** the player's path since the last update: where the car was last seen, the seconds its steps covered, the gates it went over; how far along it is for the exits; its throttle on the grid */
-  private readonly at = { x: 0, z: 0 }; private tau = 0; private readonly hits: { s: number; tau: number; lap: boolean; mark?: Slip['marks'][number] }[] = []; private sx = 0; private thr = 0;
+  /** the player's path since the last update: where the car was last seen, the seconds its steps covered, the gates it went over; how far along it is for the exits; its throttle on the grid; the leg of the circuit it is on, for R */
+  private readonly at = { x: 0, z: 0 }; private tau = 0; private readonly hits: { s: number; tau: number; lap: boolean; mark?: Slip['marks'][number] }[] = []; private sx = 0; private thr = 0; private readonly leg = new Leg();
   constructor(public PV: Vehicle, public ais: AI[], public fx: EventFx, public playerParams: () => Params, public roads: () => RoadData[] = () => HUB.roads, /** what the rivals' wheels stand on, as the player's do (sim.ts) */ private ground: () => GroundMap | null = () => null) {}
 
   /** `round`: which rivals a drift meets (the same ones, sliding the same, until it changes); `slot`: the grid place of a solo race (the best run's, so that the two compare; none: any). */
@@ -253,7 +253,7 @@ export class EventRunner {
   }
   /** After each physics step of the player's car; `hit`: the hardest contact in it, m/s. */
   postStep(dt: number, hit = 0): void {
-    const a = this.active, PV = this.PV; if (!a) return;
+    const a = this.active, PV = this.PV; this.leg.step(PV, this.roads()); if (!a) return;
     if (a.state === 'count') { PV.u = PV.v = PV.w = PV.vx = PV.vz = 0; PV.x = a.startX != null ? a.startX : (a.startX = PV.x); PV.z = a.startZ != null ? a.startZ : (a.startZ = PV.z); a.startH ??= PV.h; return; }
     if (a.type === 'drag' && a.state === 'race') {
       const d = a.drag; PV.h = d.dir; PV.v = 0; PV.w = 0; PV.vx = d.fwd[0] * PV.u; PV.vz = d.fwd[1] * PV.u;
@@ -434,12 +434,12 @@ export class EventRunner {
   /** A drift, each physics step: what the slide gains along the route (drift.ts). Per step, so that no frame rate changes a score. */
   private slide(dt: number, hit: number): void {
     const a = this.active!, PV = this.PV, D = a.drift, fx = this.fx, { s } = routeProgress(a.route, PV.x, PV.z, a.pS, 6), p = routePoint(a.route, s);
-    const what = stepDrift(D, { s, u: PV.u, vs: PV.vx * p.tx + PV.vz * p.tz, beta: PV.beta, hit, moved: Math.hypot(PV.vx, PV.vz) * dt }, dt);
+    const what = stepDrift(D, { s, u: PV.u, vs: PV.vx * p.tx + PV.vz * p.tz, beta: PV.beta, bend: bendAt(a.route, s), hit, moved: Math.hypot(PV.vx, PV.vz) * dt }, dt);
     if (what === 'crash') { this.loseChain(); fx.banner('Crash: drift lost', true); fx.sfx('no'); }
     else if (what === 'bank' && D.lastBank) { fx.sfx('ok'); fx.banner('+' + D.lastBank.toLocaleString('en-US') + (D.lastMult > 1 ? '  x' + D.lastMult : '')); }
   }
   /** The chain that is on is worth nothing (a wall, R), nor is it in the sectors it was counted into on the way. */
-  private loseChain(): void { const { drift: D, splits } = this.active!; D.cur = 0; D.mult = 1; D.dT = 0; splits.lose(D.score); }
+  private loseChain(): void { const { drift: D, splits } = this.active!; loseDrift(D); splits.lose(D.score); }
   private updateDrag(dt: number, end: number | null): void {
     const a = this.active!, d = a.drag, PV = this.PV, fx = this.fx, p0 = d.p0!;
     const s = this.dragS(PV.x, PV.z); a.pS = s;
@@ -501,7 +501,7 @@ export class EventRunner {
   }
   quit(): void { this.cleanup(); this.toRoad(); }
   /** With no event on: onto the nearest road, with room to every car around it (reset.ts). */
-  toRoad(): void { snapToRoad(this.PV, this.roads(), this.room(this.ais.filter(A => !A.parked))); }
+  toRoad(): void { snapToRoad(this.PV, this.roads(), this.room(this.ais.filter(A => !A.parked)), this.leg); }
   /** Where the player's car has room to stand, among the walls and these cars. */
   private room(others: readonly AI[]): (x: number, z: number, h: number) => boolean { return clearOf(this.PV.P.hull, zoneWallHash(), others); }
 }
