@@ -143,8 +143,8 @@ describe.concurrent('a race between people is settled by what was seen of it', (
       if (!did.has(bo)) { if (el < T - 2) pose(bo, goAt, el, T - .05); else if (el > T + 3) { did.add(bo); pose(bo, goAt, T - .05, T - .05); bosWord = finish(bo, 1, T - .05); } }
       if (!did.has(cy)) { if (el < T + .2) pose(cy, goAt, el, T + .2); else { did.add(cy); pose(cy, goAt, T + .2, T + .2); cy.s.close(); } }
     });
-    const { last } = await closed, rows = last!.rows.map(x => [x.name, x.pos, x.time === null ? null : Math.round(x.time * 100) / 100]);
-    expect(rows).toEqual([['Bo', 1, Math.round((T - .05) * 100) / 100], ['Ana', 2, Math.round(T * 100) / 100], ['Cy', 3, Math.round((T + .2) * 100) / 100]]);
+    const rows = (await closed).last!.rows; expect(rows.map(x => [x.name, x.pos])).toEqual([['Bo', 1], ['Ana', 2], ['Cy', 3]]);
+    for (const [i, time] of [T - .05, T, T + .2].entries()) expect(Math.abs(rows[i].time! - time)).toBeLessThan(.02); // the server reads the line to half a metre: some 6 ms at this speed
     expect(await bosWord).toMatchObject({ ok: true });
     // Ana claims the same race again, faster: she is told what is on record, and the result stands
     const again = await finish(ana, 1, T - 1); expect(again).toMatchObject({ ok: true, again: true, row: { name: 'Ana', pos: 2 } }); expect(again.row.time).toBeCloseTo(T, 2);
