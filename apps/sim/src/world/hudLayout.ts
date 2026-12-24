@@ -231,6 +231,12 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
   return out;
 }
 
+/** Of the `places` the same words may go to, the first that covers nothing; else the one that covers least, of other `words` before of the `marks`. */
+export function freest(places: readonly Box[], words: readonly Box[], marks: readonly Box[] = []): Box {
+  const over = (a: number, w: number, b: number, v: number): number => Math.max(0, Math.min(a + w, b + v) - Math.max(a, b)), cover = (p: Box, all: readonly Box[]): number => all.reduce((s, t) => s + over(p.x, p.w, t.x, t.w) * over(p.y, p.h, t.y, t.h), 0);
+  const cost = places.map(p => 1e3 * cover(p, words) + cover(p, marks)); return places[cost.indexOf(Math.min(...cost))];
+}
+
 /** Words side by side on the big map (each portal's name, and its list of races), their middles at `x`: `parts` joined on one line where that keeps `gap` clear of the next one's; of two that would meet
  *  the wider takes two lines, broken where they are shortest. `width`: of a line, in the units of `x`. */
 export function sideBySide(row: readonly { x: number; parts: readonly string[] }[], join: string, width: (line: string) => number, gap: number): string[][] {

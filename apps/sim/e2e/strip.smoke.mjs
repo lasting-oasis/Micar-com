@@ -141,6 +141,8 @@ try {
     const a = h.getBoundingClientRect(), b = c.getBoundingClientRect(); return { clear: a.top >= b.bottom, whole: h.scrollWidth <= h.clientWidth, txt: h.innerText };
   }, null, { timeout: 20000 }).then(h => h.jsonValue());
   ok(lines.clear && lines.whole && /hand ?brake/i.test(lines.txt) && !/nitrous/i.test(lines.txt), `the first controls can be read, under the car panel, and name no bottle the rental does not have (${lines.txt.slice(0, 60)}…)`);
+  const gauge = want => g.waitForFunction(v => getComputedStyle(document.querySelector('[data-car-box]')).visibility === v, want, { timeout: 15000 }).then(() => true, () => false);
+  await g.keyboard.press('KeyM'); const away = await gauge('hidden'); await g.keyboard.press('KeyM'); ok(away && await gauge('visible'), 'the fuel gauge makes room for the big map, and is back when it closes');
   ok(await G(() => window.__micar.startEvent('royal_drag')), 'started the guest drag (royal_drag)');
   await g.setViewportSize({ width: 480, height: 270 });
   await g.waitForTimeout(1000);

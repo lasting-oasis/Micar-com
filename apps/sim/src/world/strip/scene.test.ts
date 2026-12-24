@@ -28,6 +28,7 @@ const { StripScene, STRIP_SPAWN, READ_S, AGAIN_MS } = await import('./scene');
 const { SILENT_MS } = await import('./download');
 const { LOAD_TIMEOUT_MS } = await import('../race');
 const { bannerMs } = await import('../driveUi');
+const { hits } = await import('../hudLayout');
 const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
 const { roadRoute, routePoint } = await import('./routes');
@@ -417,6 +418,26 @@ describe('StripScene', () => {
       const g = new Proxy(o, { get: (_t, k: string) => k === 'translate' ? (a: number) => { if (!ox) ox = a; } : k === 'scale' ? (a: number) => { sc = a; } : k === 'measureText' ? (t: string) => ({ width: t.length * 6 / sc }) : k === 'strokeText' ? (t: string) => { edge = t; } : k === 'fillText' ? (t: string, at: number) => { if (edge !== t) bare.push(t); if (t.includes('©')) return; said++; const m = ox + at * sc, hw = t.length * 3; if (m - hw < 0 || m + hw > w) cut.push(`${t} at ${(m - hw).toFixed(0)} to ${(m + hw).toFixed(0)} of ${w}`); } : k in o ? o[k] : () => {}, set: (_t, k: string, v) => { o[k] = v; return true; } });
       S.drawMapInto(g as unknown as CanvasRenderingContext2D, w, h); expect(cut).toEqual([]); expect(bare).toEqual([]); expect(said).toBeGreaterThanOrEqual(3); // (the chosen portal's two and the rival's)
     }
+    S.dispose();
+  });
+  it('nor do the rivals\' names, wherever they drive: not into each other, into the map\'s credit or the chosen portal\'s words; and they keep to the map', () => {
+    let lang: 'en' | 'es' = 'en', n = 0; const { S, PV, car } = setup({ stage: () => 5, lang: () => lang }), bad = new Set<string>(); S.enter(PV, car); S.toggleMap(true); S.mapSel = S.mapItems().findIndex(i => i.ev?.id === 'royal_drag'); const R = S.ais.filter(A => A.kind === 'rival'), loop = roadRoute(HUB.roads[0]); expect(R).toHaveLength(3); for (const A of S.ais) if (A.kind !== 'rival') A.parked = true;
+    for (lang of ['en', 'es'] as const) for (const [w, h] of [[844, 286], [640, 256], [390, 740], [360, 500], [1280, 616]] as const) for (let s = 0; s < loop.len; s += 13) for (const gap of [0, 9, 26, 44]) { // each with the longest name of a goal
+     
+      R.forEach((A, i) => { const p = routePoint(loop, (s + i * gap) % loop.len); Object.assign(A, { x: p.x, z: p.z, parked: false }); A.trip = { ...A.trip!, to: 'suzuka' }; }); const o: Record<string, unknown> = {}, said: { t: string; x: number; y: number; w: number; h: number }[] = []; let k = [1, 0, 0], panel = [0, 0]; const keep: number[][] = [];
+      const px = () => Number(/([\d.]+)px/.exec(String(o.font))![1]), wide = (t: string) => t.length * px() * .5;
+      S.drawMapInto(new Proxy(o, { get: (_t, q: string) => q === 'measureText' ? (t: string) => ({ width: wide(t) }) : q === 'fillText' ? (t: string, x: number, y: number) => { said.push({ t, x: k[1] + k[0] * (x - wide(t) / 2), y: k[2] + k[0] * (y - .72 * px()), w: k[0] * wide(t), h: k[0] * .92 * px() }); } : q === 'fillRect' ? (x: number, _y: number, ww: number) => { if (ww > 100) panel = [k[1] + k[0] * x, k[1] + k[0] * (x + ww)]; }
+        : q === 'save' ? () => { keep.push(k); } : q === 'restore' ? () => { k = keep.pop()!; } : q === 'translate' ? (x: number, y: number) => { k = [k[0], k[1] + k[0] * x, k[2] + k[0] * y]; } : q === 'scale' ? (f: number) => { k = [k[0] * f, k[1], k[2]]; } : q in o ? o[q] : () => {}, set: (_t, q: string, v) => { o[q] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h);
+      const names = said.filter(q => R.some(A => q.t.startsWith(A.name + ' '))); if (names.length !== 3) bad.add(`${names.length} names on ${w}x${h}`); n++;
+      names.forEach((a, i) => { if (a.x < panel[0] || a.x + a.w > panel[1]) bad.add(`${a.t} is over the map's edge on ${w}x${h}`); for (const b of said) if (b !== a && !names.slice(0, i + 1).includes(b) && hits(a, b)) bad.add(`"${a.t}" on "${b.t}", ${w}x${h}, ${s} m, ${gap} m apart`); });
+    }
+    expect(n).toBeGreaterThan(5000); expect([...bad].slice(0, 8)).toEqual([]); S.dispose();
+  });
+  it('and the driver finds themself on it: the arrow is never less than 18 px long, not on a circuit of seven kilometres either', async () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); S.toggleMap(true); const arrow = (w: number, h: number): number => { let k = 1, long = 0; const keep: number[] = [], o: Record<string, unknown> = {}; let at: number[] = [];
+      S.drawMapInto(new Proxy(o, { get: (_t, q: string) => q === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : q === 'save' ? () => { keep.push(k); } : q === 'restore' ? () => { k = keep.pop()!; } : q === 'scale' ? (f: number) => { k *= f; } : q === 'rotate' ? () => { at = []; long = -1; } : (q === 'moveTo' || q === 'lineTo') ? (_x: number, y: number) => { if (long === -1) at.push(y * k); } : q === 'closePath' ? () => { if (long === -1) long = Math.max(...at) - Math.min(...at); } : q in o ? o[q] : () => {}, set: (_t, q: string, v) => { o[q] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h); return long; };
+    for (const [w, h] of [[844, 286], [360, 500], [1920, 900]] as const) expect(arrow(w, h), `the city, ${w}x${h}`).toBeGreaterThanOrEqual(17.99);
+    await S.enterTrack('spa'); S.toggleMap(true); for (const [w, h] of [[844, 286], [360, 500], [1920, 900]] as const) { const a = arrow(w, h); expect(a, `a circuit, ${w}x${h}`).toBeGreaterThanOrEqual(17.99); expect(a).toBeLessThan(60); }
     S.dispose();
   });
   it('nor do the portals\' names and lists of races run into each other, at any stage, in either language, on any page; no word of them is lost', () => {

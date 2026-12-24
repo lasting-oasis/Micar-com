@@ -1863,7 +1863,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
     const c = s.drivingCarId && s.playerId ? s.gameState?.players?.[s.playerId]?.inventory.find(x => x.id === s.drivingCarId) : null;
     return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}|${c.rental ? 1 : ''}|${c.testCar ? 1 : ''}` : '';
   });
-  const inStrip = useDriveUi(s => s.district === 'strip');
+  const inStrip = useDriveUi(s => s.district === 'strip'), mapOpen = useDriveUi(s => s.mapOpen);
   const { refuel } = useGameStore.getState();
 
   // the car panel starts as a small fuel pill; a tap opens the full card (name, specs, speed) and another closes it
@@ -1888,7 +1888,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
       )}
       {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot(page, hands), minHeight: messageH(page, hands) }}>{t(lang, 'fuel.deliver')}</button>}
       {drivingCarId && drivingFuel !== null && !quiet && (
-        <div data-car-box className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page) } : undefined}>
+        <div data-car-box className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page), visibility: mapOpen ? 'hidden' : undefined } : undefined}>{/* (it would lie over the big map; hidden and not gone, as the arrow's place is measured by it) */}
           {carOpen ? (
             <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label={t(lang, 'fuel.hide')} className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
               {drivingCar && (

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { DRIVE_STRINGS } from './strings/drive';
-import { HELP, WIDE, centreRegion, goalFoot, helpBox, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, sideBySide, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
+import { HELP, WIDE, centreRegion, freest, goalFoot, helpBox, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, sideBySide, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
 import { raceLayout } from './raceHud';
 import { DEFAULTS, keyLabel, padLabel } from './bindings';
 import { helpLine } from './words';
@@ -85,6 +85,15 @@ describe('the driving screen on a phone: nothing covers the road ahead, nothing 
   it('says what the race asks for on the grid wherever there is room: on every phone on its side, and on one of 844 upright', () => {
     for (const [W, H] of [...LAND, [390, 844] as [number, number]]) for (const event of ['lap', 'drift', 'drag'] as const) for (const sticks of YN) for (const gears of YN)
       expect(goalFoot({ W, H }, { sticks, gears, nos: true, drift: event !== 'drag' }, event), `${W}x${H} ${event}`).not.toBeNull();
+  });
+});
+
+describe('a place for words that may go to more than one', () => {
+  const b = (x: number, y: number) => ({ x, y, w: 10, h: 4 });
+  it('the first that covers nothing, else the one that covers least, and words before marks', () => {
+    expect(freest([b(0, 0), b(0, 10)], [])).toEqual(b(0, 0)); expect(freest([b(0, 0), b(0, 10), b(0, 20)], [b(5, 2)])).toEqual(b(0, 10)); expect(freest([b(0, 0), b(0, 10)], [b(10, 0)])).toEqual(b(0, 0)); // side by side is not over it
+    expect(freest([b(0, 0), b(0, 10)], [b(1, 0), b(8, 10)])).toEqual(b(0, 10)); expect(freest([b(0, 0), b(0, 10)], [b(9, 0), b(9, 3), b(9, 10)])).toEqual(b(0, 10));
+    expect(freest([b(0, 0), b(0, 10)], [b(9, 0)], [b(0, 10)])).toEqual(b(0, 10)); expect(freest([b(0, 0), b(0, 10)], [], [b(1, 0), b(8, 10)])).toEqual(b(0, 10));
   });
 });
 

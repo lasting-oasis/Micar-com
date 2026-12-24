@@ -32,7 +32,8 @@ import { nearestRoadPoint, routePoint, type Pt, type RoadData, type Route } from
 import { clearOf } from './reset';
 import { RacerField } from './field';
 import type { Look } from './fieldRules';
-import { sideBySide } from '../hudLayout';
+import { freest, sideBySide } from '../hudLayout';
+import type { Box } from '../raceHud';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
@@ -768,9 +769,15 @@ export class StripScene {
     const PV = this.PV, st = this.stage(), z = this.zone;
     const b = zoneBounds(z), M = 40, bw = b.maxX - b.minX + 2 * M, bh = b.maxZ - b.minZ + 2 * M;
     const sc = Math.min(w / bw, h / bh);
-    const px = (n: number) => n / sc, ox = (w - bw * sc) / 2 - (b.minX - M) * sc; g.save(); g.textBaseline = 'alphabetic'; g.translate(ox, (h - bh * sc) / 2 - (b.minZ - M) * sc); g.scale(sc, sc);
-    /** words on the map, round x: edged in the dark, as they may lie on a road, and inside the screen */
-    const words = (text: string, x: number, y: number): void => { const half = g.measureText(text).width / 2, lo = px(6 - ox) + half, hi = px(w - 6 - ox) - half; g.textAlign = 'center'; g.strokeStyle = 'rgba(5,7,10,.85)'; g.lineWidth = px(3); const at = clamp(x, lo, Math.max(lo, hi)); g.strokeText(text, at, y); g.fillText(text, at, y); };
+    const px = (n: number) => n / sc, ox = (w - bw * sc) / 2 - (b.minX - M) * sc, oy = (h - bh * sc) / 2 - (b.minZ - M) * sc; g.save(); g.textBaseline = 'alphabetic'; g.translate(ox, oy); g.scale(sc, sc);
+    // what a rival's name keeps clear of: words, and what is above and below the map; and as well as it can of the squares, the dots and the arrow
+    const CREDIT = '11px ' + MAP_FONT, taken: Box[] = [b.minZ - M - 999, b.maxZ + M].map(y => ({ x: b.minX - M, y, w: bw, h: 999 })), marks: Box[] = [], mark = (x: number, y: number, r: number): void => { marks.push({ x: x - r, y: y - r, w: 2 * r, h: 2 * r }); };
+    g.font = CREDIT; { const long = px(g.measureText(OSM_CREDIT).width); taken.push({ x: px(w / 2 - ox) - long / 2, y: px(h - 18 - oy), w: long, h: px(13) }); }
+    /** words on the map, round x: edged in the dark, as they may lie on a road, and inside it (inside the screen, where they are longer than the map is wide); of several heights at the freest */
+    const words = (text: string, x: number, ...ys: number[]): void => {
+      const long = g.measureText(text).width, half = long / 2, fits = long <= bw - px(12), lo = (fits ? b.minX - M + px(6) : px(6 - ox)) + half, hi = (fits ? b.maxX + M - px(6) : px(w - 6 - ox)) - half, at = clamp(x, lo, Math.max(lo, hi));
+      const q = freest(ys.map(y => ({ x: at - half, y: y - px(9), w: long, h: px(12) })), taken, marks), y = q.y + px(9); taken.push(q); g.textAlign = 'center'; g.strokeStyle = 'rgba(5,7,10,.85)'; g.lineWidth = px(3); g.strokeText(text, at, y); g.fillText(text, at, y);
+    };
     g.fillStyle = '#1b2a1b'; g.fillRect(b.minX - M, b.minZ - M, bw, bh);
     g.strokeStyle = 'rgba(200,205,215,.8)'; g.lineJoin = 'round';
     for (const r of zoneRoads(z)) {
@@ -782,12 +789,12 @@ export class StripScene {
     const sel = this.mapOpen ? this.mapItems()[this.mapSel] : undefined;
     if (z.kind === 'hub') {
       g.fillStyle = ACCENT;
-      for (const m of this.markers) { if (m.kind !== 'portal') continue; const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 22 : 14; g.fillRect(m.x - r / 2, m.z - r / 2, r, r); }
+      for (const m of this.markers) { if (m.kind !== 'portal') continue; const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 22 : 14; g.fillRect(m.x - r / 2, m.z - r / 2, r, r); mark(m.x, m.z, r / 2); }
     }
     if (sel?.goal === 'warmup') { g.fillStyle = CHROME; g.beginPath(); g.arc(WARM.START.x, WARM.START.z, 9, 0, 7); g.fill(); }
     for (const m of this.hudMarkers()) {
       if (m.ev.stage > st) continue; const hot = !!sel && sel.ev === m.ev;
-      g.fillStyle = EV_COL[m.ev.type]; g.beginPath(); g.arc(m.x, m.z, hot ? 16 : 10, 0, 7); g.fill();
+      g.fillStyle = EV_COL[m.ev.type]; g.beginPath(); g.arc(m.x, m.z, Math.max(hot ? 16 : 10, px(hot ? 8 : 5)), 0, 7); g.fill();
       if (hot && trackLoaded(trackOfEvent(m.ev.id))) { const r = routeFor(m.ev.id); g.strokeStyle = EV_COL[m.ev.type]; g.lineWidth = 6; g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); if (r.loop) g.closePath(); g.stroke(); }
     }
     const gps = this.gpsTarget;
@@ -800,11 +807,12 @@ export class StripScene {
         g.fillStyle = 'rgba(223,231,242,.8)'; set(`600 ${px(10)}px `, 1, ' · ', ' · ').forEach((lines, i) => lines.forEach((s, n) => words(s, row[i].x, z + row[i].r + px(13 + 11 * n))));
       }
     }
-    for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); if (c.kind === 'rival' && c.trip) { g.font = `600 ${px(11)}px ` + MAP_FONT; words(c.name + ' ' + this.bound(c), c.x, c.z + 7 + px(14)); } }
-    g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();
+    const k = Math.max(1, px(.75)), dot = Math.max(7, px(4)), seen = this.ais.filter(c => !c.parked && c.kind !== 'traffic'); mark(PV.x, PV.z, 12 * k); for (const c of seen) { mark(c.x, c.z, dot); g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, dot, 0, 7); g.fill(); } // the arrow 18 px long at least, on a circuit of kilometres too
+    for (const c of seen) if (c.kind === 'rival' && c.trip) { const under = c.z + dot + px(14), over = c.z - dot - px(8); g.fillStyle = TUBE_BLUE; g.font = `600 ${px(11)}px ` + MAP_FONT; words(c.name + ' ' + this.bound(c), c.x, ...[0, 7, 14, 21, 28, 35, 42].flatMap(n => [under + px(n), over - px(n)])); }
+    g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.scale(k, k); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();
     g.restore();
     // the circuits and the hub are drawn from OpenStreetMap data (ODbL): credited on the map in both zones
-    g.save(); g.font = '11px ' + MAP_FONT; g.fillStyle = 'rgba(223,231,242,.8)'; g.strokeStyle = 'rgba(5,7,10,.7)'; g.lineWidth = 3; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    g.save(); g.font = CREDIT; g.fillStyle = 'rgba(223,231,242,.8)'; g.strokeStyle = 'rgba(5,7,10,.7)'; g.lineWidth = 3; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'bottom';
     g.strokeText(OSM_CREDIT, w / 2, h - 6); g.fillText(OSM_CREDIT, w / 2, h - 6); g.restore();
   }
 

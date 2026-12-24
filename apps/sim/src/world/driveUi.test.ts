@@ -81,6 +81,9 @@ describe('the row under the fuel gauge', () => {
     const idle = { loading: false, prompt: '' }, ring = { loading: true, prompt: '[Enter] Back to the paddock' };
     expect([80, 3, 2, 0].map(f => rowTaken(idle, true, f))).toEqual([false, false, true, true]); expect(rowTaken(ring, true, 80)).toBe(true); expect([rowTaken(ring, false, 80), rowTaken(idle, false, 0)]).toEqual([false, false]);
   });
+  it('the gauge is not seen while the big map is open, whose upper edge it would cover; it keeps its place, by which the arrow finds its own', () => {
+    const app = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8'), box = app.slice(app.lastIndexOf('<div', app.indexOf('data-car-box')), app.indexOf('data-car-panel')); expect(app).toContain('mapOpen = useDriveUi(s => s.mapOpen)'); expect(box).toContain("visibility: mapOpen ? 'hidden' : undefined");
+  });
   it('a desktop has room below: the arrow and the controls line go under whatever stands there, for the page measures the gauge with it', () => {
     const app = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8'), box = app.slice(app.indexOf('data-car-box'), app.indexOf('{/* Denied toast */}'));
     expect(app.split('data-car-box')).toHaveLength(2); for (const s of ["t(lang, 'fuel.station')", "t(lang, 'fuel.out')", "t(lang, 'fuel.deliver')", 'data-car-panel']) expect(box, s).toContain(s); expect(layer).toContain("document.querySelector('[data-car-box]')");
