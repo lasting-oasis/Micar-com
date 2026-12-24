@@ -78,9 +78,14 @@ const brakeAcc = new Float64Array(4);
 /** Each wheel's brake and rolling-resistance limit this substep, N m s. */
 const brakeLim = new Float64Array(4);
 const diffAcc = new Float64Array(2);
-let clutchAcc = 0;
-let ratchetAcc = 0;
-let centreAcc = 0;
+/** ...and how much of that limit a brake may use and still count as holding its wheel (heldStill). */
+const brakeSpare = new Float64Array(4);
+/** Which wheels a brake is holding still now, a bit each (wheel i: 1 << i). Only solveBrake changes what it says. */
+let held = 0;
+// These three in an array, not in variables of the module: a compiler may box a module's number anew on every write, and
+// the constraint passes write them some hundred times a step.
+const acc = new Float64Array(3);
+const CLUTCH = 0, RATCHET = 1, CENTRE = 2;
 // The shift in progress this substep: 0 none, 1 still in the old gear, 2 in the new; and the seconds left in that phase.
 let shiftPhase = 0;
 let shiftLeft = 0;
@@ -157,7 +162,7 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
   // 5. The constraints, by sequential impulses. The brakes go first in every pass, so that from the first pass on it
   // is known which wheels a brake is holding: to the other constraints such a wheel is immovable (its brake takes
   // whatever they push it with, up to its torque), and each of them hands its push straight to that brake.
-  clutchAcc = 0; ratchetAcc = 0; centreAcc = 0; diffAcc[0] = 0; diffAcc[1] = 0;
+  acc[CLUTCH] = 0; acc[RATCHET] = 0; acc[CENTRE] = 0; diffAcc[0] = 0; diffAcc[1] = 0;
   // Rolling resistance acts on the wheel (the tyre's hysteresis) and reaches the car through the tyre's force. It is
   // friction, so it is solved with the brake as one limit (DESIGN.md 3): all of it against a rolling wheel, as much as
   // stops a slowing one and no more, nothing on a wheel at rest. The ground under the wheel scales it.
@@ -167,7 +172,17 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
     const brake = s.wheelBrake[i] > 0 ? s.wheelBrake[i] : 0;
     brakeAcc[i] = 0;
     brakeLim[i] = (brake + roll) * h;
+    brakeSpare[i] = brakeLim[i] * SATURATED;
   }
+  held = 0;
+  for (let i = 0; i < 4; i++) if (brakeLim[i] > 0 && brakeSpare[i] > 0) held |= 1 << i;
+  // What the clutch and the coupling move when no wheel is held: the same all through the passes.
+  const overEta = 1 / eta;
+  let sumW2 = 0;
+  for (let i = 0; i < 4; i++) sumW2 += weight[i] * weight[i] * invJ[i];
+  const clutchGive = G * G * sumW2;
+  const kDrive = invIe + clutchGive * eta, kOver = invIe + clutchGive / eta;
+  const kCentre = 0.25 * (radius[0] * radius[0] * (invJ[0] + invJ[1]) + radius[2] * radius[2] * (invJ[2] + invJ[3]));
   const frontDiff = d.layout !== 'RWD' && d.diffFront.kind !== 'open';
   const rearDiff = d.layout !== 'FWD' && d.diffRear.kind !== 'open';
   // An electronic coupling opens while ABS works, so that the axles can turn at the speeds their own grip allows; a
@@ -177,17 +192,17 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
   // The coupling's limit as a force at the road (solveCentre works in road speed): its torque at the axle it feeds.
   const centreLimit = coupled ? d.centre.lockTorque / (front > 0.5 ? radius[2] : radius[0]) * h : 0;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const c0 = clutchAcc, r0 = ratchetAcc, q0 = centreAcc, d0 = diffAcc[0], d1 = diffAcc[1];
+    const c0 = acc[CLUTCH], r0 = acc[RATCHET], q0 = acc[CENTRE], d0 = diffAcc[0], d1 = diffAcc[1];
     const b0 = brakeAcc[0], b1 = brakeAcc[1], b2 = brakeAcc[2], b3 = brakeAcc[3];
     for (let i = 0; i < 4; i++) if (brakeLim[i] > 0) solveBrake(w, i, brakeLim[i]);
-    if (mode === LOCK) solveClutch(s, G, invIe, eta, limit);
+    if (mode === LOCK) solveClutch(s, G, invIe, eta, overEta, kDrive, kOver, limit);
     if (!electric && mode !== SHIFT) solveRatchet(s, invIe);
     if (frontDiff) solveDiff(w, 0, diffLock(d.diffFront, axleTorque(0, mode, G, eta, front, coupled, h)) * h);
     if (rearDiff) solveDiff(w, 1, diffLock(d.diffRear, axleTorque(1, mode, G, eta, front, coupled, h)) * h);
-    if (coupled) solveCentre(w, centreLimit);
+    if (coupled) solveCentre(w, kCentre, centreLimit);
     if (pass + 1 < MIN_PASSES) continue;
-    let moved = change(clutchAcc, c0);
-    moved = wider(moved, change(ratchetAcc, r0)); moved = wider(moved, change(centreAcc, q0));
+    let moved = change(acc[CLUTCH], c0);
+    moved = wider(moved, change(acc[RATCHET], r0)); moved = wider(moved, change(acc[CENTRE], q0));
     moved = wider(moved, change(diffAcc[0], d0)); moved = wider(moved, change(diffAcc[1], d1));
     moved = wider(moved, change(brakeAcc[0], b0)); moved = wider(moved, change(brakeAcc[1], b1));
     moved = wider(moved, change(brakeAcc[2], b2)); moved = wider(moved, change(brakeAcc[3], b3));
@@ -217,8 +232,8 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
   }
 
   s.engineTorque = T;
-  s.clutchTorque = mode === LOCK ? clutchAcc / h : mode === FLUID ? pump : mode === SHIFT ? hold * T : 0;
-  s.clutchLocked = mode === LOCK && !(Math.abs(clutchAcc) >= limit * SATURATED) ? 1 : 0;
+  s.clutchTorque = mode === LOCK ? acc[CLUTCH] / h : mode === FLUID ? pump : mode === SHIFT ? hold * T : 0;
+  s.clutchLocked = mode === LOCK && !(Math.abs(acc[CLUTCH]) >= limit * SATURATED) ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------ the car's numbers, once a substep */
@@ -466,17 +481,19 @@ function bookEnergy(s: VehicleState, e: EngineModel, T: number, th: number, wE: 
  * engine drives and its inverse on the overrun, so the box loses power whichever way it flows. Because eff changes at
  * L = 0 the solve is piecewise: if the step would carry L across zero, the rest of it is solved on the other side.
  */
-function solveClutch(s: VehicleState, G: number, invIe: number, eta: number, limit: number): void {
+function solveClutch(s: VehicleState, G: number, invIe: number, eta: number, overEta: number, kDriveFree: number, kOverFree: number, limit: number): void {
   const w = s.wheelOmega;
-  const wd = weight[0] * w[0] + weight[1] * w[1] + weight[2] * w[2] + weight[3] * w[3];
+  const a0 = weight[0], a1 = weight[1], a2 = weight[2], a3 = weight[3];
+  const wd = a0 * w[0] + a1 * w[1] + a2 * w[2] + a3 * w[3];
   const C = s.engineOmega - G * wd;
-  // A held wheel does not move under the clutch (its brake takes the push), so it adds nothing to the give.
-  let sumW2 = 0;
-  for (let i = 0; i < 4; i++) sumW2 += weight[i] * weight[i] * loose(i);
-  const g2 = G * G * sumW2;
-  const kDrive = invIe + g2 * eta, kOver = invIe + g2 / eta;
+  let kDrive = kDriveFree, kOver = kOverFree;
+  if (held !== 0) {
+    // A held wheel does not move under the clutch (its brake takes the push), so it adds nothing to the give.
+    const g2 = G * G * (a0 * a0 * loose(0) + a1 * a1 * loose(1) + a2 * a2 * loose(2) + a3 * a3 * loose(3));
+    kDrive = invIe + g2 * eta; kOver = invIe + g2 / eta;
+  }
   if (!(kDrive > 0)) return;
-  const old = clutchAcc;
+  const old = acc[CLUTCH];
   let next: number;
   if (old > 0 || (old === 0 && C >= 0)) {
     next = old + C / kDrive;
@@ -487,10 +504,10 @@ function solveClutch(s: VehicleState, G: number, invIe: number, eta: number, lim
   }
   if (next > limit) next = limit; else if (next < -limit) next = -limit;
   s.engineOmega -= (next - old) * invIe;
-  const dw = G * (next * (next >= 0 ? eta : 1 / eta) - old * (old >= 0 ? eta : 1 / eta));
-  for (let i = 0; i < 4; i++) w[i] += dw * weight[i] * invJ[i];
-  clutchAcc = next;
-  for (let i = 0; i < 4; i++) if (weight[i] > 0) rehold(w, i);
+  const dw = G * (next * (next >= 0 ? eta : overEta) - old * (old >= 0 ? eta : overEta));
+  w[0] += dw * a0 * invJ[0]; w[1] += dw * a1 * invJ[1]; w[2] += dw * a2 * invJ[2]; w[3] += dw * a3 * invJ[3];
+  acc[CLUTCH] = next;
+  if (held !== 0) for (let i = 0; i < 4; i++) if (weight[i] > 0) rehold(w, i);
 }
 
 /**
@@ -499,10 +516,10 @@ function solveClutch(s: VehicleState, G: number, invIe: number, eta: number, lim
  */
 function solveRatchet(s: VehicleState, invIe: number): void {
   if (!(invIe > 0)) return;
-  const want = ratchetAcc - s.engineOmega / invIe;
-  if (want > 0) { s.engineOmega = 0; ratchetAcc = want; return; }
-  s.engineOmega -= ratchetAcc * invIe;
-  ratchetAcc = 0;
+  const want = acc[RATCHET] - s.engineOmega / invIe;
+  if (want > 0) { s.engineOmega = 0; acc[RATCHET] = want; return; }
+  s.engineOmega -= acc[RATCHET] * invIe;
+  acc[RATCHET] = 0;
 }
 
 /**
@@ -511,10 +528,10 @@ function solveRatchet(s: VehicleState, invIe: number): void {
  */
 function axleTorque(a: number, mode: number, G: number, eta: number, front: number, coupled: boolean, h: number): number {
   let t: number;
-  if (mode === LOCK) t = clutchAcc / h * G * (clutchAcc >= 0 ? eta : 1 / eta) * (a === 0 ? front : 1 - front);
+  if (mode === LOCK) t = acc[CLUTCH] / h * G * (acc[CLUTCH] >= 0 ? eta : 1 / eta) * (a === 0 ? front : 1 - front);
   else t = drive[2 * a] + drive[2 * a + 1];
   // The coupling's impulse is a force at the road (solveCentre): times each axle's radius, the torque it moves.
-  if (coupled) t += a === 0 ? -centreAcc * radius[0] / h : centreAcc * radius[2] / h;
+  if (coupled) t += a === 0 ? -acc[CENTRE] * radius[0] / h : acc[CENTRE] * radius[2] / h;
   return t < 0 ? -t : t;
 }
 
@@ -545,7 +562,7 @@ function solveDiff(w: Float64Array, a: number, limit: number): void {
   w[l] -= half * invJ[l];
   w[r] += half * invJ[r];
   diffAcc[a] = next;
-  rehold(w, l); rehold(w, r);
+  if (held !== 0) { rehold(w, l); rehold(w, r); }
 }
 
 /**
@@ -555,24 +572,23 @@ function solveDiff(w: Float64Array, a: number, limit: number): void {
  * road, N s, moved from the front axle to the rear (negative: rear to front), shared equally between each axle's
  * wheels, up to the coupling's torque at the axle it feeds over that axle's radius.
  */
-function solveCentre(w: Float64Array, limit: number): void {
+function solveCentre(w: Float64Array, kFree: number, limit: number): void {
   const rf = radius[0], rr = radius[2];
-  const k = 0.25 * (rf * rf * (loose(0) + loose(1)) + rr * rr * (loose(2) + loose(3)));
+  const k = held === 0 ? kFree : 0.25 * (rf * rf * (loose(0) + loose(1)) + rr * rr * (loose(2) + loose(3)));
   if (!(k > 0)) return;
-  const old = centreAcc;
+  const old = acc[CENTRE];
   let next = old + (0.5 * rf * (w[0] + w[1]) - 0.5 * rr * (w[2] + w[3])) / k;
   if (next > limit) next = limit; else if (next < -limit) next = -limit;
   const half = 0.5 * (next - old);
   w[0] -= half * rf * invJ[0]; w[1] -= half * rf * invJ[1];
   w[2] += half * rr * invJ[2]; w[3] += half * rr * invJ[3];
-  centreAcc = next;
-  for (let i = 0; i < 4; i++) rehold(w, i);
+  acc[CENTRE] = next;
+  if (held !== 0) { rehold(w, 0); rehold(w, 1); rehold(w, 2); rehold(w, 3); }
 }
 
 /** A wheel its brake holds still: the brake has stopped it and has torque to spare, so a push moves it nowhere. */
 function heldStill(i: number): boolean {
-  const lim = brakeLim[i];
-  return lim > 0 && (brakeAcc[i] < 0 ? -brakeAcc[i] : brakeAcc[i]) < lim * SATURATED;
+  return (held & (1 << i)) !== 0;
 }
 
 /**
@@ -600,8 +616,9 @@ function solveBrake(w: Float64Array, i: number, limit: number): void {
   if (!(invJ[i] > 0)) return;
   const old = brakeAcc[i];
   const want = old + w[i] * inertia[i];
-  if (want <= limit && want >= -limit) { brakeAcc[i] = want; w[i] = 0; return; }
-  const next = want > 0 ? limit : -limit;
-  w[i] -= (next - old) * invJ[i];
+  let next = want;
+  if (want <= limit && want >= -limit) w[i] = 0;
+  else { next = want > 0 ? limit : -limit; w[i] -= (next - old) * invJ[i]; }
   brakeAcc[i] = next;
+  if ((next < 0 ? -next : next) < brakeSpare[i]) held |= 1 << i; else held &= ~(1 << i);
 }
