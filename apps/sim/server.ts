@@ -2009,6 +2009,7 @@ io.on('connection', (socket) => {
       if (!car.isRegistered) return; // Cannot sell untitled/unregistered cars
       if (!car.safetyPassed) return; // NC: must pass safety + emissions inspection before retail sale
       if (car.titleStatus === 'Salvage') return; // a salvage car must be rebuilt before it can be sold
+      if (tradeIn?.active && !(Number.isFinite(tradeIn.tradeValue) && tradeIn.tradeValue > 0)) return; // the client's number: a finite amount above zero, or no sale
 
       const proposal = agent.activeProposal;
       const dealType = proposal.dealType;
@@ -2327,7 +2328,8 @@ io.on('connection', (socket) => {
 
   socket.on('pay_floor_plan', ({ amount }) => {
       const player = gameState.players[socket.id];
-      if (player && player.money >= amount && player.floorPlanDebt > 0) {
+      // a finite amount above zero: a negative one would hand the dealer cash
+      if (player && Number.isFinite(amount) && amount > 0 && player.money >= amount && player.floorPlanDebt > 0) {
           player.money -= amount;
           player.floorPlanDebt = Math.max(0, player.floorPlanDebt - amount);
           
