@@ -128,6 +128,8 @@ export function look(E: Eyes, A: AI, route: Route, V: Vehicle | null, cars: read
   }
   E.to = best;
 }
+/** Whether somebody is in its way this moment: it is on its way round them, or close behind them. */
+export const busy = (E: Eyes, A: AI): boolean => E.to !== 0 || E.reach !== 0 || A.cap! < A.v + 2;
 /** Whether it can stand `back` metres further back, by the bodies themselves. */
 const clear = (A: AI, V: Vehicle | null, cars: readonly AI[], back: number): boolean => {
   const me = { x: A.x - Math.sin(A.h) * back, z: A.z - Math.cos(A.h) * back, h: A.h, hull: A.hull }, met = (B: { x: number; z: number; h: number }, hull: Hull): boolean => Math.abs(B.x - me.x) < 8 && Math.abs(B.z - me.z) < 8 && boxGap(me, { x: B.x, z: B.z, h: B.h, hull }) < .5;

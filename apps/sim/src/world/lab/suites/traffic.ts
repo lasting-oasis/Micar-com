@@ -56,11 +56,12 @@ export function watch(seed: number, seconds: number, place: keyof typeof PLACES 
   w.stuck = left.length; w.rounds = T.stats.rounds; w.afresh = T.stats.afresh; w.slips = T.stats.slips; w.speed /= Math.max(1, seen); seedWorld(null); return w;
 }
 
-/** What the player's car does in an outrun, moved by hand: it begins `far` m before the rival, then goes along the agreed road at this share of the rival's own `pace`, `lat` m right of its middle; with none it stands there, turned by `turn`. Behind the rival (`far` below 0) it keeps that distance; and it drives into nobody's back. */
-export type Ahead = { far: number; pace: number; lat?: (t: number) => number; turn?: number; hull?: Hull };
+/** What the player's car does in an outrun, moved by hand: it begins `far` m before the rival, then goes along the agreed road at this share of the rival's own `pace`, `lat` m right of its middle; with none it stands there, turned by `turn`. Behind the rival (`far` below 0) it keeps that distance; and it drives into nobody's back. `stays`: it drives in the middle until it is decided, then brakes to a stand at `lat`, and stays there. */
+export type Ahead = { far: number; pace: number; lat?: (t: number) => number; turn?: number; hull?: Hull; stays?: boolean };
 export const AHEAD: Record<string, Ahead> = {
   'a slower pickup in the middle': { far: 14, pace: .8, hull: HULLS.pickup }, 'one that weaves': { far: 14, pace: .8, lat: t => 2 * Math.sin(t * Math.PI / 2) }, 'one that crawls and weaves all over the road': { far: 14, pace: .4, lat: t => 4 * Math.sin(t * .9) }, 'one that brakes hard': { far: 14, pace: .95, lat: t => (t % 9 > 7 ? NaN : 0) },
   'one that stands': { far: 150, pace: 0 }, 'a pickup across the road': { far: 150, pace: 0, turn: Math.PI / 2, hull: HULLS.pickup }, 'a truck half in a lane': { far: 150, pace: 0, lat: () => 1.6, turn: .3, hull: HULLS.truck },
+  'one that has won and stops': { far: 14, pace: 1, lat: () => 1.5, stays: true },
 };
 /** nobody in the rival's way: the player keeps behind it, as fast as it is */
 export const ROAD_FREE: Ahead = { far: -30, pace: 1 };
@@ -71,17 +72,17 @@ export function chase(seed: number, stage: number, P: Ahead, alone = false): Cha
   const S = new StripSim(V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, stage: () => stage, styleRating: () => 0 }, params: () => V.P, roads: () => zoneRoads({ kind: 'hub' }), hub: () => true, entered: () => true, onOutrun: won => { end = won ? 'won' : 'lost'; } });
   S.ais.push(...(alone ? cars().slice(-1) : cars())); S.traffic.scatter(V); const free = (A: AI) => A.kind === 'rival' && onLoop(A) && A.s > A.trip!.join + 40 && A.s < A.trip!.leave - 900; while (!S.ais.some(free)) S.tick(STEP);
   const r = S.ais.find(free)!, o = S.outrun = startOutrun(r, 60, 5, stage, undefined, { v: 25 }), w: Chase = { me: 0, cars: 0, deep: 0, by: 0, past: Infinity, stood: 0, end: '', time: 0 }, on = new Set<unknown>(), by = new Set<AI>();
-  let s = Math.max(1, r.s + P.far), v = P.pace ? r.v : 0, lat = P.lat?.(0) || 0, stood = 0, near = -1, rest = 0; if (P.far > 0) o.at = s;
+  let s = Math.max(1, r.s + P.far), v = P.pace ? r.v : 0, lat = (!P.stays && P.lat?.(0)) || 0, stood = 0, near = -1, rest = 0; if (P.far > 0) o.at = s;
   const meet = (who: unknown, g: number): number => { if (g >= -.02) { if (g > .3) on.delete(who); return 0; } w.deep = Math.max(w.deep, -g); if (on.has(who)) return 0; on.add(who); return 1; };
-  for (let t = 0; rest < (alone ? STEP : 30) && t < 200; t += STEP) {
-    if (S.outrun) { // 6 m/s² up, 10 down, over by 2.5 m/s at most
-      const want = P.lat ? P.lat(t) : 0; let own = P.far < 0 ? Math.max(0, r.v + r.s + P.far - s) : P.pace && !Number.isNaN(want) ? P.pace * r.pace!.at(Math.min(s, o.route.len - 1)) : 0; const on = r.s - s, q = routePoint(o.route, r.s), its = (r.z - q.z) * q.tx - (r.x - q.x) * q.tz;
+  for (let t = 0; rest < (alone && !P.stays ? STEP : 30) && t < 200; t += STEP) {
+    if (S.outrun || P.stays) { // 6 m/s² up, 10 down, over by 2.5 m/s at most
+      const want = P.lat && (end || !P.stays) ? P.lat(t) : 0; let own = end && P.stays ? 0 : P.far < 0 ? Math.max(0, r.v + r.s + P.far - s) : P.pace && !Number.isNaN(want) ? P.pace * r.pace!.at(Math.min(s, o.route.len - 1)) : 0; const on = r.s - s, q = routePoint(o.route, r.s), its = (r.z - q.z) * q.tx - (r.x - q.x) * q.tz;
       if (on > 0 && on < 7 + v * .3 + Math.max(0, v * v - r.v * r.v) / 14 && Math.abs(its - lat) < 2.6) own = Math.min(own, Math.max(0, r.v - 1)); v = Math.max(v - 10 * STEP, Math.min(v + 6 * STEP, own)); const go = Number.isNaN(want) ? 0 : Math.max(-2.5, Math.min(2.5, (want - lat) * 3)) * Math.min(1, v / 8); lat += go * STEP; s = Math.min(s + v * STEP, o.route.len - 1);
       const p = routePoint(o.route, s); Object.assign(V, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) + (P.turn ?? 0) - (v > 1 ? Math.atan2(go, v) : 0), u: v, vx: p.tx * v - p.tz * go, vz: p.tz * v + p.tx * go });
-      if (near < 0 && s > r.s && s - r.s < 25) near = t; if (near >= 0 && w.past === Infinity && r.s - s > 8) w.past = t - near; w.time = t;
+      const ahead = S.outrun ? r.s - s : (r.x - p.x) * p.tx + (r.z - p.z) * p.tz; if ((!P.stays || end) && near < 0 && ahead < 0 && ahead > -25) near = t; if (near >= 0 && w.past === Infinity && ahead > 8) w.past = t - near; if (S.outrun) w.time = t;
     } else if (!rest) resetVehicle(V, HUB.spawn.x, HUB.spawn.z, HUB.spawn.h); // decided: the player drives off
     S.tick(STEP); if (!S.outrun) rest += STEP; if (r.parked) break;
-    if (S.outrun) { stood = Math.abs(r.v) < .6 ? stood + STEP : 0; w.stood = Math.max(w.stood, stood); if (Math.abs(r.x - V.x) < 9 && Math.abs(r.z - V.z) < 9) w.me += meet(V, boxGap(r, { x: V.x, z: V.z, h: V.h, hull: V.P.hull })); }
+    if (S.outrun || P.stays) { stood = Math.abs(r.v) < .6 ? stood + STEP : 0; w.stood = Math.max(w.stood, stood); if (Math.abs(r.x - V.x) < 9 && Math.abs(r.z - V.z) < 9) w.me += meet(V, boxGap(r, { x: V.x, z: V.z, h: V.h, hull: V.P.hull })); }
     for (const B of S.ais) if (B !== r && !B.parked && Math.abs(B.x - r.x) < 8 && Math.abs(B.z - r.z) < 8) { by.add(B); w.cars += meet(B, boxGap(r, B)); }
   }
   w.by = by.size; w.end = end; seedWorld(null); return w;
@@ -103,7 +104,7 @@ export const suite: Suite = {
       R.row({ 'the player\'s car': 'not there; eight set off at once', seeds: N, 'longest stop s': +longest.toFixed(1), contacts: touches, 'mean m/s': +(all.reduce((s, w) => s + w.speed, 0) / N).toFixed(2) });
       R.check('eight set off at once: each gives way to another, and nothing touches', touches === 0, touches, '0'); R.check('eight set off at once: and nobody waits long for it', longest < 8, longest.toFixed(1) + ' s', '<8 s'); }
     Object.entries<Ahead>({ 'the player behind it': ROAD_FREE, ...AHEAD }).forEach(([name, P], k) => { // (in short: one that comes by a car just before the junction when it is over; then each kind once, two of them with the traffic on the road)
-      const all = full ? Array.from({ length: 50 }, (_, i) => chase(1 + i, 1 + (1 + i) % 5, P)) : [k ? chase(k, 1 + (k - 1) % 5, P, (k - 1) % 4 > 0) : chase(16, 2, P)], sum = (f: (w: Chase) => number) => all.reduce((s, w) => s + f(w), 0), most = (f: (w: Chase) => number) => Math.max(...all.map(f)), touches = sum(w => w.me + w.cars), stands = !P.pace;
+      const all = full ? Array.from({ length: 50 }, (_, i) => chase(1 + i, 1 + (1 + i) % 5, P)) : [k ? chase(k, 1 + (k - 1) % 5, P, (k - 1) % 4 > 0) : chase(16, 2, P)], sum = (f: (w: Chase) => number) => all.reduce((s, w) => s + f(w), 0), most = (f: (w: Chase) => number) => Math.max(...all.map(f)), touches = sum(w => w.me + w.cars), stands = !P.pace || !!P.stays;
       R.row({ 'an outrun, the player\'s car': name, seeds: all.length, 'cars passed': sum(w => w.by), 'with the player': sum(w => w.me), 'with the traffic': sum(w => w.cars), 'deepest m': +most(w => w.deep).toFixed(2), 'got by': sum(w => +(w.past < Infinity)), 'slowest s': +most(w => (w.past < Infinity ? w.past : 0)).toFixed(1), 'longest stop s': +most(w => w.stood).toFixed(1), 'won by the player': sum(w => +(w.end === 'won')) });
       R.check(`outrun, ${name}: the rival touches nobody`, touches === 0, `${touches} in ${all.length}, by ${sum(w => w.by)} cars`, '0');
       if (stands) R.check(`outrun, ${name}: the rival gets by`, most(w => w.past) < 45, most(w => w.past).toFixed(1) + ' s', '<45 s'); // (traffic comes the other way, and has its own way round to go)

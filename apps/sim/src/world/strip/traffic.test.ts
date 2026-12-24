@@ -1,6 +1,6 @@
 // The hub's traffic: journeys from portal to portal that never stick, whatever stands in the way. The lab's suite of the same name runs 50 seeds.
 import { afterEach, describe, expect, it } from 'vitest';
-import { boxGap } from '../contact';
+import { boxGap, HULL_BOX } from '../contact';
 import { seedWorld } from '../random';
 import { HUB, TRACKS, type Pt } from './district';
 import { nearRival } from './events';
@@ -54,6 +54,40 @@ describe('the traffic together', () => {
   it('is put on the road clear of the player and of each other', () => {
     for (let seed = 1; seed <= 20; seed++) { seedWorld(seed); const ais = cars(), T = new Traffic(ais), V = PLACES.spawn(0)!; T.scatter(V); for (const A of ais) { expect(A.parked).toBe(false); expect(Math.hypot(A.x - V.x, A.z - V.z)).toBeGreaterThan(40); for (const B of ais) if (B !== A) expect(Math.hypot(A.x - B.x, A.z - B.z)).toBeGreaterThan(8); } }
   });
+  it('one that comes to a stand close behind the player, who came in before it and stopped, backs off a little and goes round them, also with the next one close behind it', () => {
+    const road = roadRoute(LOOP), dt = 1 / 60;
+    for (const hull of [HULL_BOX, HULLS.pickup, HULLS.small]) for (const queue of [false, true]) {
+      seedWorld(1); const ais = Array.from({ length: queue ? 2 : 1 }, () => makeAI({ vmax: 13, acc: 4, brk: 7 })), T = new Traffic(ais), at = (s: number, lat: number) => { const p = routePoint(road, s); return { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz), vx: p.tx, vz: p.tz, hull }; }; T.scatter();
+      ais.forEach((A, i) => { const { x, z, h } = at(700 - 16 * i, 3.2); Object.assign(A, { x, z, h, v: 13 }); T.onward(A); }); let near = 99, past = Infinity;
+      for (let t = 0; t < 60 && past === Infinity; t += dt) {
+        const b = Math.min(t, 1.3), V = at(707 + hull.hl - HULL_BOX.hl + 13 * b - 5 * b * b, 3.2), v = 13 - 10 * b; V.vx *= v; V.vz *= v; T.step(dt, V); near = Math.min(near, ...ais.map(A => boxGap(A, V))); if (ais.every(A => (A.x - V.x) * Math.sin(V.h) + (A.z - V.z) * Math.cos(V.h) > 8)) past = t;
+      }
+      expect(near, `${hull.hl} m, ${ais.length}`).toBeGreaterThan(.05); expect(past, `${hull.hl} m, ${ais.length}`).toBeLessThan(35);
+    }
+  });
+  it('those who are on their way round the player when they drive off come back into the lane one after the other', () => {
+    const road = roadRoute(LOOP), dt = 1 / 60;
+    for (const from of [500, 900, 1300]) for (const after of [4, 4.1, 4.2]) {
+      seedWorld(1); const ais = Array.from({ length: 3 }, () => makeAI({ vmax: 13, acc: 4, brk: 7 })), T = new Traffic(ais), at = (s: number) => { const p = routePoint(road, s); return { x: p.x - p.tz * 3.2, z: p.z + p.tx * 3.2, h: Math.atan2(p.tx, p.tz), vx: p.tx, vz: p.tz, hull: HULL_BOX }; }; T.scatter();
+      ais.forEach((A, i) => { const { x, z, h } = at(from - 45 - 14 * i); Object.assign(A, { x, z, h, v: 12 }); T.onward(A); }); let out = Infinity, near = 99, me = 99, s = from, v = 0;
+      for (let t = 0; t < 25; t += dt) {
+        if (out === Infinity && ais[0].trip!.lat < -.3) out = t; const V = at(s), before = ais.some(A => { const dx = A.x - V.x, dz = A.z - V.z, on = dx * V.vx + dz * V.vz; return on > 0 && on < 7 + v * v / 8 && Math.abs(dz * V.vx - dx * V.vz) < 2.4; }); // (they look before them)
+        if (t > out + after) v = before ? Math.max(0, v - 8 * dt) : Math.min(14, v + 4 * dt); s += v * dt; V.vx *= v; V.vz *= v; T.step(dt, V); ais.forEach((A, i) => { me = Math.min(me, boxGap(A, V)); for (const B of ais.slice(i + 1)) near = Math.min(near, boxGap(A, B)); });
+      }
+      expect(out, 'one swings out').toBeLessThan(9); expect(near, `from ${from}, after ${after} s`).toBeGreaterThan(.3); expect(me, `from ${from}, after ${after} s: the player`).toBeGreaterThan(.2);
+    }
+  });
+  it('one that goes round the player in the gate comes to the junction no faster than it can stop for somebody who drives through it', () => {
+    const V = { x: -3.6, z: 128, h: 0, vx: 0, vz: 0 }, dt = 1 / 60;
+    for (const turn of [1, -1] as const) for (const late of [4.8, 5, 5.2, 5.4, 5.6, 5.8, 6]) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7 }), B = makeAI({ vmax: 12, acc: 4, brk: 7 }), T = new Traffic([A, B]); T.scatter(); T['setOff'](A, 'spa', turn, 1); T['put'](A, A.trip!.give - 60); A.v = 9; let out = false, near = 99, on = Infinity;
+      for (let t = 0; t < 40 && on === Infinity; t += dt) {
+        T.step(dt, V); if (!out && A.trip!.lat < -1) { out = true; Object.assign(B, { x: 20 + 11.5 * late, z: 156.8, h: -Math.PI / 2, v: 11 }); T.onward(B); } // it has swung out; the other one is so far from the junction
+        if (out) near = Math.min(near, boxGap(A, B)); if (out && A.s > A.trip!.join + 5) on = t;
+      }
+      expect(near, `turning ${turn}, the other ${late} s before the junction`).toBeGreaterThan(1); expect(on, 'on the loop after').toBeLessThan(25);
+    }
+  });
   it('one that has stood for 25 s sets off again from another place, but not before the player\'s eyes', () => {
     const go = (away: number) => { seedWorld(2); const A = makeAI({ vmax: 12, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]); T.scatter(); A.trip!.wait = 26; A.v = 0; T.step(1 / 60, { x: A.x + away, z: A.z, h: 0, vx: 0, vz: 0 }); return [T.stats.afresh, A.parked]; };
     expect(go(100)).toEqual([1, true]); expect(go(50)).toEqual([0, false]);
@@ -104,6 +138,33 @@ describe('a rival', () => {
       const race = (m: number) => { const p = routePoint(road, (gate - dir * m + road.len) % road.len); Object.assign(R, { x: p.x, z: p.z, h: Math.atan2(p.tx * dir, p.tz * dir), v }); };
       for (let t = 3; t > 0; t -= dt) { race(on + t * v); T.step(dt, null, R); } race(on); T.onward(R); for (let t = 0; t < 12; t += dt) { T.step(dt, null); near = Math.min(near, boxGap(R, B)); } expect(near, `${on} m before it, ${dir}; the other one ${back} m from its ${way}, ${turn}`).toBeGreaterThan(.2); expect(Math.abs(R.trip!.lat)).toBeLessThan(.3);
     }
+  });
+  it('nor does it move over onto the player who drives in that lane then: beside it, before it or coming up from behind; it lets them by, and goes past one who crawls or stands', () => {
+    const dt = 1 / 120, road = roadRoute(LOOP), put = <T extends object>(o: T, s: number, lat: number) => { const p = routePoint(road, s); return Object.assign(o, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz), vx: p.tx, vz: p.tz }); };
+    for (const hull of [HULL_BOX, HULLS.pickup]) for (const [on, u] of [[0, 16], [-4, 16], [4, 10], [-14, 22], [-30, 26], [8, 13], [12, 3], [16, 0]] as const) {
+      seedWorld(5); const R = makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name: 'Kira' }), T = new Traffic([R]); T.scatter(); put(R, 700, 0); R.v = 16; T.onward(R); let near = 99, home = Infinity;
+      for (let t = 0; t < 16; t += dt) { const V = put({ hull, x: 0, z: 0, h: 0, vx: 0, vz: 0 }, 700 + on + u * t, 3.2); V.vx *= u; V.vz *= u; T.step(dt, V); near = Math.min(near, boxGap(R, V)); if (home === Infinity && Math.abs(R.trip!.lat) < .3) home = t; }
+      expect(near, `${on} m ahead of it at ${u} m/s, ${hull.hl} m`).toBeGreaterThan(.8); expect(home, `${on} m ahead of it at ${u} m/s, ${hull.hl} m`).toBeLessThan(12);
+    }
+  });
+  it('and it stops behind the player who brakes to a stand before it when they have won, wherever on the road, and then goes round them', () => {
+    const dt = 1 / 120, road = roadRoute(LOOP), put = <T extends object>(o: T, s: number, lat: number) => { const p = routePoint(road, s); return Object.assign(o, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz), vx: p.tx, vz: p.tz }); };
+    for (const hull of [HULL_BOX, HULLS.pickup]) for (const lat of [0, 1.5, -1.5, 3.2]) for (const [on, v, u] of [[39, 32, 29.5], [20, 24, 26]] as const) {
+      seedWorld(5); const R = makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name: 'Kira' }), T = new Traffic([R]); T.scatter(); put(R, 700, 0); R.v = v; T.onward(R); let near = 99, past = Infinity;
+      for (let t = 0; t < 40 && past === Infinity; t += dt) { const b = Math.min(t, u / 9), s = 700 + on + u * b - 4.5 * b * b, V = put({ hull, x: 0, z: 0, h: 0, vx: 0, vz: 0 }, s, lat), w = Math.max(0, u - 9 * t); V.vx *= w; V.vz *= w; T.step(dt, V); near = Math.min(near, boxGap(R, V)); const p = routePoint(road, s); if ((R.x - p.x) * p.tx + (R.z - p.z) * p.tz > 8) past = t; }
+      expect(near, `${on} m before it, ${lat} m right of the middle, ${hull.hl} m`).toBeGreaterThan(.2); expect(past, `${on} m before it, ${lat} m right of the middle, ${hull.hl} m`).toBeLessThan(35);
+    }
+  });
+  it('nor do it and one behind it in the lane wait for each other there, when it has come to a stand between the lanes', () => {
+    const dt = 1 / 120, road = roadRoute(LOOP), at = (s: number, lat: number) => { const p = routePoint(road, s); return { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) }; };
+    for (const lat of [.8, .95, 1.1]) {
+      seedWorld(5); const R = makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'rival', name: 'Kira' }), B = makeAI({ vmax: 13, acc: 4, brk: 7 }), T = new Traffic([R, B]), V = { ...at(712, 1.5), vx: 0, vz: 0, hull: HULL_BOX }; T.scatter(); for (const [A, s, l] of [[B, 695.5, 3.2], [R, 700, lat]] as const) { Object.assign(A, at(s, l), { v: 0 }); T.onward(A); }
+      let near = 99, past = Infinity; for (let t = 0; t < 60 && past === Infinity; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(R, V), boxGap(B, V), boxGap(R, B)); if ([R, B].every(A => (A.x - V.x) * Math.sin(V.h) + (A.z - V.z) * Math.cos(V.h) > 8)) past = t; }
+      expect(near, `${lat} m right of the middle`).toBeGreaterThan(.05); expect(past, `${lat} m right of the middle`).toBeLessThan(25);
+    }
+  });
+  it('too fast to stop for one who does so further on, or on its way round them already, it goes round them with its eyes open, and only then is it the traffic\'s again', () => {
+    for (const [seed, stage, far] of [[4, 5, 14], [4, 5, 40], [12, 3, 14]]) { const w = chase(seed, stage, { far, pace: 1, lat: () => 1.5, stays: true }, true); expect([w.end, w.me, w.deep], `seed ${seed}, ${far} m before it at the start`).toEqual(['won', 0, 0]); expect(w.past).toBeLessThan(10); }
   });
   it('slows down after an outrun like somebody at a wheel, and moves into its lane where nobody is beside it', () => {
     const dt = 1 / 120, road = roadRoute(LOOP), put = (A: AI, T: Traffic, s: number, lat: number) => { const p = routePoint(road, s); Object.assign(A, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) }); T.onward(A); };

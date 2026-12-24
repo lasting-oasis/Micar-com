@@ -8,8 +8,8 @@ import { STEP, type DriveOpts } from '../driver';
 import { axlesOf, standOn, type GroundMap } from '../surface';
 import type { RoadData } from './routes';
 import { collideCar, collideWalls, parkAI, separateAIs, stepAI, type AI } from './ai';
-import { look } from './eyes';
-import { touch, Traffic } from './traffic';
+import { busy, look } from './eyes';
+import { EASY, touch, Traffic } from './traffic';
 import { EventRunner, updateOutrun, type ActiveEvent, type EventFx, type EventResults, type Outrun, type Racer } from './events';
 
 export type StripSimOpts = {
@@ -90,7 +90,7 @@ export class StripSim {
     if (this.outrun) {
       const O = this.outrun, r = updateOutrun(O, PV, dt, o.fx);
       if (r === 'won' || r === 'lost') o.onOutrun?.(r === 'won', O.A);
-      else if (r === 'done') this.endOutrun();
+      else if (r === 'done') { const A = O.A; if (A.v > 3 && A.s < O.route.len - 40 && busy(O.eyes, A)) A.vmax = Math.max(16, Math.min(A.vmax, A.v) - EASY * dt); else this.endOutrun(); } // (it slows down now; but as long as somebody is in its way it needs its eyes: the traffic could not stop it from such a speed)
     }
   }
 
