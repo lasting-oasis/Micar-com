@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { inGateway } from './scene/world/gateway';
 import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
-import { driverKind, makeDriver, physicsOf, shiftCue } from './world/core';
+import { driverKind, keepCoreReady, makeDriver, physicsOf, shiftCue } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -669,6 +669,7 @@ export function VanillaThreeScene() {
         // scene (world/strip/scene.ts) the car group is moved into.
         const W = WORLD_PER_M;
         let driver: Driver | null = null;
+        const stopCore = keepCoreReady(); // the new driving model is fetched only when it is chosen
         let driveSpec: { key: string; spec: VehicleSpec } | null = null; // driveSpecFor gives a new copy each time: once per car
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
@@ -797,7 +798,7 @@ export function VanillaThreeScene() {
         const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) { entries.again(s.gameState?.players[s.playerId]?.accountId); outbox.send(); } });
         const otherTab = (e: StorageEvent) => { if (e.key === HELD_KEY) outbox.send(); }; // another tab of this account has a result it may have no connection for
         window.addEventListener('storage', otherTab);
-        const stopOutbox = () => { offOutbox(); window.removeEventListener('storage', otherTab); };
+        const stopOutbox = () => { stopCore(); offOutbox(); window.removeEventListener('storage', otherTab); };
         outbox.send();
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
         /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (its clock

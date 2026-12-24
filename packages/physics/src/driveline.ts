@@ -191,23 +191,9 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
     && (d.centre.lockTorque === Infinity || !(s.absActive[0] > 0 || s.absActive[1] > 0 || s.absActive[2] > 0 || s.absActive[3] > 0));
   // The coupling's limit as a force at the road (solveCentre works in road speed): its torque at the axle it feeds.
   const centreLimit = coupled ? d.centre.lockTorque / (front > 0.5 ? radius[2] : radius[0]) * h : 0;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const c0 = acc[CLUTCH], r0 = acc[RATCHET], q0 = acc[CENTRE], d0 = diffAcc[0], d1 = diffAcc[1];
-    const b0 = brakeAcc[0], b1 = brakeAcc[1], b2 = brakeAcc[2], b3 = brakeAcc[3];
-    for (let i = 0; i < 4; i++) if (brakeLim[i] > 0) solveBrake(w, i, brakeLim[i]);
-    if (mode === LOCK) solveClutch(s, G, invIe, eta, overEta, kDrive, kOver, limit);
-    if (!electric && mode !== SHIFT) solveRatchet(s, invIe);
-    if (frontDiff) solveDiff(w, 0, diffLock(d.diffFront, axleTorque(0, mode, G, eta, front, coupled, h)) * h);
-    if (rearDiff) solveDiff(w, 1, diffLock(d.diffRear, axleTorque(1, mode, G, eta, front, coupled, h)) * h);
-    if (coupled) solveCentre(w, kCentre, centreLimit);
-    if (pass + 1 < MIN_PASSES) continue;
-    let moved = change(acc[CLUTCH], c0);
-    moved = wider(moved, change(acc[RATCHET], r0)); moved = wider(moved, change(acc[CENTRE], q0));
-    moved = wider(moved, change(diffAcc[0], d0)); moved = wider(moved, change(diffAcc[1], d1));
-    moved = wider(moved, change(brakeAcc[0], b0)); moved = wider(moved, change(brakeAcc[1], b1));
-    moved = wider(moved, change(brakeAcc[2], b2)); moved = wider(moved, change(brakeAcc[3], b3));
-    if (!(moved > SETTLED)) break;
-  }
+  const ratchet = !electric && mode !== SHIFT;
+  if (coupled) solveCoupled(s, d, mode, G, invIe, eta, overEta, kDrive, kOver, limit, kCentre, centreLimit, front, ratchet, frontDiff, rearDiff, h);
+  else solveFree(s, d, mode, G, invIe, eta, overEta, kDrive, kOver, limit, front, ratchet, frontDiff, rearDiff, h);
 
   // An electric motor does what it can of the braking the pedal asks for, and that much goes back to the battery; the
   // car stops the same. Not while ABS works on the front wheels: real cars hand over to the discs there.
@@ -234,6 +220,44 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
   s.engineTorque = T;
   s.clutchTorque = mode === LOCK ? acc[CLUTCH] / h : mode === FLUID ? pump : mode === SHIFT ? hold * T : 0;
   s.clutchLocked = mode === LOCK && !(Math.abs(acc[CLUTCH]) >= limit * SATURATED) ? 1 : 0;
+}
+
+/* ------------------------------------------------------------------ the passes */
+
+// Two loops that differ only in the centre coupling, not one with a question in it: a compiler fits a loop to the cars it
+// has seen, and one loop for both left a four-wheel drive a third slower whenever a two-wheel drive had been driven first.
+
+/** The passes of a car whose axles are free of each other (or joined only by the gearbox's own split). */
+function solveFree(s: VehicleState, d: DrivelineModel, mode: number, G: number, invIe: number, eta: number, overEta: number, kDrive: number, kOver: number, limit: number,
+  front: number, ratchet: boolean, frontDiff: boolean, rearDiff: boolean, h: number): void {
+  const w = s.wheelOmega;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    remember(s);
+    for (let i = 0; i < 4; i++) if (brakeLim[i] > 0) solveBrake(w, i, brakeLim[i]);
+    if (mode === LOCK) solveClutch(s, G, invIe, eta, overEta, kDrive, kOver, limit);
+    if (ratchet) solveRatchet(s, invIe);
+    if (frontDiff) solveDiff(w, 0, diffLock(d.diffFront, axleTorque(0, mode, G, eta, front, false, h)) * h);
+    if (rearDiff) solveDiff(w, 1, diffLock(d.diffRear, axleTorque(1, mode, G, eta, front, false, h)) * h);
+    // A pass that changed nothing at all would be repeated exactly by every one after it: the answer is already there.
+    // Two driven wheels get there on the second or third.
+    if (unchanged(s) || (pass + 1 >= MIN_PASSES && !(movedMost() > SETTLED))) return;
+  }
+}
+
+/** The passes of a car whose axles are coupled. They close in on the answer without ever quite repeating, so nobody asks. */
+function solveCoupled(s: VehicleState, d: DrivelineModel, mode: number, G: number, invIe: number, eta: number, overEta: number, kDrive: number, kOver: number, limit: number,
+  kCentre: number, centreLimit: number, front: number, ratchet: boolean, frontDiff: boolean, rearDiff: boolean, h: number): void {
+  const w = s.wheelOmega;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    if (pass + 1 >= MIN_PASSES) remember(s);
+    for (let i = 0; i < 4; i++) if (brakeLim[i] > 0) solveBrake(w, i, brakeLim[i]);
+    if (mode === LOCK) solveClutch(s, G, invIe, eta, overEta, kDrive, kOver, limit);
+    if (ratchet) solveRatchet(s, invIe);
+    if (frontDiff) solveDiff(w, 0, diffLock(d.diffFront, axleTorque(0, mode, G, eta, front, true, h)) * h);
+    if (rearDiff) solveDiff(w, 1, diffLock(d.diffRear, axleTorque(1, mode, G, eta, front, true, h)) * h);
+    solveCentre(w, kCentre, centreLimit);
+    if (pass + 1 >= MIN_PASSES && !(movedMost() > SETTLED)) return;
+  }
 }
 
 /* ------------------------------------------------------------------ the car's numbers, once a substep */
@@ -601,6 +625,30 @@ function loose(i: number): number { return heldStill(i) ? 0 : invJ[i]; }
 /** Gives the push a constraint has just put on a held wheel to its brake, which stops the wheel again up to its torque. */
 function rehold(w: Float64Array, i: number): void {
   if (heldStill(i)) solveBrake(w, i, brakeLim[i]);
+}
+
+// What the constraints have done so far, to tell whether a pass changed anything: the wheels, the engine, every impulse.
+const before = new Float64Array(14);
+function remember(s: VehicleState): void {
+  const w = s.wheelOmega;
+  before[0] = w[0]; before[1] = w[1]; before[2] = w[2]; before[3] = w[3]; before[4] = s.engineOmega;
+  before[5] = acc[CLUTCH]; before[6] = acc[RATCHET]; before[7] = acc[CENTRE]; before[8] = diffAcc[0]; before[9] = diffAcc[1];
+  before[10] = brakeAcc[0]; before[11] = brakeAcc[1]; before[12] = brakeAcc[2]; before[13] = brakeAcc[3];
+}
+function unchanged(s: VehicleState): boolean {
+  const w = s.wheelOmega;
+  return w[0] === before[0] && w[1] === before[1] && w[2] === before[2] && w[3] === before[3] && s.engineOmega === before[4]
+    && acc[CLUTCH] === before[5] && acc[RATCHET] === before[6] && acc[CENTRE] === before[7] && diffAcc[0] === before[8] && diffAcc[1] === before[9]
+    && brakeAcc[0] === before[10] && brakeAcc[1] === before[11] && brakeAcc[2] === before[12] && brakeAcc[3] === before[13];
+}
+
+/** The furthest any impulse moved in the pass since remember(). */
+function movedMost(): number {
+  let moved = change(acc[CLUTCH], before[5]);
+  moved = wider(moved, change(acc[RATCHET], before[6])); moved = wider(moved, change(acc[CENTRE], before[7]));
+  moved = wider(moved, change(diffAcc[0], before[8])); moved = wider(moved, change(diffAcc[1], before[9]));
+  moved = wider(moved, change(brakeAcc[0], before[10])); moved = wider(moved, change(brakeAcc[1], before[11]));
+  moved = wider(moved, change(brakeAcc[2], before[12])); return wider(moved, change(brakeAcc[3], before[13]));
 }
 
 // How far an accumulated impulse moved in a pass, and the larger of two such moves (a NaN stays a NaN, which ends the

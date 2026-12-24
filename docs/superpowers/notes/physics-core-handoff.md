@@ -25,6 +25,8 @@ came along because a test here reads it; it is not exported.
   or Options, Driving aids.
 - `CoreDriver` extends the game's `Driver` and replaces only `advance`, one step of the car. Frame timing, queued shifts, fuel, crash and
   shift events and recording are the game's own code. The same presses end on the same digit at 30, 60, 120 and 240 fps.
+- The core is a download of its own (134 kB), fetched only when it is chosen: the way in to the game must stay under 3 MB. A car got into before
+  it has arrived drives the old model; the next one the new.
 - `GameGround` gives each wheel the material the game found under it (`Vehicle.on`). Kerbs, grass and gravel also have a roughness that works the suspension.
 - `identity.ts` builds a sheet per catalogue car: engine by year, drive, gearbox and gears off fueleconomy.gov records (`identity.json`, from
   `scripts/build-identity.ts`), and **power, weight, axle, top gearing and road load off the EPA's test-car list** (`testcars.json`, from

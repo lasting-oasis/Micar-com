@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { assistsChosen, assistsInAddress, coreChosen, drivingMode, modeInAddress } from './switch';
 import { getOption, resetOptionsCache, setOption } from '../options';
 import { Driver } from '../driver';
-import { CoreDriver, driverKind, makeDriver } from './index';
+import { driverKind, keepCoreReady, loadCore, makeDriver, physicsOf, shiftCue } from './index';
+import { PHYSICS } from '../rules';
 import { ARCHETYPES, specFor, STOCK_CFG, TUNE_DEF } from '../data';
 import { GarageModel, type GarageCtx } from '../garage';
 
@@ -45,7 +46,17 @@ describe('the switch between the old model and the core', () => {
     expect(d.V).toEqual(new Driver(spec, build, start).V);
   });
 
-  it('?physics=core, or the Options choice stored, gives the core driver; the address overrides what is stored', () => {
+  it('nothing of the core is there until it is chosen: a car got into before it arrives drives the old model, and the next one the new', async () => {
+    g.localStorage = memStore();
+    const stop = keepCoreReady(), spec = specFor(ronin), early = makeDriver(ronin, spec, build, start, undefined, undefined, true);
+    expect(driverKind(early)).toBe('classic'); expect(physicsOf(early)).toBe(PHYSICS); expect(shiftCue(early, true)).toBe(true); expect(shiftCue(early, false)).toBe(false);
+    setOption('physics', 'core'); expect(await loadCore()).toBe(true);
+    const next = makeDriver(ronin, spec, build, start); expect(driverKind(next)).toBe('core'); expect(physicsOf(next)).toMatch(/^core-/); expect(driverKind(early)).toBe('classic');
+    stop();
+  });
+
+  it('?physics=core, or the Options choice stored, gives the core driver; the address overrides what is stored', async () => {
+    await loadCore(); const { CoreDriver } = await import('./driver');
     const s = memStore(); g.localStorage = s;
     const spec = specFor(ronin);
     expect(makeDriver(ronin, spec, build, start, undefined, undefined, coreChosen('?physics=core'))).toBeInstanceOf(CoreDriver);

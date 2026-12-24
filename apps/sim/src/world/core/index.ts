@@ -1,27 +1,41 @@
 // The game's way onto the physics core (packages/physics DESIGN.md section 13): which driver a car gets, by the switch.
-// With the switch off (the default) makeDriver builds world/driver.ts's Driver exactly as the scene always has.
+// With the switch off (the default) makeDriver builds world/driver.ts's Driver exactly as the scene always has, and nothing
+// of the core is fetched: with its cars' figures it is some 100 kB that a visitor to the counter has no use for.
 import type { Actions } from '../actions';
 import { Driver, type DriveState } from '../driver';
+import { onOptions } from '../options';
 import type { VehicleSpec } from '../physics';
-import { CoreDriver, isCoreDriver } from './driver';
-import type { CoreCar } from './model';
 import { PHYSICS } from '../rules';
+import type { CoreCar } from './model';
 import { assistsChosen, coreChosen, corePhysics, type DrivingMode } from './switch';
 
-export { CoreDriver, isCoreDriver, shiftCue } from './driver';
-export { coreModelFor, type CoreCar } from './model';
-export { assistsChosen, coreChosen, drivingMode, type DrivingMode } from './switch';
+type Core = typeof import('./driver');
+let core: Core | null = null, coming: Promise<boolean> | null = null;
+/** Fetches the core; true once it is here. A fetch that fails is tried again at the next call. */
+export function loadCore(): Promise<boolean> {
+  return coming ??= import('./driver').then(m => { core = m; return true; }, () => { coming = null; return false; });
+}
+/** Has the core here before it is wanted: at once when it is chosen, else as soon as the Options choose it. Returns the end of the watch. */
+export function keepCoreReady(): () => void {
+  const look = (): void => { if (coreChosen()) void loadCore(); };
+  look(); return onOptions(look);
+}
 
-/** A driver for a car got into at `start` (metres, h): the core's when the switch is on, with the assists chosen, else the old model's. The switch is read here only: the car being driven never changes its model. */
+/** A driver for a car got into at `start` (metres, h): the core's when the switch is on, with the assists chosen, else the old model's. The switch is read here only: the car being driven never changes its model. A core that has not arrived yet leaves this car on the old model, and is fetched for the next. */
 export function makeDriver(car: CoreCar, spec: VehicleSpec, state: DriveState, start: { x: number; z: number; h: number },
-  actions?: Actions, notice?: (txt: string) => void, core: boolean = coreChosen()): Driver {
-  return core ? new CoreDriver(car, spec, state, start, { actions, notice, preset: assistsChosen() }) : new Driver(spec, state, start, actions);
+  actions?: Actions, notice?: (txt: string) => void, wanted: boolean = coreChosen()): Driver {
+  if (wanted && core) return new core.CoreDriver(car, spec, state, start, { actions, notice, preset: assistsChosen() });
+  if (wanted) void loadCore();
+  return new Driver(spec, state, start, actions);
 }
 
 /** Which model a driver drives on (null: none). */
 export function driverKind(d: Driver | null | undefined): DrivingMode | null {
-  return d ? (isCoreDriver(d) ? 'core' : 'classic') : null;
+  return d ? (core?.isCoreDriver(d) ? 'core' : 'classic') : null;
 }
 
 /** The physics this car's results are set under (rules.ts stampNow). */
-export const physicsOf = (d: Driver | null | undefined): string => isCoreDriver(d) ? corePhysics(d.preset) : PHYSICS;
+export const physicsOf = (d: Driver | null | undefined): string => core?.isCoreDriver(d) ? corePhysics(d.preset) : PHYSICS;
+
+/** Whether the shift light may show (driver.ts shiftCue): on the old model, whenever the driver shifts by hand. */
+export const shiftCue = (d: Driver | null, manual: boolean): boolean => core ? core.shiftCue(d, manual) : manual;
