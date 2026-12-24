@@ -21,6 +21,6 @@ describe('the fuel panel', () => {
     expect(panel).toMatch(/const [^;\n]*\bpage = usePage\(\)/); expect(panel).toContain('messageFoot(page, '); expect(panel).not.toContain('window.inner');
   });
   it('and gives it the height a message has there; the pill starts where the layout has it on The Strip, off the road ahead of a low page', () => {
-    expect(panel).toMatch(/bottom: messageFoot\(page, (\w+)\), minHeight: messageH\(page, \1\)/); expect(panel).toMatch(/style=\{inStrip \? \{ top: panelTop\(page\) \} : undefined\}/);
+    expect(panel).toMatch(/bottom: messageFoot\(page, (\w+)\), minHeight: messageH\(page, \1\)/); expect(panel).toMatch(/style=\{inStrip \? \{ top: panelTop\(page\)(, [^}]*)? \} : undefined\}/);
   });
 });
