@@ -32,6 +32,10 @@ const rent = async (p: Person) => { const has = next<any>(p.s, 'update', u => u.
 /** Off the line in a rented car; the run may be paid once `drive` has passed (the countdown and the least time it takes). */
 const enter = async (p: Person, key?: string) => { const carId = await rent(p); p.s.emit('sync_car_pos', { carId, district: 'strip' }); p.s.emit('enter_event', { eventId: EVENT, ...(key ? { key } : {}) }); };
 const drive = () => sleep((3 + raceFloor(ev)) * 1000 + 400);
+/** As soon as `f` holds, 15 s at the most: a busy machine takes its time, and what is asked for then says what is wrong. */
+const until = async (f: () => boolean, ms = 15_000) => { const holds = () => { try { return f(); } catch { return false; } }; for (const end = Date.now() + ms; !holds() && Date.now() < end;) await sleep(25); }; // (an account that is not on the disk yet has nothing to read)
+/** The disk refuses from now on: a folder stands where the new file is written (as soon as the server has none there). */
+const block = async (at: string) => { await until(() => { try { mkdirSync(at); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; return false; } }); };
 /** What one account has on the server's disk. */
 const onDisk = (server: Server, id: string) => { const a = JSON.parse(readFileSync(path.join(server.dir, 'data', 'gameState.json'), 'utf8')).accounts[id]; return { money: a.player.money as number, wins: (a.player.strip?.wins?.[EVENT] ?? 0) as number, runs: (a.runs ?? []).length as number, open: (a.openRun?.key ?? null) as string | null }; };
 
@@ -140,7 +144,7 @@ describe.concurrent('a run is settled once', () => {
 
   it('a line that stood still while the race was driven: its entry and its result come together, which is too early but not refused for good', async () => {
     const { p, account } = await r.member('Stalled'), key = newKey(); let said = ''; p.s.on('strip_denied', (d: any) => { said = d.reason; });
-    await enter(p, key); for (let i = 0; i < 2; i++) expect(await ask(p, 'finish_event', result(key))).toEqual({ ok: false, why: 'too early' }); await sleep(300); expect(onDisk(server, account)).toMatchObject({ wins: 0, runs: 0, open: key });
+    await enter(p, key); for (let i = 0; i < 2; i++) expect(await ask(p, 'finish_event', result(key))).toEqual({ ok: false, why: 'too early' }); await until(() => onDisk(server, account).open === key); expect(onDisk(server, account)).toMatchObject({ wins: 0, runs: 0, open: key });
     await drive(); expect(await ask(p, 'finish_event', result(key))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null }); expect(said).toBe('');
   }, 60_000);
 
@@ -165,10 +169,10 @@ describe.concurrent('a server that stops, or whose disk refuses', () => {
     await Promise.all([enter(refused.p, keys[0]), enter(unsaved.p, keys[1]), enter(midRun.p, keys[2]), enter(g, gKey)]); await drive(); expect(await ask(g, 'finish_event', result(gKey))).toMatchObject({ ok: true, saved: true });
     const was = onDisk(server, unsaved.account).money;
     // the disk refuses (a folder where the new file is written): paid, and said to be unsaved; asked again once it works, it is safe
-    mkdirSync(blocked()); const a = await ask(refused.p, 'finish_event', result(keys[0])); expect(a).toMatchObject({ ok: true, saved: false }); expect(onDisk(server, refused.account)).toMatchObject({ wins: 0, runs: 0, open: keys[0] });
+    await block(blocked()); const a = await ask(refused.p, 'finish_event', result(keys[0])); expect(a).toMatchObject({ ok: true, saved: false }); expect(onDisk(server, refused.account)).toMatchObject({ wins: 0, runs: 0, open: keys[0] });
     rmSync(blocked(), { recursive: true }); expect(await ask(refused.p, 'finish_event', result(keys[0]))).toEqual({ ok: true, again: true, saved: true, reward: a.reward }); expect(onDisk(server, refused.account)).toMatchObject({ wins: 1, runs: 1, open: null });
     // it refuses again, and the server stops before it could save: the prize and the record of it are gone together
-    mkdirSync(blocked()); for (const [who, key] of [[refused.p, keys[0]], [g, gKey]] as const) expect(await ask(who, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, saved: true }); // (a repeat of what is on the disk already, or of a guest's, which is in no save, writes nothing)
+    await block(blocked()); for (const [who, key] of [[refused.p, keys[0]], [g, gKey]] as const) expect(await ask(who, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, saved: true }); // (a repeat of what is on the disk already, or of a guest's, which is in no save, writes nothing)
     expect(await ask(unsaved.p, 'finish_event', result(keys[1]))).toMatchObject({ ok: true, saved: false }); await server.kill();
     rmSync(blocked(), { recursive: true }); expect(onDisk(server, unsaved.account)).toMatchObject({ money: was, wins: 0, runs: 0, open: keys[1] }); expect(onDisk(server, midRun.account)).toMatchObject({ wins: 0, open: keys[2] });
     server = await startServer(ENV, server.dir);
