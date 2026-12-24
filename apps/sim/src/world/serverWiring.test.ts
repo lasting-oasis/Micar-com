@@ -54,11 +54,14 @@ beforeAll(async () => {
   const bay = { name: 'Bay', money: 5000, octane: 0, stamps: [], strip: freshStrip(), inventory: [bayCar, hailCar] };
   const junk = { name: 'Junk', money: 100, octane: 0, stamps: [], strip: freshStrip(), inventory: [null, 'x', { ...hailCar, id: 'car-junk-ok' }] };
   const cash = { name: 'Cash', money: 900, octane: 0, stamps: [], strip: freshStrip(), inventory: [{ ...bayCar, id: 'car-cash', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] };
-  // The auction's one car, saved so the dealer test does not depend on the random market: two faults on two different parts.
+  // The auction's cars, saved so the dealer tests do not depend on the random market: one with two faults on two different
+  // parts, one to finance, and one with its papers done, ready to sell.
   const auctionCar = { ...bayCar, id: 'car-auction', condition: 90, bodyCondition: 100, mechanicCondition: 80, buyPrice: 3000, activeRepairs: [
     { id: 'a1', name: 'Worn Brake Pads', partName: 'Brake Pad Set', type: 'mechanic', cost: 250, conditionImpact: 10 },
     { id: 'a2', name: 'Bad Alternator', partName: 'Alternator', type: 'mechanic', cost: 300, conditionImpact: 10 }] };
-  writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market: [auctionCar], accounts: {
+  const financeCar = { ...auctionCar, id: 'car-finance', activeRepairs: [] };
+  const retailCar = { ...financeCar, id: 'car-retail', isRegistered: true, safetyPassed: true };
+  writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market: [auctionCar, financeCar, retailCar], accounts: {
     [JUNK]: { id: JUNK, identities: [{ kind: 'email', email: 'junk@example.com' }], player: junk, createdAt: 1 },
     [CASH]: { id: CASH, identities: [{ kind: 'email', email: 'cash@example.com' }], player: cash, createdAt: 1 },
     [ACCOUNT]: { id: ACCOUNT, identities: [{ kind: 'email', email: 'saved@example.com' }], player: saved, createdAt: 1 },
@@ -480,6 +483,60 @@ describe('server wiring', () => {
     const u2 = mineAfter(d, di.id, p => p.partsInventory['Brake Pad Set'] === 2); d.emit('buy_part', { partName: 'Worn Brake Pads' }); const p = await u2;   // a page loaded before the deploy sends the fault's name
     expect(p.money).toBe(m0 - 374); expect(p.partsInventory['Gold Bar']).toBeUndefined(); expect(p.partsInventory['Worn Brake Pads']).toBeUndefined(); await close(d);
   });
+  it('pay_floor_plan takes a finite amount above zero: a negative one does not pay the dealer', async () => {
+    const d = client();
+    try {
+      const { id } = await join(d, { name: 'FloorPlanDealer', lotScale: 'Small' });
+      const owing = mineAfter(d, id, p => p.floorPlanDebt > 0); d.emit('buy_car', { carId: 'car-finance', useFinancing: true });
+      expect(await owing).toMatchObject({ money: 24_700, floorPlanDebt: 3_000 });   // the $300 delivery is paid in cash, the car is owed
+      for (const amount of [-5_000_000, '1000', 500]) d.emit('pay_floor_plan', { amount });   // only the last is a payment
+      const after = mineAfter(d, id, p => p.marketingTier === 'MetaAds'); d.emit('set_marketing_tier', { tier: 'MetaAds' });   // costs nothing today; its answer is the record after all three
+      expect(await after).toMatchObject({ money: 24_200, floorPlanDebt: 2_500 });
+    } finally { await close(d); }   // on a failure too: a dealer left behind would stay the host, and the next tests could not end the day
+  });
+
+  /** The host ends the day: the first update of the next one. The server takes one end_day in 2 seconds, so it is asked until the day turns. */
+  const nextDay = async (host: Socket, day: number) => {
+    const turned = next<any>(host, 'update', u => u.day > day), asking = setInterval(() => host.emit('end_day'), 250);
+    try { return await turned; } finally { clearInterval(asking); }
+  };
+  it('finalize_deal refuses a sale sent with a trade-in, whatever its value: the same deal without one closes', async () => {
+    const d = client();
+    try {
+      const { id, state } = await join(d, { name: 'TradeInDealer', lotScale: 'Small' });
+      d.emit('set_marketing_tier', { tier: 'Autotrader' });   // at least one walk-in a day, however low demand is
+      const [agent] = (await nextDay(d, state.day)).activeWalkIns[id];
+      // the car is bought after the day has turned: a night can bring a theft or a fire
+      const bought = mineAfter(d, id, p => p.inventory.length === 1); d.emit('buy_car', { carId: 'car-retail', useFinancing: false }); const { money } = await bought;
+      const offered = next<any>(d, 'update', u => !!u.activeWalkIns[id][0].activeProposal); d.emit('propose_deal', { agentId: agent.id, carId: 'car-retail' }); await offered;
+      const sell = (tradeIn?: object) => d.emit('finalize_deal', { carId: 'car-retail', agentId: agent.id, tradeIn });
+      const stock = (p: any) => p.inventory.map((c: any) => [c.make, c.model, c.buyPrice]);
+      for (const tradeValue of [5_000_000, 4_000, 1, -5_000_000, '4000']) sell({ active: true, make: 'Honda', model: 'Civic', year: 2015, tradeValue });
+      const after = mineAfter(d, id, p => p.marketingTier === 'MetaAds'); d.emit('set_marketing_tier', { tier: 'MetaAds' });   // costs nothing today; its answer is the record after all five
+      const refused = await after;
+      expect(stock(refused)).toEqual([['Toyota', 'Camry', 3_000]]); expect(refused).toMatchObject({ money, customers: [] });
+      const sold = mineAfter(d, id, p => p.customers.length === 1); sell();   // what "Accept Deal" sends
+      expect(stock(await sold)).toEqual([]);
+    } finally { await close(d); }
+  }, 30_000);
+  /** The save file once it holds that day (the server saves when a day ends). */
+  const savedOn = async (day: number) => {
+    let save: any;
+    await expect.poll(() => (save = JSON.parse(readFileSync(path.join(dir, 'data', 'gameState.json'), 'utf8'))).day, { timeout: 10_000 }).toBe(day);
+    return save;
+  };
+  it('a dealer who leaves takes their walk-ins with them: the next save has only the lists of those still here', async () => {
+    const stays = client(), leaves = client();
+    try {
+      const { id: host, state } = await join(stays, { name: 'StayingDealer', lotScale: 'Small' });   // the first in is the host, who ends the day
+      const { id: gone } = await join(leaves, { name: 'LeavingDealer', lotScale: 'Small' });
+      const { day } = await nextDay(stays, state.day);
+      expect(Object.keys((await savedOn(day)).activeWalkIns)).toContain(gone);   // while they are here, their list is in the save
+      const left = next<any>(stays, 'update', u => !u.players[gone]); leaves.close(); await left;
+      const later = await savedOn((await nextDay(stays, day)).day);
+      expect(Object.keys(later.activeWalkIns)).toEqual([host]);
+    } finally { await close(stays, leaves); }
+  }, 30_000);
   it('the Parts tab stocks a part under the name a repair looks for', () => {
     const app = readFileSync(path.join(APP, 'src', 'App.tsx'), 'utf8');
     expect(app).toContain('partsInventory?.[p.partName]'); expect(app).toContain('buyPart(p.partName)');

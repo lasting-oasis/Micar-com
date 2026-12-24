@@ -1,6 +1,6 @@
 # One bay: things to review after Stage 1
 
-Things to review. Note for later. Date: 2026-11-11. Stage 1 was merged to `main` as `7cc137c` (pull request #8). Nothing here is decided; each item waits for the owner. The plan is `docs/superpowers/plans/2026-11-11-one-bay.md`, the design `docs/superpowers/specs/2026-11-11-one-bay-design.md`.
+Things to review. Note for later. Date: 2026-11-11. Stage 1 was merged to `main` as `7cc137c` (pull request #8). Each item waits for the owner unless it is marked settled. The plan is `docs/superpowers/plans/2026-11-11-one-bay.md`, the design `docs/superpowers/specs/2026-11-11-one-bay-design.md`.
 
 ## Things to review
 
@@ -24,7 +24,10 @@ Every fault in the catalogue comes in a fixed size: 5, 10, 15, 35, 40 or 45 poin
 
 Both were in the code before Stage 1. The final review found them by reading; neither was run.
 
-- **The trade-in value the server trusts.** When a dealer closes a sale with a trade-in (`finalize_deal` in `apps/sim/server.ts`), the page says what the trade-in is worth and the server believes it. That value becomes the car's buy price, and insurance claims and title loans pay on buy price. A tampered page could claim a large value and then borrow or claim against it. Dealer cash is not saved or carried into an account, so the damage is to fair play. The fix is for the server to set or cap the value. Not yet sized: how much the server already knows about the customer's trade-in has not been looked at.
+- **The trade-in value the server trusts.** **Settled 2026-12-24.** The owner's decision: the server refuses trade-ins until a screen offers them. A sale sent with one does not close. No screen sends one, so nothing changes for players.
+  - What it was: when a dealer closed a sale with a trade-in (`finalize_deal` in `apps/sim/server.ts`), the page said what the trade-in was worth and the server believed it. That value became the car's buy price, which title loans, insurance claims and shares pay on. Run on a local server, a $5,000,000 claim paid $330,000 to $910,000 as a title loan, and the full $5,000,000 with no debt when the car was split into shares and liquidated.
+  - Why a cap was not enough: a walk-in is created without a trade-in, so the page named the car as well as its value, and in a cash or bank deal that value never came off what the customer paid. Run on local copies, the best claim still made about $30,000 a sale with the value capped at the server's own estimate, and about $11,000 capped at the price of the deal. This year's BMW claimed at $1 sold on for about $35,000, after about $4,000 of papers and repairs.
+  - What a screen will need: the server gives a customer their trade-in when it creates them (make, model, year, mileage, condition and value), the page only says yes or no, and the value comes off what the customer pays.
 - **Other players' money in the first data a page receives.** On joining, the page gets one full copy of the game state (`publicState`, sent as `init`), and it includes other players' cash. Every later update hides it. The fix is to hide the same fields in that first copy, after checking that no screen relies on them.
 
 Each would be a small pull request of its own.
