@@ -75,7 +75,7 @@ The computer's cars in a race on a road are cars like the player's: the same phy
 
 - **Nothing is given to them.** A rival cannot corner, brake or pull harder than its car. How good it is is how much of that it uses: `skillOf(stage)` is the one place to make a stage harder or easier.
 - **Close racing** (Options): a rival far ahead of the player eases off and one far behind tries harder, within the same limits. It is off in the lab, where a race is the same whoever plays, unless the recording says it was on.
-- **Tests.** `strip/course.test.ts`, `strip/racer.test.ts`, and the lab's `rivals`: every race on a road, each stage, three seeds (`lab rivals --full`, about four minutes).
+- **Tests.** `strip/course.test.ts`, `strip/racer.test.ts`, and the lab's `rivals`: every race on a road, each stage, three seeds (`lab rivals --full`, about four minutes). It also puts the player's car in their way (`lab/meet.ts`): standing at any angle, coming towards them, after a missed gate, still on the grid.
 
 ## Sound
 

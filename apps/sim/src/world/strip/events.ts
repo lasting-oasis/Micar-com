@@ -123,6 +123,8 @@ const HOLD = 1e-3;
 export const STILL_S = 4; const SHORT = 5;
 /** R can put a car right in front of another: the computer's cars pass through one that stands after it, and for so long more (s), until it is under way again. */
 const UNDER_WAY = 3;
+/** They pass through one who has not left the grid so long after the green too (nobody behind can be there sooner), and for so long more once he does (s). */
+const LATE = 1;
 /** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further off than this (m) at once is another piece of road, and counts once the
  *  car has been there as long as R would hold it: hopped over the grass onto the far side of a hairpin, R would stop it for nothing. */
 const LEAP = 5;
@@ -344,7 +346,7 @@ export class EventRunner {
       const end = this.crossed(dt, t0); if ((end ?? a.time) > cap) return this.finish('timedOut', null);
       if (a.type === 'drag') this.updateDrag(dt, end); else this.updateRace(dt, end); return;
     }
-    if (a.state === 'done') { a.pack?.step(dt, { V: this.PV, s: a.pS }); a.retT += dt; if (a.retT > 1.4 && !a.results) this.results(); }
+    if (a.state === 'done') { this.stepPack(dt); a.retT += dt; if (a.retT > 1.4 && !a.results) this.results(); }
   }
   /** A lap race's count: the lights come on one a second and never go back; all out is the green. */
   private countLights(dt: number): void {
@@ -382,8 +384,7 @@ export class EventRunner {
     // past a gate it went round, or on the way back (behind the line of a road that is no loop there is no progress to lose: there it is the way from its grid place)
     const missed = raw - next > 14, behind = !a.route.loop && a.pS <= 0 && a.startX != null && Math.hypot(this.PV.x - a.startX, this.PV.z - a.startZ!) > 14; a.wrong = missed || ((a.pMax - a.pS > 14 || behind) && this.goingBack()) ? a.wrong + dt : 0;
     if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner(missed ? 'Checkpoint missed' : 'Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
-    // racers: at their wheels, and moved apart as bodies are when one runs into another
-    a.pack?.step(dt, { V: this.PV, s: a.pS }); if (a.pack) bump(a.racers);
+    this.stepPack(dt);
     for (const R of a.racers) {
       if (R.done) continue;
       if (R.remote) continue; // a person: placed from the network once a frame (people)
@@ -393,6 +394,13 @@ export class EventRunner {
       if (R.plan) { R.score = planAt(R.plan, a.pMax); R.slip = slipAt(R.plan, R.s); } // what its slide is worth as far as the player has come: the two are always compared at the same place
     }
     if (end != null) this.finish('finished', end);
+  }
+  /** The computer's racers: at their wheels, and moved apart as bodies are when one runs into another. One still on its grid place a moment after the green
+   *  stands as after R: a car's length behind it there is no way round. */
+  private stepPack(dt: number): void {
+    const a = this.active!, V = this.PV; if (!a.pack) return;
+    if (a.time > LATE && Math.abs(V.u) < .5 && a.startX != null && Math.hypot(V.x - a.startX, V.z - a.startZ!) < .5) a.clear = Math.max(a.clear, a.time + LATE);
+    a.pack.step(dt, { V, s: a.pS }); bump(a.racers);
   }
   /** Whether the car is driving back along the route, or stands facing that way: one that has turned round again is told no more. */
   private goingBack(): boolean {

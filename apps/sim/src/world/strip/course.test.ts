@@ -13,6 +13,14 @@ describe('a circuit as a driver knows it', () => {
     for (const e of laps) { const c = of(e.id), at = { s: 0, o: 0 }, p = { x: 0, z: 0 };
       for (let i = 0; i < 40; i++) { const s = c.route.len * (i / 40 + (i % 3)), o = ((i * 7) % 9 - 4) * .9; spot(c, s, o, p); locate(c, p.x, p.z, s - 2, at); spot(c, at.s, at.o, p); const q = { x: 0, z: 0 }; spot(c, s, o, q); expect(Math.hypot(p.x - q.x, p.z - q.z), `${e.id} ${s}`).toBeLessThan(.15); } }
   });
+  it('finds one that stands behind the start of a road that does not loop, or past its end: the road runs straight on there', () => {
+    for (const id of ['lagoons_sprint', 'airfield_sprint', 'mountain_sprint', 'ardennes_sprint']) { const c = of(id), at = { s: 0, o: 0 }, p = { x: 0, z: 0 };
+      for (const s of [-40, -16, -8, -.5, 2, c.end - 2, c.end + 6, c.end + 40]) for (const o of [-3, 3]) for (const from of [s - 8, s, s + 8]) { spot(c, s, o, p); locate(c, p.x, p.z, from, at); expect(Math.abs(at.s - s), `${id} ${s} from ${from}`).toBeLessThan(.2); expect(Math.abs(at.o - o), `${id} ${s} from ${from}`).toBeLessThan(.2); } }
+  });
+  it('finds one that is not where it was looked for, however far from there it is, on the lap it was looked for on', () => {
+    for (const e of laps) { const c = of(e.id), L = c.route.len, at = { s: 0, o: 0 }, p = { x: 0, z: 0 };
+      for (let i = 0; i < 24; i++) { const s = L * (i / 24 + 1), o = (i % 3 - 1) * 3, away = [60, 260, 700, -400][i % 4]; spot(c, s, o, p); at.s = at.o = 99; locate(c, p.x, p.z, s + away, at); const q = { x: 0, z: 0 }; spot(c, at.s, at.o, q); expect(Math.hypot(p.x - q.x, p.z - q.z), `${e.id} ${s} from ${away}`).toBeLessThan(.2); expect(Math.abs(at.o), `${e.id} ${s} from ${away}`).toBeLessThan(c.half); expect(Math.abs(at.s - s - away), `${e.id} ${s} from ${away}`).toBeLessThan(L / 2 + 2); } }
+  });
   it('the line that opens the bends stays on the road and is quicker round than the middle of it', () => {
     const g = { lat: 9, wing: 1e-4, brake: 8 }, lap = (c: Course, k: Float64Array) => { const q = paceOn(c, i => k[i], g); let t = 0; for (let i = 0; i < c.n; i++) t += c.ds / Math.sqrt(Math.min(q[i], 3600)); return t; };
     for (const e of laps) { const c = of(e.id); for (let i = 0; i < c.n; i++) expect(Math.abs(c.line[i])).toBeLessThanOrEqual(c.half - EDGE + 1e-9); expect(lap(c, c.kl), e.id).toBeLessThan(lap(c, c.k)); }

@@ -36,11 +36,16 @@ export function sample(c: Course, a: Float64Array, s: number): number { const q 
 /** The point `o` metres to the right of the centre at s. */
 export function spot(c: Course, s: number, o: number, out: { x: number; z: number }): void { const x = sample(c, c.x, s), z = sample(c, c.z, s); const tx = sample(c, c.tx, s), tz = sample(c, c.tz, s), on = c.loop ? 0 : s - Math.min(Math.max(s, 0), c.end); out.x = x - tz * o + tx * on; out.z = z + tx * o + tz * on; } // past the end of a road that does not loop: straight on
 
-/** Where a car is on the course, from where it was a moment ago (`s`): how far along (counting on over the laps) and how far to the right of the centre. Off by more than 30 m (put elsewhere), it is searched for. */
+/** Where a car is on the course, from where it was a moment ago (`s`): how far along (counting on over the laps) and how far to the right of the centre. Behind the start of a road that does not loop, or past its end, the road runs straight on, as for `spot`. Off by more than 30 m, along it or to the side (it was put elsewhere), it is on the piece of road nearest to it. */
 export function locate(c: Course, x: number, z: number, s: number, out: { s: number; o: number }): void {
-  for (let t = 0; t < 2; t++) { const px = sample(c, c.x, s), pz = sample(c, c.z, s), tx = sample(c, c.tx, s), tz = sample(c, c.tz, s), dx = x - px, dz = z - pz; let d = dx * tx + dz * tz; const o = -dx * tz + dz * tx, bend = 1 + sample(c, c.k, s) * o; d /= bend > .3 ? bend : .3;
-    if (d > 30 || d < -30) { s = routeProgress(c.route, x, z, s, 200).s; continue; } s += d; out.o = o; }
-  out.s = c.loop ? s : Math.min(Math.max(s, 0), c.end);
+  for (let t = 0, lost = false; t < 2;) { const px = sample(c, c.x, s), pz = sample(c, c.z, s), tx = sample(c, c.tx, s), tz = sample(c, c.tz, s), dx = x - px, dz = z - pz; let d = dx * tx + dz * tz - (c.loop ? 0 : s - Math.min(Math.max(s, 0), c.end)); const o = -dx * tz + dz * tx, bend = 1 + sample(c, c.k, s) * o; d /= bend > .3 ? bend : .3;
+    if (!lost && !(Math.abs(d) < 30 && Math.abs(o) < 30)) { lost = true; s = nearest(c, x, z, s); continue; } s += d; out.o = o; t++; }
+  out.s = s;
+}
+/** How far along the piece of road is that lies nearest to a place, wherever on the course: on a circuit, on the lap round `s`; on a sprint that ends where it began, the piece that is nearer to `s` along the road. */
+export function nearest(c: Course, x: number, z: number, s: number): number {
+  let at = 0, least = Infinity; for (let i = 0; i < c.n; i++) { const dx = c.x[i] - x, dz = c.z[i] - z, far = c.loop ? 0 : (i * c.ds - s) / 1000, d = dx * dx + dz * dz + far * far; if (d < least) { least = d; at = i * c.ds; } }
+  return c.loop ? at + c.end * Math.round((s - at) / c.end) : at;
 }
 
 /** The line that bends least within the road, by relaxation: every point moves across the road to where the path through its neighbours is smoothest,

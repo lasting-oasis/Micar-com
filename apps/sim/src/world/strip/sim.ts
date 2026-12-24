@@ -64,7 +64,7 @@ export class StripSim {
   collide(V: Vehicle, T?: Touch): number {
     let imp = collideWalls(V, undefined, T), shoved = false; const a = this.runner.active;
     // people in a challenge pass through each other: each is a moment out of date on the other screens, so a touch would be decided by lag
-    // and the computer's cars pass through one that has just been put back on the road (EventRunner.putBack)
+    // and the computer's cars pass through one that has just been put back on the road (EventRunner.putBack) or is still on the grid when the others are gone (stepPack)
     if (!(a && (a.type === 'drag' || a.time < a.clear))) for (const A of this.ais) {
       if ((A as Racer).remote) continue; const x = V.x, z = V.z, r = collideCar(V, A, T); if (V.x === x && V.z === z) continue;
       shoved = true; imp = Math.max(imp, r); if (A.kind === 'traffic') { A.nm = NEAR_MISS.REST; A.pass = false; } // a touch of any kind is no near miss

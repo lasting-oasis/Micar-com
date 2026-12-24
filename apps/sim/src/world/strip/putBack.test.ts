@@ -64,6 +64,20 @@ describe('R in traffic', () => {
   });
 });
 
+describe('a car that is still on the grid', () => {
+  it('is passed through from a second after the green until a second after it has left its place, as one that stands after R; one that got away in time is not, nor as it comes past there again', () => {
+    for (const event of ['lagoons_gp', 'lagoons_sprint']) for (const late of [0, 4]) {
+      const w = new LabWorld({ event, seed: 5, grid: 1 }), a = w.S.runner.active!, V = w.D.V, x = V.x, z = V.z, R = a.racers[0]; w.play(12, STEP, () => a.state === 'race'); w.hands = () => ({ ...NO_INPUT, fwd: a.time > late ? 1 : 0 });
+      /** whether one that comes up behind at this moment would run into it (tried on copies) */
+      const solid = () => { const was = { ...R }; Object.assign(R, { x: V.x - Math.sin(V.h) * 4, z: V.z - Math.cos(V.h) * 4, h: V.h, v: V.u + 15 }); const hit = w.S.collide({ ...V, hyd: { ...V.hyd } }); Object.assign(R, was); return hit > 1; };
+      w.play(.8); expect(solid(), event).toBe(true); w.play(1); expect(solid(), event).toBe(!late);
+      if (late) { w.play(2); expect(solid(), event).toBe(false); expect([V.x, V.z]).toEqual([x, z]); w.play(.7); expect(Math.hypot(V.x - x, V.z - z)).toBeGreaterThan(.5); expect(solid(), event).toBe(false); w.play(1.5); }
+      else { resetVehicle(V, x, z, V.h); V.u = 30; V.vx = 30 * Math.sin(V.h); V.vz = 30 * Math.cos(V.h); w.play(STEP * 2); }
+      expect(solid(), event).toBe(true);
+    }
+  });
+});
+
 describe('R saves nobody time', () => {
   it('over the grass inside a bend the car goes back to where it left the road, not to the piece of road beside it: from the grass, at the first touch of that road, and until it has been on it as long as R would hold it', () => {
     for (const [way, on] of [[.5, 0], [1, 0], [1, STILL_S - 1], [1, STILL_S]] as const) { // (it comes near that road within the last second of the way)
