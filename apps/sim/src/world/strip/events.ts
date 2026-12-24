@@ -123,7 +123,7 @@ const HOLD = 1e-3;
 export const STILL_S = 4; const SHORT = 5;
 /** R can put a car right in front of another: the computer's cars pass through one that stands after it, and for so long more (s), until it is under way again. */
 const UNDER_WAY = 3;
-/** They pass through one who has not left the grid so long after the green too (nobody behind can be there sooner), and for so long more once he does (s). */
+/** They pass through one who has not left the grid so long after the green too (nobody behind can be there sooner), and for so long more once that one does (s). */
 const LATE = 1;
 /** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further off than this (m) at once is another piece of road, and counts once the
  *  car has been there as long as R would hold it: hopped over the grass onto the far side of a hairpin, R would stop it for nothing. */

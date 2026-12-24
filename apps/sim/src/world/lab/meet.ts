@@ -48,7 +48,7 @@ export function delay(event: string, at: number, off: number, stage: number, u =
   };
   return way(makeVehicle(STOCK)) - way(null);
 }
-/** The first seconds of a race from this place on the grid (0 the front) with a player who puts his foot down so long after the green (s; Infinity: never). `solid`: without the rule that they pass through him, which would hide what they do. */
+/** The first seconds of a race from this place on the grid (0 the front) with a player whose foot goes down so long after the green (s; Infinity: never). `solid`: without the rule that they pass through that player, which would hide what they do. */
 export function setOff(event: string, grid: number, late: number, secs: number, solid = false, seed = 5): Met {
   const { w, a, V, pack, start } = race(event, seed, grid), x = V.x, z = V.z; let hit = 0; w.hands = () => ({ ...NO_INPUT, fwd: a.state === 'race' && a.time > late ? 1 : 0 }); start(); w.play(secs, STEP, () => { hit = Math.max(hit, V.hit); if (solid) a.clear = 0; return false; });
   return { hit, by: a.racers.filter(A => A.s > a.pS + 5).length, resets: pack.cars.reduce((n, M) => n + M.resets, 0), moved: Math.hypot(V.x - x, V.z - z) };

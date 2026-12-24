@@ -313,7 +313,7 @@ describe.concurrent('a race between people is settled by what was seen of it', (
     const start = async () => { const racing = r.roomSeen(bo.s, v => v.phase === 'racing'); ana.s.emit('race_start'); return (await racing).goAt!; };
     const every = async (goAt: number, until: number, step: (el: number) => void) => { for (;;) { const el = (Date.now() - goAt) / 1000; if (el > until) return; if (el > 0) step(el); await sleep(66); } };
 
-    // Ana crosses at T and says so. Bo crosses 0.05 s before her, silent for the last two seconds, and says so three seconds late. Cy crosses 0.2 s after her, and their connection goes there
+    // Ana crosses at T and says so. Bo crosses 0.05 s before that, silent for the last two seconds, and says so three seconds late. Cy crosses 0.2 s after Ana, and their connection goes there
     const closed = r.roomSeen(ana.s, v => v.phase === 'open' && !!v.last); const goAt = await start(), did = new Set<Person>(); let bosWord: any = null;
     const finish = (p: Person, raceNo: number, time: number) => ask(p, 'race_finish', { raceNo, time, score: 0, failed: false });
     await every(goAt, T + 3.6, el => {

@@ -59,7 +59,7 @@ export const suite: Suite = {
       const late = (full ? LOOPS : ['airfield_gp', 'royal_gp']).flatMap(event => places(event, 'bends', full ? 3 : 1).flatMap(at => [1, 5].flatMap(stage => [1.5, 3].map(off => delay(event, at, off, stage, u))))), mean = late.reduce((a, b) => a + b, 0) / late.length, what = `has run off the road in a bend and ${does}`;
       R.row({ 'the player': what, meetings: late.length, 'later by s': +mean.toFixed(2), 'latest s': +Math.max(...late).toFixed(2) }); R.check(`the player ${what}: what it costs a rival (s)`, mean < .25, mean, 'under 0.25'); R.check(`the player ${what}: the most a rival gains by it (s)`, Math.min(...late) > -.02, Math.max(0, -Math.min(...late)), 'under 0.02');
     }
-    for (const kind of ['sprint', 'circuit']) { // the front row, foot off the pedal; without the rule that they pass through him, which would hide what they do
+    for (const kind of ['sprint', 'circuit']) { // the front row, foot off the pedal; without the rule that they pass through such a car, which would hide what they do
       const all = EVENTS.filter(e => e.type === kind).slice(0, full ? 99 : 2).flatMap(e => [0, 1].map(place => setOff(e.id, place, Infinity, 10, true))), most = Math.max(...all.map(m => m.hit)), far = Math.max(...all.map(m => m.moved));
       R.row({ 'the player': `is still on the grid (${kind})`, meetings: all.length, 'hardest touch m/s': +most.toFixed(1), 'pushed m': +far.toFixed(1) }); R.check(`the player is still on the grid (${kind}): how hard they run into the car (m/s)`, most < 3, most, 'under 3'); R.check(`the player is still on the grid (${kind}): how far they push the car (m)`, far < 1, far, 'under 1');
     }

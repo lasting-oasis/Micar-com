@@ -125,11 +125,11 @@ describe('the page when its connection drops', () => {
 
   it('is the page of whoever has signed in in the other window since, as a whole', async () => {
     await newPage(); const [session, theirs] = [await member('Bo'), await member('Mo')]; kept.set('micar.session', session); S().connect({ mode: 'session' }); await until(() => !!S().account); const bo = S().account!.id;
-    S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); // (Bo waits in a room of his friends')
+    S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); // (Bo waits in a friend's room)
     S().openGarage('some-car'); const other = await others.joinAs({ mode: 'session', session: theirs }); other.s.emit('claim_allowance', {}); await sleep(200); other.s.close(); await sleep(200); kept.set('micar.session', theirs); // (Bo signed out there and Mo signed in; that window is closed again)
     await drop(); expect(S().account!.id).not.toBe(bo); expect(S().account!.identity).toMatchObject({ email: 'mo@example.invalid' }); expect(me()).toMatchObject({ name: 'Mo', guest: false, accountId: S().account!.id, money: other.init.state.players[other.id].money + ALLOWANCE });
-    expect(S().garageCarId).toBeNull(); expect(kept.get('micar.session')).toBe(theirs); await sleep(300); expect([S().race, S().raceCode]).toEqual([null, null]); // nor is she in the room he was in
-    S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); const { code } = S().race!; await drop(); await until(() => S().race?.code === code); S().disconnect(); kept.clear(); // (her own she comes back to)
+    expect(S().garageCarId).toBeNull(); expect(kept.get('micar.session')).toBe(theirs); await sleep(300); expect([S().race, S().raceCode]).toEqual([null, null]); // nor is Ana in the room Bo was in
+    S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); const { code } = S().race!; await drop(); await until(() => S().race?.code === code); S().disconnect(); kept.clear(); // (a room of Ana's own is there again after a drop)
   }, 60_000);
 
   // one device, two people: the best runs a guest drove on it, and the page of somebody who has been signed in all along

@@ -7,7 +7,10 @@ OpenStreetMap.
 
 Each file: `{ id, name, source, licence, fetchedAt, lapM, lenM, widthM, centre: [lat, lon], pts }`.
 `pts` is a closed loop (the last point does not repeat the first) of `[x, z]` metres from `centre`
-(x east, z south), sampled every 3 m, running in the race direction from the start/finish line.
+(x east, z south), sampled every 3 m, from the start/finish line. It runs the opposite way to the
+real race: with z to the south, what the script takes for clockwise is anticlockwise seen from
+above. The game's races run the way the points do, so turning a circuit round changes every time
+driven on it.
 `lapM` is the published lap length, `lenM` the length of the traced loop (within 3 %).
 
 ## Attribution
