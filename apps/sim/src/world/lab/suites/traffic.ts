@@ -56,10 +56,10 @@ export function watch(seed: number, seconds: number, place: keyof typeof PLACES 
   w.stuck = left.length; w.rounds = T.stats.rounds; w.afresh = T.stats.afresh; w.slips = T.stats.slips; w.speed /= Math.max(1, seen); seedWorld(null); return w;
 }
 
-/** What the player's car does in an outrun, moved by hand: it begins `far` m before the rival, then goes along the agreed road at this share of the rival's own `pace`, `lat` m right of its middle; with none it stands there, turned by `turn`. Behind the rival (`far` below 0) it keeps that distance. */
+/** What the player's car does in an outrun, moved by hand: it begins `far` m before the rival, then goes along the agreed road at this share of the rival's own `pace`, `lat` m right of its middle; with none it stands there, turned by `turn`. Behind the rival (`far` below 0) it keeps that distance; and it drives into nobody's back. */
 export type Ahead = { far: number; pace: number; lat?: (t: number) => number; turn?: number; hull?: Hull };
 export const AHEAD: Record<string, Ahead> = {
-  'a slower pickup in the middle': { far: 14, pace: .8, hull: HULLS.pickup }, 'one that weaves': { far: 14, pace: .8, lat: t => 2 * Math.sin(t * Math.PI / 2) }, 'one that brakes hard': { far: 14, pace: .95, lat: t => (t % 9 > 7 ? NaN : 0) },
+  'a slower pickup in the middle': { far: 14, pace: .8, hull: HULLS.pickup }, 'one that weaves': { far: 14, pace: .8, lat: t => 2 * Math.sin(t * Math.PI / 2) }, 'one that crawls and weaves all over the road': { far: 14, pace: .4, lat: t => 4 * Math.sin(t * .9) }, 'one that brakes hard': { far: 14, pace: .95, lat: t => (t % 9 > 7 ? NaN : 0) },
   'one that stands': { far: 150, pace: 0 }, 'a pickup across the road': { far: 150, pace: 0, turn: Math.PI / 2, hull: HULLS.pickup }, 'a truck half in a lane': { far: 150, pace: 0, lat: () => 1.6, turn: .3, hull: HULLS.truck },
 };
 /** nobody in the rival's way: the player keeps behind it, as fast as it is */
@@ -75,7 +75,8 @@ export function chase(seed: number, stage: number, P: Ahead, alone = false): Cha
   const meet = (who: unknown, g: number): number => { if (g >= -.02) { if (g > .3) on.delete(who); return 0; } w.deep = Math.max(w.deep, -g); if (on.has(who)) return 0; on.add(who); return 1; };
   for (let t = 0; rest < (alone ? STEP : 30) && t < 200; t += STEP) {
     if (S.outrun) { // 6 m/s² up, 10 down, over by 2.5 m/s at most
-      const want = P.lat ? P.lat(t) : 0, own = P.far < 0 ? Math.max(0, r.v + r.s + P.far - s) : P.pace && !Number.isNaN(want) ? P.pace * r.pace!.at(Math.min(s, o.route.len - 1)) : 0; v = Math.max(v - 10 * STEP, Math.min(v + 6 * STEP, own)); const go = Number.isNaN(want) ? 0 : Math.max(-2.5, Math.min(2.5, (want - lat) * 3)) * Math.min(1, v / 8); lat += go * STEP; s = Math.min(s + v * STEP, o.route.len - 1);
+      const want = P.lat ? P.lat(t) : 0; let own = P.far < 0 ? Math.max(0, r.v + r.s + P.far - s) : P.pace && !Number.isNaN(want) ? P.pace * r.pace!.at(Math.min(s, o.route.len - 1)) : 0; const on = r.s - s, q = routePoint(o.route, r.s), its = (r.z - q.z) * q.tx - (r.x - q.x) * q.tz;
+      if (on > 0 && on < 7 + v * .3 + Math.max(0, v * v - r.v * r.v) / 14 && Math.abs(its - lat) < 2.6) own = Math.min(own, Math.max(0, r.v - 1)); v = Math.max(v - 10 * STEP, Math.min(v + 6 * STEP, own)); const go = Number.isNaN(want) ? 0 : Math.max(-2.5, Math.min(2.5, (want - lat) * 3)) * Math.min(1, v / 8); lat += go * STEP; s = Math.min(s + v * STEP, o.route.len - 1);
       const p = routePoint(o.route, s); Object.assign(V, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) + (P.turn ?? 0) - (v > 1 ? Math.atan2(go, v) : 0), u: v, vx: p.tx * v - p.tz * go, vz: p.tz * v + p.tx * go });
       if (near < 0 && s > r.s && s - r.s < 25) near = t; if (near >= 0 && w.past === Infinity && r.s - s > 8) w.past = t - near; w.time = t;
     } else if (!rest) resetVehicle(V, HUB.spawn.x, HUB.spawn.z, HUB.spawn.h); // decided: the player drives off
@@ -106,6 +107,7 @@ export const suite: Suite = {
       R.row({ 'an outrun, the player\'s car': name, seeds: all.length, 'cars passed': sum(w => w.by), 'with the player': sum(w => w.me), 'with the traffic': sum(w => w.cars), 'deepest m': +most(w => w.deep).toFixed(2), 'got by': sum(w => +(w.past < Infinity)), 'slowest s': +most(w => (w.past < Infinity ? w.past : 0)).toFixed(1), 'longest stop s': +most(w => w.stood).toFixed(1), 'won by the player': sum(w => +(w.end === 'won')) });
       R.check(`outrun, ${name}: the rival touches nobody`, touches === 0, `${touches} in ${all.length}, by ${sum(w => w.by)} cars`, '0');
       if (stands) R.check(`outrun, ${name}: the rival gets by`, most(w => w.past) < 45, most(w => w.past).toFixed(1) + ' s', '<45 s'); // (traffic comes the other way, and has its own way round to go)
+      else if (P.lat) R.check(`outrun, ${name}: the player seldom wins by that`, sum(w => +(w.end === 'won')) <= all.length / 4, `${sum(w => +(w.end === 'won'))} in ${all.length}`, 'at most 1 in 4');
     });
     const slow = (full ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2]).map(k => [ROAD_FREE, AHEAD['a slower pickup in the middle']].map(P => chase(k, 1 + (k - 1) * 2 % 5, P, true).time)), gain = Math.max(...slow.map(([free, held]) => free - held));
     R.check('an outrun past a slower car takes the rival no less time than an empty road', gain < .1, gain.toFixed(2) + ' s gained', '<.1 s');

@@ -9,6 +9,8 @@ import { routePoint, routeProgress, type Route } from './routes';
 
 /** s between two looks; how far it looks ahead and behind, m; how many seconds it tries out in its head, in steps of DT s, and how many below SLOW m/s; for how long it remembers where on the road the player was: this long at least, and up to twice as long; how far on it reckons with the player's moving over (s: by then it has moved over itself) */
 const LOOK = .1, AHEAD = 300, BEHIND = 40, HEAD = 5, LONG = 8, SLOW = 8, DT = .2, MIND = 2.5, SOON = .8;
+/** One that weaves holds it up for so many seconds. Over these it comes to want no more air beside the part of the road they use than beside anybody; from then on it goes to the edge of the road on one side, two of its wheels beside it if need be, stays there, reckons that they leave it that much, and goes by as soon as they do. */
+const PATIENT = 4;
 /** the air it likes beside somebody, and the least it chooses to pass with, m; how far from the middle of the road its own may be: with its wheels on the tarmac, or, where there is no other way, with two of them beside it; how fast it moves over, m/s */
 const AIR = 1.1, LEAST = .5, EDGE = 4.9, VERGE = 6.4, OVER = 3.5;
 /** how hard somebody ahead may brake (m/s²), how late it answers that (s), and the room it leaves behind them (m) */
@@ -25,12 +27,14 @@ const over = (v: number): number => OVER + Math.max(0, 5 - v);
 /** s until it is over: `by` m to its lane, the lane itself (which it follows) `lane` m from where that is to be, and there `spare` m more air than the least */
 const late = (v: number, by: number, lane: number, spare: number): number => .3 + Math.abs(lane) / OVER / 2 + aimFor(v) / Math.max(1, v) * Math.log(Math.max(1, Math.abs(by) / Math.max(.2, spare + .2)));
 
-/** What the rival has in mind. `to`: the lane it is making for, m right of the middle; `reach`: how far over whoever is beside it lets it; `turn`: which way it turns its nose while it backs off (1 to the right, -1 to the left); `still`: s it has stood where it stands, `stood`: and since it last got on; `lo` to `hi`: the part of the road the player has lately used (one that weaves uses more than a car's width of it), and `lo1` to `hi1` that before */
-export type Eyes = { wait: number; to: number; reach: number; turn: number; still: number; stood: number; age: number; lo: number; hi: number; lo1: number; hi1: number };
-export const eyes = (): Eyes => ({ wait: 0, to: 0, reach: NaN, turn: 0, still: 0, stood: 0, age: 0, lo: NaN, hi: NaN, lo1: NaN, hi1: NaN });
+/** What the rival has in mind. `to`: the lane it is making for, m right of the middle; `reach`: how far over whoever is beside it lets it; `turn`: which way it turns its nose while it backs off (1 to the right, -1 to the left); `still`: s it has stood where it stands, `stood`: and since it last got on; `held`: s the player ahead has held it up, `side`: on which side it means to get by them then (1 right, -1 left, 0 none yet); `lo` to `hi`: the part of the road the player has lately used (one that weaves uses more than a car's width of it), and `lo1` to `hi1` that before */
+export type Eyes = { wait: number; to: number; reach: number; turn: number; still: number; stood: number; held: number; side: number; age: number; lo: number; hi: number; lo1: number; hi1: number };
+export const eyes = (): Eyes => ({ wait: 0, to: 0, reach: NaN, turn: 0, still: 0, stood: 0, held: 0, side: 0, age: 0, lo: NaN, hi: NaN, lo1: NaN, hi1: NaN });
 /** somebody on the road: how far ahead and how far right of the middle, m; how fast along and to the right, m/s; half of what they take of it along and across; the part of it they may use, and how much more than LEAST to keep off that; how far they have got in the rival's head; whether they go the other way */
 type Seen = { faces: boolean; d: number; o: number; u: number; w: number; l: number; b: number; lo: number; hi: number; more: number; at: number };
 const seen: Seen[] = [], now = { cap: 0, reach: 0 }; let n = 0, plan = 0, tight = false;
+/** how far the part of the road it uses is from the middle (one that weaves over it, or is on its way across: not at all) */
+const aside = (B: Seen): number => (B.lo < 0 && B.hi > 0 ? 0 : Math.min(Math.abs(B.lo), Math.abs(B.hi), Math.abs(B.o)));
 
 /** `moves`: it is changing lanes, by so much to its own right (what the indicator of one of the traffic says) */
 function see(A: AI, route: Route, x: number, z: number, h: number, vx: number, vz: number, H: Hull, moves = 0): Seen | null {
@@ -60,7 +64,7 @@ function attempt(A: AI, o: number, e: number, to: number, back: number, turn: nu
   for (let i = 0; i < n; i++) { const B = seen[i]; B.at = B.d > 0 ? Math.max(B.u * (first + (B.u < -1 && to && Math.abs(to - plan) > .6 ? SPARE : 0)), Math.min(0, 5 + A.hull.hl + B.l + s - B.d)) : Math.max(0, B.u) * first; } // (whoever comes the other way, or up from behind, does so meanwhile)
   for (let t = first; t < end; t += DT) {
     let cap = Infinity, aim = 0;
-    if (to) for (let i = 0; i < n && !aim; i++) { const B = seen[i], d = B.d + B.at - s; if (d < 25 + 3 * Math.max(0, v - B.u) && d + B.l > (B.u < 1 ? -.3 : -A.hull.hl - 3) && Math.min(Math.abs(B.lo), Math.abs(B.hi), Math.abs(B.o)) < A.hull.hw + B.b + LEAST) aim = to; } // in the middle's way still
+    if (to) for (let i = 0; i < n && !aim; i++) { const B = seen[i], d = B.d + B.at - s; if (d < 25 + 3 * Math.max(0, v - B.u) && d + B.l > (B.u < 1 ? -.3 : -A.hull.hl - 3) && aside(B) < A.hull.hw + B.b + LEAST) aim = to; } // in the middle's way still
     let reach = aim, short = Infinity;
     for (let i = 0; i < n; i++) {
       const B = seen[i], d = B.d + B.at - s, gap = Math.abs(d) - A.hull.hl - B.l, W = A.hull.hw + B.b, m = B.o + B.w * Math.min(t, 1), far = gap >= 0 && d > 0, lo = Math.min(B.lo, m), hi = Math.max(B.hi, m), least = LEAST + B.more;
@@ -101,21 +105,22 @@ export function look(E: Eyes, A: AI, route: Route, V: Vehicle | null, cars: read
   }
   if (Number.isNaN(E.reach)) A.lane = E.reach = o; E.turn = 0;
   if (me) {
-    if (Number.isNaN(E.lo) || (E.age += LOOK) > MIND) { E.lo1 = Number.isNaN(E.lo) ? me.o : E.lo; E.hi1 = Number.isNaN(E.hi) ? me.o : E.hi; E.lo = E.hi = me.o; E.age = 0; }
-    E.lo = Math.min(E.lo, me.o); E.hi = Math.max(E.hi, me.o); me.lo = Math.min(E.lo, E.lo1); me.hi = Math.max(E.hi, E.hi1); me.more = (me.hi - me.lo) / 2;
-    const on = me.o + me.w * SOON; me.lo = Math.min(me.lo, on); me.hi = Math.max(me.hi, on); // and where it is about to be
-  } else E.lo = E.hi = NaN;
+    if (Number.isNaN(E.lo) || (E.age += LOOK) > (E.side ? 3 * MIND : MIND)) { E.lo1 = Number.isNaN(E.lo) ? me.o : E.lo; E.hi1 = Number.isNaN(E.hi) ? me.o : E.hi; E.lo = E.hi = me.o; E.age = 0; }
+    E.lo = Math.min(E.lo, me.o); E.hi = Math.max(E.hi, me.o); me.lo = Math.min(E.lo, E.lo1); me.hi = Math.max(E.hi, E.hi1); const wide = me.hi - me.lo;
+    if (me.d < -A.hull.hl - me.l - 1.5 || me.u < 1 || wide < 1.5) E.held = E.side = 0; else if (A.pace && A.cap < A.pace.at(A.s) - .5 && me.d < 20 + 2 * A.v && (E.held += LOOK) > PATIENT && !E.side) E.side = o > me.o ? 1 : -1;
+    const on = me.o + me.w * SOON, room = E.side ? VERGE - A.hull.hw - me.b - LEAST : 99; me.more = wide / 2 * Math.max(0, 1 - E.held / PATIENT); me.lo = clamp(Math.min(me.lo, on), -room, room); me.hi = clamp(Math.max(me.hi, on), -room, room); // and where it is about to be
+  } else { E.lo = E.hi = NaN; E.held = E.side = 0; }
   tight = E.stood > 4; for (let i = 0; i < n && tight; i++) { const B = seen[i]; if (B !== me && B.faces && B.d > 0 && B.d < 60) tight = B.u > -1 && E.stood > 12; } // (whoever comes the other way, or stands there waiting for the same gap: they first)
-  plan = E.to; const edge = E.stood > 2.5 || Math.abs(E.to) > EDGE ? VERGE : EDGE; let best = 0, most = -Infinity, cap = Infinity, reach = 0;
-  const weigh = (to: number, more: number, back: number, turn: number): void => { if (Math.abs(to) > edge) return; const far = attempt(A, o, e, to, back, turn) + more - .2 * Math.abs(to) - (Math.abs(to) > EDGE ? 4 : 0) + (Math.abs(to - E.to) < .6 ? 2 : 0); if (far > most) { most = far; best = to; cap = now.cap; reach = now.reach; } };
-  const others = (back = 0, turn = 0): void => { weigh(o, 0, back, turn); for (let i = 0; i < n; i++) { const B = seen[i], W = A.hull.hw + B.b; if (B.d < -A.hull.hl - B.l || Math.min(Math.abs(B.lo), Math.abs(B.hi), Math.abs(B.o)) > W + AIR) continue; for (const by of [B.lo - W - LEAST - B.more, B.hi + W + LEAST + B.more]) { weigh(by, LEAST, back, turn); const wide = clamp(by + Math.sign(by - B.o) * (AIR - LEAST), -edge, edge); if (Math.abs(wide) > Math.abs(by) + .1) weigh(wide, LEAST + Math.abs(wide - by), back, turn); } } };
+  plan = E.to; const edge = E.stood > 2.5 || E.side || Math.abs(E.to) > EDGE ? VERGE : EDGE; let best = 0, most = -Infinity, cap = Infinity, reach = 0;
+  const weigh = (to: number, more: number, back: number, turn: number): void => { if (Math.abs(to) > edge) return; const far = attempt(A, o, e, to, back, turn) + more - .2 * Math.abs(to) - (Math.abs(to) > EDGE ? 4 : 0) + (Math.abs(to - E.to) < .6 ? 2 : 0) + (E.side && Math.abs(to) > 1 ? 9 * Math.sign(to) * E.side : 0); if (far > most) { most = far; best = to; cap = now.cap; reach = now.reach; } };
+  const others = (back = 0, turn = 0): void => { weigh(o, 0, back, turn); for (let i = 0; i < n; i++) { const B = seen[i], W = A.hull.hw + B.b; if (B.d < -A.hull.hl - B.l || aside(B) > W + AIR) continue; for (const by of [B.lo - W - LEAST - B.more, B.hi + W + LEAST + B.more]) { weigh(by, LEAST, back, turn); const wide = clamp(by + Math.sign(by - B.o) * (AIR - LEAST), -edge, edge); if (Math.abs(wide) > Math.abs(by) + .1) weigh(wide, LEAST + Math.abs(wide - by), back, turn); } } };
   weigh(0, 0, 0, 0); if (cap < Infinity || reach !== 0 || most < 0) others();
   E.reach = reach;
   // on the inside of a bend its own speed would carry it further along the road than the middle's: it is never to gain by going round somebody
   const q = routePoint(route, A.s + 6), bend = Math.atan2(q.tx * p.tz - q.tz * p.tx, q.tx * p.tx + q.tz * p.tz) / 6, off = o - clamp(o, -LEAST, LEAST); if (off * bend < 0 && A.pace) cap = Math.min(cap, A.pace.at(A.s) * (1 + off * bend));
   A.cap = cap;
   // no way on from here, because it is too close to swing out, or it stands where the others want to come through: whether there is one from further back, one thought at a look; and in the end to and fro, as out of a parking space
-  if (E.still > .5 && most < 5 && (left(A, o, e) > FOR + .2 || seen.some((B, i) => i < n && B.d > 0 && Math.abs(B.u) < 1 && Math.min(Math.abs(B.lo), Math.abs(B.hi), Math.abs(B.o)) < A.hull.hw + B.b + LEAST && B.d - A.hull.hl - B.l < swing(A.hull.hw + B.b + LEAST) - 3))) {
+  if (E.still > .5 && most < 5 && (left(A, o, e) > FOR + .2 || seen.some((B, i) => i < n && B.d > 0 && Math.abs(B.u) < 1 && aside(B) < A.hull.hw + B.b + LEAST && B.d - A.hull.hl - B.l < swing(A.hull.hw + B.b + LEAST) - 3))) {
     let free = 0; while (free < 12 && clear(A, V, cars, free + 1)) free++;
     const was = most, to = best, k = Math.round(E.still / LOOK) % 9, back = 4 + 4 * (k % 3), turn = TURNS[k / 3 | 0], go = (m: number, turn: number): void => { A.jam = -m / BACK_V; E.turn = turn; };
     if (back <= free) { most = -Infinity; weigh(0, 0, back, turn); others(back, turn); if (most > was + 3) go(back, turn); else best = to; }

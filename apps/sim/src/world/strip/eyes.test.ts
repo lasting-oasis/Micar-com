@@ -39,9 +39,10 @@ describe('the rival\'s eyes', () => {
       expect(d.air, `at ${v} m/s, ${w} m/s to the right`).toBeGreaterThan(.5); expect(d.past).toBeLessThan(6);
     }
   });
-  it('stays behind one that weaves, no faster than it can stop behind it', () => {
-    const d = drive(25, t => ({ s: 60 + 18 * t, lat: 2.6 * Math.sin(t * 1.6), v: 18 })); expect(d.past).toBe(Infinity); expect(d.air).toBeGreaterThan(1.5); expect(d.end.ahead).toBeLessThan(25);
-    for (const q of d.log) if (q.t > 3.5) expect(q.v * .2 + q.v * q.v / (2 * d.A.brk) - 18 * 18 / 22, `at ${q.t.toFixed(1)} s`).toBeLessThan(q.ahead - 2 * HULL_BOX.hl); // (once it has seen the weaving: should that one brake at 1.1 g, and the rival a moment later)
+  it('stays behind one that weaves for some seconds, no faster than it can stop behind it; then it goes along the edge of the road and past them', () => {
+    const d = drive(25, t => ({ s: 60 + 18 * t, lat: 2.6 * Math.sin(t * 1.6), v: 18, w: 2.6 * 1.6 * Math.cos(t * 1.6) })); expect(d.past).toBeGreaterThan(10); expect(d.past).toBeLessThan(22); expect(Math.min(...d.beside.map(Math.abs))).toBeGreaterThan(5);
+    for (const q of d.log) if (q.t > 3.5 && q.t < 10) expect(q.v * .2 + q.v * q.v / (2 * d.A.brk) - 18 * 18 / 22, `at ${q.t.toFixed(1)} s`).toBeLessThan(q.ahead - 2 * HULL_BOX.hl); // (once it has seen the weaving: should that one brake at 1.1 g, and the rival a moment later)
+    for (const [v, by, w] of [[8, 3.5, .9], [12, 4, .9], [18, 3, 1.2], [24, 2, 1.6]]) { const e = drive(40, t => ({ s: 60 + v * t, lat: by * Math.sin(t * w), v, w: by * w * Math.cos(t * w) })); expect(e.past, `${by} m to either side at ${v} m/s`).toBeLessThan(38); expect(e.air, `${by} m to either side at ${v} m/s`).toBeGreaterThan(.3); } // (nobody wins an outrun by weaving down the road)
   });
   it('stops behind one that brakes to a stand, and short of a road that is shut; when that is open again it goes on', () => {
     const stop = drive(12, t => ({ s: 14 + (t < 2 ? 30 * t : 60 + 30 * Math.min(t - 2, 3) - 5 * Math.min(t - 2, 3) ** 2), lat: 0, v: t < 2 ? 30 : Math.max(0, 30 - 10 * (t - 2)) })); expect(stop.air).toBeGreaterThan(.3); expect(stop.past).toBeLessThan(12);
