@@ -112,20 +112,20 @@ function Studio() {
     </header>}
     <main>
       <div className="intro">
-        <div><small>MiCar World &nbsp; / &nbsp; {tr('The Strip', 'El Strip')}</small>
+        <div><small>MiCar World &nbsp; / &nbsp; {tr('The Strip', 'La Pista')}</small>
           <h1>MiCar <i>Studio</i></h1></div>
         <div className="instructions">
           {!embedded && <div className="languages" role="group" aria-label="Language / Idioma">
             <button lang="en" aria-pressed={!es} onClick={() => setEs(false)}>EN</button>
             <button lang="es" aria-pressed={es} onClick={() => setEs(true)}>ESP</button>
           </div>}
-          <p>{tr('Pick a car. Turn it under the lights, then switch bodies to see what changed.', 'Elige un auto. Gíralo bajo las luces y cambia la carrocería para ver las diferencias.')}</p>
+          <p>{tr('Pick a car. Turn it under the lights, then switch bodies to see what changed.', 'Elija un auto. Gírelo bajo las luces y cambie la carrocería para ver las diferencias.')}</p>
         </div>
       </div>
       <div className="workspace">
         <div className="viewport">
           <div className="stage" data-model={ready ? id : undefined}>
-            <canvas ref={canvas} tabIndex={ready ? 0 : -1} aria-label={car.name + tr('. Use arrow keys to rotate.', '. Usa las flechas para girar.')}
+            <canvas ref={canvas} tabIndex={ready ? 0 : -1} aria-label={car.name + tr('. Use arrow keys to rotate.', '. Use las flechas para girar.')}
               onPointerDown={() => setView('')} onKeyDown={e => {
                 if (!ready || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
                 e.preventDefault(); setView('');
@@ -140,12 +140,12 @@ function Studio() {
             {tr('3D is unavailable. This photo shows the Ronin GT.', 'La vista 3D no está disponible. La foto muestra el Ronin GT.')}
             <button onClick={() => location.reload()}>{tr('Retry','Reintentar')}</button></div> :
             <div className="camera">
-              <span>↔ &nbsp;{tr('Drag to rotate','Arrastra para girar')}</span>
+              <span>↔ &nbsp;{tr('Drag to rotate','Arrastre para girar')}</span>
               {views.map(([key,en,esp]) => <button key={key} aria-pressed={view===key} onClick={() => pose(key)}>{tr(en,esp)}</button>)}
             </div>}
         </div>
         <aside aria-busy={!ready && !failed}>
-          <label htmlFor="vehicle">{tr('Choose a car','Elige un auto')}</label>
+          <label htmlFor="vehicle">{tr('Choose a car','Elija un auto')}</label>
           <select id="vehicle" disabled={failed} value={car.key} onChange={e => setCar(fleet.find(c => c.key === e.target.value)!)}>
             {fleet.map(c => <option key={c.key} value={c.key}>{c.name}</option>)}
           </select>
@@ -164,12 +164,12 @@ function Studio() {
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
             {tr('Save photo','Guardar foto')} <span>1920 × 1080</span>
           </button>
-          {photoError && <p role="alert">{tr('Photo unavailable. Try another browser.','No se pudo guardar la foto. Prueba otro navegador.')}</p>}
+          {photoError && <p role="alert">{tr('Photo unavailable. Try another browser.','No se pudo guardar la foto. Pruebe otro navegador.')}</p>}
         </aside>
       </div>
       <section>
         <div><small>{tr('Behind the build','El proceso')}</small>
-          <h2>{tr('From the first model to the Strip','Del primer modelo al Strip')}</h2></div>
+          <h2>{tr('From the first model to the Strip','Del primer modelo a La Pista')}</h2></div>
         <div>
           <p>{tr('We used Tripo to create the early 3D models for these cars. The earlier view shows those models after MiCar prepared them for the game.', 'Usamos Tripo para crear los primeros modelos 3D de estos autos. La vista anterior los muestra después de que MiCar los preparó para el juego.')}</p>
           <p>{tr('For the rebuild, we measured each body at 37 points along its length. We used those measurements to shape the new panels, fit the wheels and place the lights. Both views use the same garage lighting.', 'Para la versión actual, medimos cada carrocería en 37 puntos a lo largo del auto. Con esas medidas diseñamos los paneles, ajustamos las ruedas y colocamos las luces. Las dos vistas usan la misma iluminación.')}</p>
