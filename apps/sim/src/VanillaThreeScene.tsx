@@ -764,18 +764,18 @@ export function VanillaThreeScene() {
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
-            onResults: r => {
-                resultsShown = true;
+            onResults: (r, left = false) => {
+                resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
                 const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId;
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), who, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
-                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: !!r.failed, ...(run ? { rules: stamp, sec: run.sec } : {}) });
+                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: r.outcome !== 'finished', outcome: r.outcome, ...(run ? { rules: stamp, sec: run.sec } : {}) });
                 const car = drivenCar();
                 // practice sets no best, here or on the server
-                if (run && !r.failed && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(who, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
+                if (run && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(who, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
-                useDriveUi.setState({ results: shownResults(r, getLang(), { paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null });
+                if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null });
             },
             // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
@@ -970,7 +970,7 @@ export function VanillaThreeScene() {
             const ev = EVENTS.find(e => e.id === id);
             if (!ev || (district !== 'strip' && !enterStrip())) return false;
             if (resultsShown) closeResults();
-            strip!.startEvent(ev, { quick });
+            strip!.startEvent(ev, { quick, falseStart: getOptions().falseStart });
             return true;
         };
 
@@ -1011,7 +1011,7 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState();
             st.setDrivingCarId(null); st.setDrivingFuel(null);
             hud?.clear();
-            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, gears: false, mapOpen: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
+            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, gears: false, mapOpen: false, netRace: false, staging: false, goal: null, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
         };
 
         // ---- the rental lobby: a Strip visitor's "on foot" (Strip loaded, the camera on the bay, the counter open)
@@ -1194,8 +1194,8 @@ export function VanillaThreeScene() {
                 } else if (paused) {
                     if (pauseK || tapped === 'resume') paused = false;
                     else if (tapped === 'town' && !visitor()) leave = true;
-                    else if (tapped === 'restart' && a && !a.results && !a.net) { paused = false; restarting = true; try { startEventById(a.ev.id, a.quick); } finally { restarting = false; } } // cleanup (quit_event, restart: true), then enter_event
-                    else if (tapped === 'quit' && a && !a.results) { paused = false; S.runner.quit(); mendEngine(); chase.reset(V); } // quit_event
+                    else if (tapped === 'restart' && a && a.state !== 'done' && !a.net) { paused = false; restarting = true; try { startEventById(a.ev.id, a.quick); } finally { restarting = false; } } // cleanup (quit_event, restart: true), then enter_event
+                    else if (tapped === 'quit' && a && a.state !== 'done') { paused = false; S.runner.quit(); mendEngine(); chase.reset(V); } // quit_event
                     // tester mode, between events: the Garage on this car (stopped where it stands: the world runs on
                     // under the Garage), or back to the counter for another one
                     else if (tapped === 'garage' && meNow()?.tester && !a) { paused = false; im.releaseAll(); D.place(V.x, V.z, V.h); st.openGarage(id); }
@@ -1273,12 +1273,12 @@ export function VanillaThreeScene() {
             }
             if (prompt !== promptShown) { promptShown = prompt; useDriveUi.setState({ prompt }); }
             if (V.nosOn !== nosShown) { nosShown = V.nosOn; useDriveUi.setState({ nos: nosShown }); }
-            const ui = useDriveUi.getState(), act = inStrip ? strip!.runner.active : null, live = !!act && !act.results;
+            const ui = useDriveUi.getState(), act = inStrip ? strip!.runner.active : null, live = !!act && act.state !== 'done', goal = act?.state === 'count' ? act.type : null; // over the line there is nothing left to restart or quit
             const gearsOn = manualNow(), mapOn = inStrip && strip!.mapOpen;
             // a challenge: no restart in the pause menu; and on its grid before the count, the layer says who is ready
             const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act);
             const pausing = paused !== ui.paused, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses
-            if (pausing || live !== ui.eventLive || gearsOn !== ui.gears || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, gears: gearsOn, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
+            if (pausing || live !== ui.eventLive || gearsOn !== ui.gears || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging || goal !== ui.goal) useDriveUi.setState({ paused, eventLive: live, goal, gears: gearsOn, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
 
             // ---- fuel gauge 5x/s, the tank and the car's spot to the server
             fuelUiAccum += delta; fuelNetAccum += delta; carSyncAccum += delta;

@@ -7,6 +7,10 @@ import { buildRoute } from './strip/routes';
 import { Splits, cutsOf } from './strip/splits';
 import { backIn, type Outrun } from './strip/outrun';
 import { RaceTiming } from './strip/timing';
+import { bends } from './strip/bends';
+import { newSlip } from './strip/dragSlip';
+import { routeFor, TRACKS } from './strip/district';
+import { readTrackSync } from './strip/districtNode';
 import type { ActiveEvent } from './strip/events';
 
 /** `log`, when given, records every call (name and arguments) and every property set ('set:' + name, value), in order */
@@ -60,7 +64,7 @@ describe('Hud', () => {
     return { text, colours };
   };
   const lapRace = () => { const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true); return { type: 'circuit', state: 'race', route: r, racers: [], laps: 3, pLap: 1, pCp: 1, time: 50, pS: r.len * 1.5, pFt: null, lit: 0, timing: new RaceTiming(r.len, true) } as unknown as ActiveEvent; };
-  const dragRace = () => ({ type: 'drag', state: 'race', route: buildRoute([[0, 0], [0, 400]], false), racers: [], laps: 1, pLap: 0, pCp: 1, time: 5, pS: 100, pFt: null, lit: null, timing: null, drag: { ai: [], trafficA: [] } } as unknown as ActiveEvent);
+  const dragRace = () => ({ type: 'drag', state: 'race', route: buildRoute([[0, 0], [0, 400]], false), racers: [], laps: 1, pLap: 0, pCp: 1, time: 5, pS: 100, pFt: null, lit: null, timing: null, drag: { ai: [], trafficA: [], slip: newSlip(400) } } as unknown as ActiveEvent);
   it('the gear turns red for a moment after a press the car could not take, on all three gauges', () => {
     for (const event of [null, lapRace(), dragRace()]) {
       const gear = (now: number, refusedAt?: number) => { const PV = state().PV; PV.gear = 4; PV.u = 0; return inks({ PV, event, now, refusedAt }).text.get('4'); };
@@ -138,6 +142,35 @@ describe('Hud', () => {
     expect(me).not.toBeNull();                                                             // the player's yellow arrow
     for (const [x, y] of me!.pts) { expect(Math.abs(x)).toBeLessThanOrEqual(84); expect(Math.abs(y)).toBeLessThanOrEqual(84); }
     expect(me!.cx).toBeGreaterThan(60); expect(me!.cy).toBeLessThan(-60);                 // far east and north: the top right edge
+  });
+
+  it("a sprint's arrow reads the next bend, in it only which way, and after the last one the flag", () => {
+    for (const t of TRACKS) readTrackSync(t.id);
+    const r = routeFor('lagoons_sprint'), B = bends(r), i = B.findIndex((b, k) => k > 0 && b.r <= 40 && b.turn > 0 && b.a - B[k - 1].s > 60), j = B.findIndex((b, k) => k > 0 && b.r > 90 && b.turn < 0 && b.a - B[k - 1].s > 60);
+    const shot = (pS: number, o: Partial<HudState> = {}, w = 1280, h = 720) => {
+      const log: unknown[][] = [], { canvas, texts } = stubCanvas(w, h, 0, log);
+      const a = { type: 'sprint', state: 'race', route: r, racers: [], laps: 1, pLap: 0, pCp: r.cps.length - 1, time: 5, pS, pFt: null, lit: 0, exits: null, timing: new RaceTiming(r.len, false) } as unknown as ActiveEvent;
+      new Hud(canvas).draw(state({ event: a, standings: [{ name: 'You', me: true, key: 'me', s: pS }], ...o })); return { texts, turn: log.find(c => c[0] === 'rotate')![1] as number };
+    };
+    const tight = shot(B[i].a - 50); expect(tight.texts).toContain('TIGHT RIGHT · 50 m'); expect(tight.turn).toBeGreaterThan(1); // clockwise on the canvas: to the right
+    const fast = shot(B[j].a - 50, { lang: 'es', units: 'mph' }); expect(fast.texts).toContain('IZQUIERDA RÁPIDA · 164 ft'); expect(fast.turn).toBeLessThan(0); expect(fast.turn).toBeGreaterThan(-1);
+    expect(shot((B[i].a + B[i].s) / 2).texts).toContain('TIGHT RIGHT');
+    expect(shot(r.len - 20).texts.some(t => t.startsWith('FINISH LINE · '))).toBe(true);
+    const phone = shot(B[i].a - 50, { small: true, touch: true, sticks: true, topInset: 92 }, 844, 326); expect(phone.texts).toContain('50 m'); expect(phone.texts.some(t => t.includes('RIGHT'))).toBe(false); expect(phone.turn).toBeCloseTo(tight.turn, 9);
+  });
+
+  it('a drag shows the reaction apart from the elapsed time, and its start tree', () => {
+    for (const t of TRACKS) readTrackSync(t.id);
+    const r = routeFor('royal_drag'), draw = (o: object, h: Partial<HudState> = {}) => { const { canvas, texts } = stubCanvas(), slip = newSlip(r.len); new Hud(canvas).draw(state({ event: { type: 'drag', state: 'race', route: r, racers: [], laps: 1, pLap: 0, pCp: 1, time: 4.537, pS: 90, pFt: null, why: null, exits: null, drag: { lane: 1, ai: [], slip: Object.assign(slip, { rt: .217 }) }, ...o } as unknown as ActiveEvent, standings: [{ name: 'You', me: true, s: 90 }], ...h })); return texts; };
+    expect(draw({})).toContain('REACTION 0.217 · ELAPSED 4.32'); expect(draw({}, { lang: 'es' })).toContain('REACCIÓN 0.217 · EN PISTA 4.32');
+    expect(draw({ state: 'done', pFt: 14.988, time: 15.2 })).toContain('REACTION 0.217 · ELAPSED 14.77'); // the clock stops at the line
+    expect(draw({ drag: { lane: 1, ai: [], slip: newSlip(r.len) } })).toContain('4.54'); // still on the line: only the race clock
+  });
+
+  it('a Street X counts its clean exits and has no nitrous bar', () => {
+    const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true), draw = (type: string, exits: object | null, lang: 'en' | 'es' = 'en') => { const { canvas, texts } = stubCanvas(), s = state({ lang, event: { type, state: 'race', route: r, racers: [], laps: 3, pLap: 0, pCp: 1, time: 50, pS: 90, pFt: null, lit: 0, exits, timing: new RaceTiming(r.len, true) } as unknown as ActiveEvent, standings: [{ name: 'You', me: true, key: 'me', s: 90 }] }); s.PV.P.nos.cap = 2; new Hud(canvas).draw(s); return texts; };
+    expect(draw('circuit', null)).toContain('NITROUS'); expect(draw('circuit', null).some(t => t.startsWith('EXITS'))).toBe(false);
+    expect(draw('streetx', { clean: 3, done: 4, of: 20 })).toContain('EXITS 3/4'); expect(draw('streetx', { clean: 3, done: 4, of: 20 })).not.toContain('NITROUS'); expect(draw('streetx', { clean: 3, done: 4, of: 20 }, 'es')).toContain('SALIDAS 3/4');
   });
 
   it('drag, drift and free roam keep the radar, which turns with the car', () => {

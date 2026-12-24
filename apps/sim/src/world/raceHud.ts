@@ -11,17 +11,24 @@ import { clamp } from './physics';
 import { fmtT, justRefused, kmhOf, nosColour, spdNum, spdUnit, type HudState } from './hud';
 import { usesLights } from './strip/lights';
 import { SECTORS, type SectorMark } from './strip/timing';
+import { countBegun } from './strip/events';
 import type { ActiveEvent } from './strip/events';
+import type { BendCue } from './strip/bends';
 
-export type HudTxt = { lap: string; leader: string; last: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string };
+export type HudTxt = { lap: string; leader: string; last: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string;
+  checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
 export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
-  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS' },
-  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS' },
+  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS',
+    checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
+  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS',
+    checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
 export type TowerRow = { pos: number; name: string; color: string; me: boolean; gap: string };
 export type RaceView = {
   title: string; rows: TowerRow[]; lapTime: string; last: string; best: string;
   sectors: { fill: number; mark: SectorMark }[]; lit: number | null; counting: boolean; laps: boolean;
+  /** the mode's own count, at the right of the title (a Street X: clean exits of those done) */
+  note: string;
 };
 
 export const NIGHT = '#0e1217', PANEL = 'rgba(14,18,23,.9)', LINE = '#262d37';
@@ -52,7 +59,7 @@ export function raceView(s: HudState): RaceView | null {
   const sectors = secs.map((x, i) => ({ mark: x.mark, fill: x.time != null ? 1 : counting ? 0 : clamp((into - i * secLen) / secLen, 0, 1) }));
   return {
     title: loop ? t.lap + ' ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps : t.sprint, rows, lapTime,
-    last: fmtT(T?.last('me')), best: fmtT(T?.best('me')), sectors, lit: a.lit, counting, laps: loop,
+    last: fmtT(T?.last('me')), best: fmtT(T?.best('me')), sectors, lit: a.lit, counting, laps: loop, note: a.exits ? t.exits + ' ' + a.exits.clean + '/' + a.exits.done : '',
   };
 }
 
@@ -163,6 +170,25 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   };
 }
 
+/** A drag's start tree: an amber for each second of the count, then the green (two seconds of it), or the red for a throttle that was down before it. */
+export function tree(a: ActiveEvent): { amber: number; go: 'off' | 'green' | 'red' } | null {
+  if (a.type !== 'drag') return null;
+  if (a.state === 'count') return { amber: countBegun(a) ? clamp(4 - Math.ceil(a.t - .6), 0, 3) : 0, go: 'off' };
+  return a.why === 'foul' ? { amber: 0, go: 'red' } : a.state === 'race' && a.time < 2 ? { amber: 0, go: 'green' } : null;
+}
+const AMBER = '#ffb020';
+/** The tree, its top centre at (x, y). */
+export function drawTree(hx: CanvasRenderingContext2D, T: { amber: number; go: 'off' | 'green' | 'red' }, x: number, y: number, small: boolean): void {
+  const r = small ? 9 : 13, step = small ? 26 : 38, w = step * 3 + r * 2 + 24, x0 = x - w / 2;
+  hx.save(); panel(hx, x0, y, w, r * 2 + 16);
+  for (let i = 0; i < 4; i++) {
+    const c = i < 3 ? (T.amber > i ? AMBER : '') : T.go === 'green' ? GREEN : T.go === 'red' ? LAMP : '';
+    hx.fillStyle = c || 'rgba(255,255,255,.1)'; hx.shadowColor = c || LAMP; hx.shadowBlur = c ? 14 : 0;
+    hx.beginPath(); hx.arc(x0 + 12 + r + i * step, y + 8 + r, r, 0, Math.PI * 2); hx.fill();
+  }
+  hx.restore();
+}
+
 export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudState, L: RaceLayout): void {
   const small = s.small, t = HUD_TXT[s.lang ?? 'en'];
   hx.save(); hx.textBaseline = 'middle';
@@ -172,6 +198,7 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
   const { x: px, y: top, w: tw } = L.tower, rh = L.rowH, hh = small ? 24 : 32, inner = rh - (rh < 18 ? 4 : 8);
   panel(hx, px, top, tw, L.tower.h);
   hx.fillStyle = INK; hx.font = `italic 900 ${small ? 16 : 22}px ${DF}`; hx.textAlign = 'left'; hx.fillText(v.title, px + 10, top + hh / 2 + 1);
+  if (v.note) { hx.fillStyle = ACCENT; hx.font = `italic 800 ${small ? 12 : 15}px ${DF}`; hx.textAlign = 'right'; hx.fillText(v.note, px + tw - 10, top + hh / 2 + 1); }
   towerRows(v.rows, L.rowsShown).forEach((r, i) => {
     const y = top + hh + i * rh, mid = y + rh / 2;
     if (r.me) { hx.fillStyle = ACCENT; hx.fillRect(px + 1, y, tw - 2, rh); }
@@ -224,7 +251,7 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
   hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
   const bars = (x: number, y: number, w: number, gapY: number) => {
     hx.textAlign = 'left'; hx.font = `700 ${small ? 9 : 10}px ${UF}`;
-    if (P.nos.cap > 0) { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
+    if (P.nos.cap > 0 && s.event?.type !== 'streetx') { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
     if (P.turbo) { hx.fillStyle = HAZE; hx.fillText(t.boost, x, y + gapY); bar(hx, x, y + gapY + 4, w, 5, PV.boost, BLUE); }
   };
   if (!L.card) bars(dx + 12, dy + dh - 34, 62, 18);

@@ -6,10 +6,10 @@
 export type CamMode = 0 | 1 | 2;
 /** touch controls on a phone: the steering and gas sticks, or the old buttons */
 export type TouchControls = 'sticks' | 'buttons';
-export type DriveOptions = { manual: boolean; units: 'mph' | 'kmh'; cam: CamMode; mute: boolean; controls: TouchControls; models: boolean; /** the best run's ghost in a solo race */ ghost: boolean };
+export type DriveOptions = { manual: boolean; units: 'mph' | 'kmh'; cam: CamMode; mute: boolean; controls: TouchControls; models: boolean; /** the best run's ghost in a solo race */ ghost: boolean; /** drag races: a throttle already down at the green ends the run */ falseStart: boolean };
 
 export const OPTIONS_KEY = 'micar.driveOptions';
-export const OPTION_DEFAULTS: Readonly<DriveOptions> = { manual: false, units: 'mph', cam: 0, mute: false, controls: 'sticks', models: true, ghost: true };
+export const OPTION_DEFAULTS: Readonly<DriveOptions> = { manual: false, units: 'mph', cam: 0, mute: false, controls: 'sticks', models: true, ghost: true, falseStart: false };
 
 const storage = (): Storage | null => {
   try { return (globalThis as { localStorage?: Storage }).localStorage ?? null; } catch { return null; }
@@ -30,6 +30,7 @@ export function parseOptions(raw: string | null | undefined): DriveOptions {
   if (s.controls === 'sticks' || s.controls === 'buttons') o.controls = s.controls;
   if (typeof s.models === 'boolean') o.models = s.models;
   if (typeof s.ghost === 'boolean') o.ghost = s.ghost;
+  if (typeof s.falseStart === 'boolean') o.falseStart = s.falseStart;
   return o;
 }
 

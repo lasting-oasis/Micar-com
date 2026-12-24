@@ -1,4 +1,5 @@
 import type { PauseCard } from './results';
+import type { EventType } from './data';
 // The driving HUD's DOM state (banners, the Enter prompt, results, the Strip's pause menu, the
 // nitrous vignette), kept apart from the game store: the 3D view writes it only when something
 // changes, and the React layer (DriveLayer.tsx) reads it. No three.js here, so App can import it.
@@ -7,10 +8,11 @@ import type { CounterMode } from './counter';
 
 export type District = 'town' | 'strip';
 /** lap races add `gap` (to the winner), `best` (lap), `fastest` (the race's fastest lap) and the car's paint `color` */
-export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string };
+export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string; /** a computer car still out when the player finished: its time is a guess (never saved) */ est?: boolean; /** this mode's own columns (`cols`) */ cells?: string[] };
 /** `pending`: a challenge race the others are still driving: the rows fill in, and Continue waits for the race to close */
-/** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays; `split`: the run against the driver's best */
-export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean; pays?: number; practice?: boolean; split?: SplitCard };
+/** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays; `split`: the run against the driver's best;
+ *  `cols`: the mode's own columns before the time (a drag: reaction, elapsed); `stats`: its own readouts under the table; `note`: what the asterisk means */
+export type ShownResults = { title: string; sub: string; pos: number; failed: string | null; rows: ResultRow[]; pending?: boolean; pays?: number; practice?: boolean; split?: SplitCard; cols?: string[]; stats?: { label: string; value: string }[]; note?: string };
 /** The run against the driver's best under the same rules: a row a sector (`diff`, `good` null without a best to compare with), the whole run, what it says in a sentence, and the best of earlier rules when there is one. */
 export type SplitCard = { head: string; rows: SplitRow[]; total: SplitRow; word: string; earlier: string | null };
 export type SplitRow = { name: string; now: string; best: string | null; diff: string | null; good: boolean | null };
@@ -40,6 +42,8 @@ type DriveUi = {
   paused: boolean;
   /** an event is live (not finished): the pause menu offers Restart and Quit */
   eventLive: boolean;
+  /** on the grid, the count running: the event's type, whose goal the layer names (races.goal.*) */
+  goal: EventType | null;
   /** the gear buttons show: manual transmission, or a drag */
   gears: boolean;
   /** the Strip's full-screen map is open (the phone's buttons change) */
@@ -88,7 +92,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, gears: false, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

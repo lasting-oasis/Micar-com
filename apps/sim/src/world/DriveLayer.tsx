@@ -15,6 +15,7 @@ import { winRange } from './prizes';
 import { stageOf } from './data';
 import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
+import { say } from './words';
 import { TouchSticks } from './TouchSticks';
 import { getOptions } from './options';
 import { ChallengeButton, ChallengeSetup, QuickCountdown, StagingLine, WaitingRoom } from '../strip/Challenge';
@@ -149,6 +150,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const [helpOn, setHelpOn] = useState(false);
   useEffect(() => { if (!help) return; setHelpOn(true); const t = setTimeout(() => setHelpOn(false), 8000); return () => clearTimeout(t); }, [help]);
   const nos = useDriveUi(s => s.nos);
+  const goal = useDriveUi(s => s.goal);
   const gears = useDriveUi(s => s.gears);
   const mapOpen = useDriveUi(s => s.mapOpen);
   const lobby = useDriveUi(s => s.lobby);
@@ -194,6 +196,9 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   useEffect(() => { if (!reward || results) return; const t = setTimeout(() => useDriveUi.setState({ reward: null }), 4500); return () => clearTimeout(t); }, [reward, results]);
 
   const show = driving || !!results || lobby;
+  const words = shownBanner?.txt ? say(lang, shownBanner.txt) : '';
+  /** a race's card is a table: the gaps, or a drag's reaction and elapsed times */
+  const table = !!results?.rows.some(r => r.best !== undefined || r.gap !== undefined || r.cells), laps = !!results?.rows.some(r => r.best !== undefined);
   return (
     <>
       {createPortal(
@@ -203,9 +208,9 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
           <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && driving && !paused && !results ? 1 : 0 }}>{HELP[district]}</div>
           <StagingLine />
-          {shownBanner && shownBanner.txt && (
+          {shownBanner && words && (
             <div className="absolute left-1/2 top-[28%] -translate-x-1/2 -translate-y-1/2 w-[min(92vw,720px)] text-center">
-              <div className={`inline-block max-w-full px-6 py-1.5 rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner.bad ? 'border-l-[#ff5a6a]' : 'border-l-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)] ${shownBanner.txt.length < 4 ? 'text-8xl' : shownBanner.txt.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'} ${shownBanner.bad ? 'text-[#ff5a6a]' : 'text-market'}`}>{shownBanner.txt}</div>
+              <div className={`inline-block max-w-full px-6 py-1.5 rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner.bad ? 'border-l-[#ff5a6a]' : 'border-l-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)] ${shownBanner.txt.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'} ${shownBanner.bad ? 'text-[#ff5a6a]' : 'text-market'}`}>{words}</div>
             </div>
           )}
         </div>, document.body)}
@@ -215,6 +220,11 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
             <button onClick={() => tap('enter')} className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 px-5 py-2 rounded-lg bg-night/85 border border-market/60 text-market font-cond font-extrabold italic uppercase tracking-wider text-lg shadow-lg">
               {prompt}
             </button>
+          )}
+
+          {/* on the grid: what this kind of race asks for, where the Enter prompt goes (there is none during an event); an upright phone has its buttons there */}
+          {goal && !prompt && !results && !paused && (
+            <div role="status" data-goal className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 w-max max-w-[calc(100vw-32px)] text-center px-4 py-1.5 rounded-lg bg-night/85 border border-line font-cond font-bold text-white text-base md:text-lg" style={touch && window.innerHeight > window.innerWidth ? { bottom: 300 } : undefined}>{t(lang, 'races.goal.' + goal)}</div>
           )}
 
           {reward && !results && !lobby && (
@@ -227,7 +237,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {results && (
             <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
-              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : results.rows.some(r => r.best !== undefined) ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
+              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
                 <div className="h-1 w-14 bg-market mb-3 [@media(max-height:480px)]:hidden" />
                 <div className="[@media(max-height:480px)]:flex items-baseline gap-3">
                   <div className="font-cond italic font-black uppercase text-3xl [@media(max-height:480px)]:text-2xl text-market">{results.title}</div>
@@ -236,17 +246,19 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 {results.split && <p className="mb-2 text-sm text-white/90" data-split-word>{results.split.word}</p>}
                 {/* on a phone on its side the run against the best goes beside the classification, so that nothing of it needs a scroll */}
                 <div className={results.split ? '[@media(max-height:480px)]:grid grid-cols-2 gap-6 items-start' : ''}>
-                {results.rows.some(r => r.best !== undefined) ? (
-                  /* a lap race: the classification, gaps to the winner, best laps (the race's fastest in purple) */
+                <div>
+                {table ? (
+                  /* a race: the classification, gaps to the winner, and best laps (the race's fastest in purple) or the mode's own columns */
                   <table className="w-full mb-3 font-cond text-base tabular-nums border-collapse">
-                    <thead><tr className="font-sans text-[11px] uppercase tracking-widest text-haze"><th className="text-left font-semibold w-7 pb-1">#</th><th className="text-left font-semibold pb-1">{t(lang, 'res.driver')}</th><th className="text-right font-semibold pb-1">{t(lang, 'res.time')}</th><th className="text-right font-semibold pb-1">{t(lang, 'res.best')}</th></tr></thead>
+                    <thead><tr className="font-sans text-[11px] uppercase tracking-widest text-haze"><th className="text-left font-semibold w-7 pb-1">#</th><th className="text-left font-semibold pb-1">{t(lang, 'res.driver')}</th>{results.cols?.map(c => <th key={c} className="text-right font-semibold pb-1">{c}</th>)}<th className={`text-right font-semibold pb-1 ${laps ? '' : 'pr-1'}`}>{t(lang, 'res.time')}</th>{laps && <th className="text-right font-semibold pb-1">{t(lang, 'res.best')}</th>}</tr></thead>
                     <tbody>
                       {results.rows.map((r, i) => (
-                        <tr key={i} className={r.me ? 'bg-market text-night font-extrabold' : 'text-white/85 border-t border-line'}>
+                        <tr key={i} className={r.me ? 'bg-market text-night font-extrabold' : `${r.est ? 'text-white/50' : 'text-white/85'} border-t border-line`}>
                           <td className="pl-1 py-1">{i + 1}</td>
                           <td className="py-1"><span className="inline-block w-1 h-4 mr-2 align-[-2px]" style={{ background: r.me ? '#0e1217' : r.color ?? '#9aa3ad' }} />{r.name}</td>
-                          <td className="text-right py-1">{i === 0 || !r.gap ? r.txt : r.gap + (r.txt.endsWith('*') ? '*' : '')}</td>
-                          <td className={`text-right pr-1 py-1 ${r.fastest && !r.me ? 'text-[#b25cff]' : ''}`}>{r.best}</td>
+                          {r.cells?.map((c, k) => <td key={k} className="text-right py-1">{c}</td>)}
+                          <td className={`text-right py-1 ${laps ? '' : 'pr-1'}`}>{i === 0 || !r.gap ? r.txt : r.gap + (r.txt.endsWith('*') ? '*' : '')}</td>
+                          {laps && <td className={`text-right pr-1 py-1 ${r.fastest && !r.me ? 'text-[#b25cff]' : ''}`}>{r.best}</td>}
                         </tr>
                       ))}
                     </tbody>
@@ -258,6 +270,14 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                     ))}
                   </ol>
                 )}
+                {results.stats && (
+                  /* the mode's own readouts: a drag's slip, a sprint's splits, a Street X's clean exits */
+                  <dl className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
+                    {results.stats.map(s => <div key={s.label}><dt className="text-[11px] uppercase tracking-widest text-haze">{s.label}</dt><dd className="font-cond font-extrabold italic text-xl leading-tight tabular-nums">{s.value}</dd></div>)}
+                  </dl>
+                )}
+                {results.note && <p className="text-[12px] text-haze mb-3">{results.note}</p>}
+                </div>
                 {results.split && (
                   /* the run against the driver's best under the same rules, sector by sector */
                   <div className="mb-3 border-t border-line pt-2 [@media(max-height:480px)]:border-0 [@media(max-height:480px)]:pt-0" data-split>

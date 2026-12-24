@@ -107,7 +107,7 @@ describe('strip events', () => {
     expect(r.active!.state).toBe('done'); tick(r, 1.5); expect(r.results()!.pos).toBeGreaterThanOrEqual(1);
   });
   it('the flag times the last lap: the player and the computer cars finish with every lap counted', () => {
-    // a car finishes 1 m short of the target; its last lap must still be timed
+    // the last lap ends on the line itself, for everyone
     const r = runner(circuit); r.start(circuit); tick(r, PAST_COUNT);
     const a = r.active!, route = a.route;
     for (let s = 0; s <= route.len * a.laps + 20; s += 20) { const p = routePoint(route, s); resetVehicle(r.PV, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60); if (a.state !== 'race') break; }
@@ -126,7 +126,10 @@ describe('strip events', () => {
     const a = r.active!, route = a.route;
     for (let s = 0; s <= route.len - .6; s += 20) { const p = routePoint(route, Math.min(s, route.len - .6)); resetVehicle(r.PV, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60); }
     const p = routePoint(route, route.len - .6); resetVehicle(r.PV, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60);
-    expect(a.state).toBe('done');                                        // home 0.6 m short of the end
+    expect(a.state).toBe('race');                                        // 0.6 m short of the line is not home yet
+    expect(a.timing!.sectors('me').map(x => x.time != null)).toEqual([true, true, false]);
+    r.PV.x += p.tx * .7; r.PV.z += p.tz * .7; r.update(1 / 60);
+    expect(a.state).toBe('done');
     expect(r.active!.timing!.sectors('me').map(x => x.time != null)).toEqual([true, true, true]);
   });
 

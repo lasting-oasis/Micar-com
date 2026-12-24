@@ -3,8 +3,9 @@
 import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
 import { OUTRUN_ID, awardFor } from './prizes';
 import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
+import { raceCapS } from './raceResult';
 import { rulesStamp } from './rules';
-import { routeFor } from './strip/district';
+import { routeFor, trackLoaded } from './strip/district';
 import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
 import type { Player } from '../types';
@@ -55,7 +56,8 @@ export function validateEnter(district: string | undefined, ev: EventDef, stage:
 }
 
 /** A finish is paid against a live entry, after the countdown plus the race floor on the server's clock, with a run
- *  time no faster than the floor, and not sooner than PAID_COOLDOWN_MS after this socket's last paid event (lastPaidAt). */
+ *  time no faster than the floor, and not sooner than PAID_COOLDOWN_MS after this socket's last paid event (lastPaidAt).
+ *  A run without a finish pays nothing, so only its entry and its place are checked. */
 export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, now: number, lastPaidAt?: number): { ok: true; pos: number } | { ok: false; reason: string } {
   if (!entry) return { ok: false, reason: 'no live entry' };
   if (!msg || entry.eventId !== msg.eventId) return { ok: false, reason: 'wrong event' };
@@ -69,8 +71,8 @@ export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, no
     if (typeof msg.time !== 'number' || !Number.isFinite(msg.time) || msg.time < floor) return { ok: false, reason: 'impossible time' };
     if ((now - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: 'impossible time' };
     if (ev.type === 'drift' && !(msg.score >= 0 && msg.score <= scoreCap(ev))) return { ok: false, reason: 'impossible score' };
+    if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: 'too soon after the last paid event' };
   }
-  if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: 'too soon after the last paid event' };
   return { ok: true, pos };
 }
 
@@ -93,6 +95,8 @@ export function ensureStrip(p: Player): Player {
     if (Object.keys(pr.wins).length !== Object.keys(s.wins).length) s.wins = pr.wins;
     if (Object.keys(pr.best).length !== Object.keys(s.best).length) s.best = pr.best;
     if ('bests' in s) { const b = cleanBests(pr.bests); if (b) s.bests = b; else delete s.bests; }
+    // a time over a lap race's cap was never a finish: the runner used to finish a car that had only sat there
+    for (const e of EVENTS) if (s.best[e.id] > 600 && e.type !== 'drag' && e.type !== 'drift' && trackLoaded(e.track) && s.best[e.id] > raceCapS(eventDistance(e))) delete s.best[e.id];
   }
   if (typeof p.octane !== 'number' || !Number.isFinite(p.octane)) p.octane = 0;
   if (!Array.isArray(p.stamps)) p.stamps = [];

@@ -12,7 +12,8 @@ import { splitCue } from './strip/splits';
 import { t, type Lang } from '../i18n';
 import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
-import { LINE, PANEL, drawRaceHud, drawRouteMap, panel, raceLayout, raceView } from './raceHud';
+import { HUD_TXT, LINE, PANEL, drawRaceHud, drawRouteMap, drawTree, panel, raceLayout, raceView, tree } from './raceHud';
+import { bendCue, type BendCue } from './strip/bends';
 
 export type HudMarker = { ev: EventDef; x: number; z: number };
 export type HudGps = { label: string; target: Pt; path: Pt[] };
@@ -93,6 +94,8 @@ const fontsFor = (small: boolean): Fonts => {
 };
 const FONTS: Record<'s' | 'l', Fonts> = { s: fontsFor(true), l: fontsFor(false) };
 const F_OUT = `700 12px ${UF}`, F_DRAG_T = `700 10px ${UF}`, F_DRAG_BIG = `italic 900 44px ${DF}`, F_DRAG_SUB = `700 11px ${UF}`, F_DRAG_MSG = `italic 800 14px ${DF}`;
+/** how far the arrow turns for a sprint's next bend (radians): the tighter, the further round */
+const CUE_TURN: Record<BendCue['word'], number> = { tight: 1.9, bend: 1.35, fast: .7 };
 /** the minimap draws road segments with an end within this many metres of the player */
 export const MINIMAP_ROAD_M = 600;
 /** Add a polyline to the current path, only the segments with an end within `r` m of (cx, cz); a skipped stretch starts a new sub-path. */
@@ -186,7 +189,7 @@ export class Hud {
         if (D.cur > 0) { hx.font = Fo.driftCur; hx.fillStyle = BLUE; hx.textAlign = 'center'; hx.fillText(Math.round(D.cur).toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : ''), HW / 2, ty + (small ? 64 : 78)); }
       } else {
         hx.fillText(pos + '/' + n, lx, y);
-        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? 'LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; hx.fillText(lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50));
+        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? 'LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; const rt = a.type === 'drag' ? a.drag.slip.rt : null, W = HUD_TXT[s.lang ?? 'en']; hx.fillText(rt != null ? W.reaction + ' ' + rt.toFixed(3) + ' · ' + W.elapsed + ' ' + fmtT((a.pFt ?? a.time) - rt) : lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50)); // a drag: how late the car left, and how long it has run since
         if (a.type !== 'drag' && st.length > 1 && me >= 0) { const lead = st[0].me ? st[1] : st[0]; const gap = (st[me].s ?? 0) - (lead.s ?? 0); hx.fillText((gap >= 0 ? '+' : '') + Math.round(gap) + ' m to ' + (gap >= 0 ? '2nd' : 'leader'), lx, y + (small ? 54 : 70)); }
       }
       hx.textAlign = 'left';
@@ -198,9 +201,13 @@ export class Hud {
       hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText('OUTRUN ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
     }
     /* checkpoint / gps arrow */
-    let tx = 0, tz = 0, label = '', has = false, toGo: number | null = null;
+    let tx = 0, tz = 0, label = '', has = false, toGo: number | null = null, turn: BendCue | null = null;
     const cue = s.best && a && !a.net && a.state === 'race' ? splitCue(a.splits.at, s.best, a.time - a.cutAt, a.type === 'drift') : null; // for 2.5 s after each checkpoint and sector: ahead of the best run, or behind it
-    if (a && a.state === 'race' && a.type !== 'drag') { const k = a.pCp % a.route.cps.length; const p = cpPoint(a.route, k); tx = p.x; tz = p.z; label = k === 0 ? 'FINISH LINE' : 'CHECKPOINT'; has = true; }
+    if (a && a.state === 'race' && a.type !== 'drag') {
+      const n = a.route.cps.length, k = a.pCp % n, p = cpPoint(a.route, k), W = HUD_TXT[s.lang ?? 'en']; tx = p.x; tz = p.z; has = true;
+      turn = a.type === 'sprint' ? bendCue(a.route, a.pS) : null; // a sprint is one unknown road: the arrow reads the next bend, and after the last one the flag
+      label = turn ? W.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? W.finishLine : W.checkpoint; if (turn) toGo = turn.d;
+    }
     else if (!a && outrun && outrun.state === 'run') { // along the agreed road, whatever way the player is off it
       const at = outrun.at ?? outrun.A.s, q = routePoint(outrun.route, Math.min(outrun.finish, at + 40)), back = backIn(outrun), lang: Lang = s.lang ?? 'en'; tx = q.x; tz = q.z; has = true;
       label = back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)); if (back === null) toGo = Math.max(0, outrun.finish - at);
@@ -208,15 +215,16 @@ export class Hud {
     else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, ax = lay ? lay.arrow.x : HW / 2, ay = lay ? lay.arrow.y : ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : ty + (small ? 34 : 46) + inset;
-      const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz); const an = Math.atan2(dx, dz) - PV.h, k = lay?.cueIn ? .8 : 1;
+      const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn ? .8 : 1;
       hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore();
-      hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK; const far = cue ? cue.txt : distStr(toGo ?? dist, units);
+      hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK; const far = cue ? cue.txt : turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units); // in the bend there is no distance left to say
       // on a phone the arrow rides in the race timer's first row, with just the distance beside it
       if (lay?.cueIn) { hx.textAlign = 'left'; hx.fillText(far, ax + 16, ly); }
-      else { hx.textAlign = 'center'; hx.fillText(cue ? far : label + ' · ' + far, ax, ly); }
+      else { hx.textAlign = 'center'; hx.fillText(cue || !label ? far : far ? label + ' · ' + far : label, ax, ly); }
       hx.textAlign = 'left';
     }
-    /* drag tach */
+    /* drag: the start tree under the car panel, and the tach */
+    const lamps = a && tree(a); if (lamps) drawTree(hx, lamps, HW / 2, Math.max(ty, (s.topInset ?? 0) + 8 - this.offT + (small ? 6 : 10)), small);
     if (a && a.type === 'drag') {
       const narrow = small && s.touch, w = narrow ? Math.min(HW - 40, 270, HW - 100) : Math.min(HW - 40, 560), x = narrow ? 20 : HW / 2 - w / 2, y = HH - (small ? (s.touch ? 300 : 70) : 90) - insB;
       panel(hx, x - 14, y - 54, w + 28, 96);

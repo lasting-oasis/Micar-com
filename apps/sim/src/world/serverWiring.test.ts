@@ -121,6 +121,20 @@ const rentOne = async (s: Socket, id: string) => {
 };
 
 describe('server wiring', () => {
+  it('a run that runs out of time pays nothing, saves no time and hands the rental back once, from an old page and a new one', async () => {
+    for (const [name, msg] of [['WireOut1', { eventId: 'royal_drag', outcome: 'timedOut', pos: 4, time: null, score: 0, failed: true }], ['WireOut2', { eventId: 'royal_drag', pos: 4, time: 700, score: 0, failed: false }]] as const) {
+      const g = client(), gi = await join(g, { mode: 'guest', name }); g.emit('sync_player_pos', { x: 0, z: 0, district: 'strip' });
+      const rental = await rentOne(g, gi.id); let gone = 0, had = true; g.on('update', (u: any) => { const has = !!u.players[gi.id]?.inventory.some((c: any) => c.id === rental.id); if (had && !has) gone++; had = has; });
+      g.emit('sync_car_pos', { carId: rental.id, district: 'strip' }); g.emit('enter_event', { eventId: 'royal_drag' });
+      g.emit('enter_event', { eventId: 'no-such-event' }); // leaves the live entry, and so the rental's way back, alone
+      const paid = next<any>(g, 'event_result'), back = next<any>(g, 'update', u => !u.players[gi.id].inventory.length);
+      g.emit('finish_event', msg); const r = await paid, after = (await back).players[gi.id];
+      expect(r).toMatchObject({ cash: 0, octane: 0, rep: 0, stamps: [] }); expect(after.strip.best).toEqual({}); expect(after.strip.wins).toEqual({}); expect(after.money).toBe(0); // what the rental left them with
+      const again = next<any>(g, 'strip_denied'); g.emit('finish_event', msg); expect((await again).reason).toMatch(/could not be verified/);
+      g.emit('quit_event', { eventId: 'royal_drag' }); await new Promise(r2 => setTimeout(r2, 200)); expect(gone).toBe(1);
+      await close(g);
+    }
+  });
   it("a guest's dealer events are refused and change nothing; nobody can monetise a rental", async () => {
     const g = client();
     const gi = await join(g, { mode: 'guest', name: 'WireGuest' });

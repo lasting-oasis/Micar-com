@@ -67,6 +67,13 @@ export class RaceTiming {
     c.cur = new Array(SECTORS).fill(null);
   }
 
+  /** The race time at which a car on an open route ended its first `k` sectors; null until it has. */
+  split(key: string, k: number): number | null {
+    const c = this.cars.get(key); let t = 0; if (!c || this.loop) return null;
+    for (let i = 0; i < k; i++) { const x = c.cur[i]; if (x == null) return null; t += x; }
+    return t;
+  }
+
   laps(key: string): number { return this.cars.get(key)?.laps ?? 0; }
   lapTime(key: string, now: number): number { const c = this.cars.get(key); return Math.max(0, now - (c ? c.lapStart : 0)); }
   last(key: string): number | null { return this.cars.get(key)?.last ?? null; }

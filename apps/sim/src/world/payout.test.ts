@@ -7,6 +7,7 @@ import { rulesStamp } from './rules';
 import { EVENTS, freshStrip, carState, withV } from './data';
 import { routeFor, TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
+import { raceCapS, readFinish } from './raceResult';
 import type { Player } from '../types';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
@@ -29,7 +30,27 @@ describe('validateFinish', () => {
     expect(validateFinish({ eventId: 'lagoons_sprint', startedAt: 0 }, finish('lagoons_sprint', 1, null), 80000).ok).toBe(false);
   });
   it('accepts a failed run with no time (it pays nothing)', () => { expect(validateFinish({ eventId: 'harbour_drift', startedAt: 0 }, finish('harbour_drift', 1, null, true), 30000)).toEqual({ ok: true, pos: 1 }); });
+  it('a run without a finish is never held back by the cooldown: it pays nothing', () => {
+    expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 4, null, true), 5000, 4000)).toEqual({ ok: true, pos: 4 });
+  });
   it('counts every lap of a circuit in the time floor', () => { expect(validateFinish({ eventId: 'harbour_gp', startedAt: 0 }, finish('harbour_gp', 1, 12), 600000).ok).toBe(false); });
+});
+
+describe('a run that runs out of time', () => {
+  it('pays nothing, wins nothing and saves no time, whichever page reports it, in every event', () => {
+    for (const ev of EVENTS) { const cap = raceCapS(eventDistance(ev));
+      for (const msg of [finish(ev.id, 1, cap + .02), { ...finish(ev.id, 1, cap + .02), outcome: 'timedOut' }, { ...finish(ev.id, 4, null, true), outcome: 'timedOut' }]) {
+        const p = player({ money: 100 }), claim = readFinish(msg, cap), v = validateFinish({ eventId: ev.id, startedAt: 0 }, claim, (cap + 5) * 1000);
+        expect(v, ev.id).toEqual({ ok: true, pos: 4 }); expect(applyPayout(p, ev, 4, claim.failed, { time: claim.time })).toEqual({ cash: 0, octane: 0, rep: 0, stamps: [] });
+        expect(p.money).toBe(100); expect(p.strip!.best).toEqual({}); expect(p.strip!.wins).toEqual({}); expect(p.strip!.rep).toBe(0); }
+    }
+  });
+  it('a time saved by an older page for a race that ran out is dropped; every time inside the cap stays', () => {
+    const over = Object.fromEntries(EVENTS.map(e => [e.id, raceCapS(eventDistance(e)) + .1])), under = Object.fromEntries(EVENTS.map(e => [e.id, raceCapS(eventDistance(e)) - 1]));
+    const p = player({ strip: { ...freshStrip(), best: { ...over } } }), q = player({ strip: { ...freshStrip(), best: { ...under } } });
+    expect(Object.keys(ensureStrip(p).strip!.best).sort()).toEqual(EVENTS.filter(e => e.type === 'drag' || e.type === 'drift').map(e => e.id).sort()); // those two never timed out: a time there is a real one
+    expect(ensureStrip(q).strip!.best).toEqual(under);
+  });
 });
 
 describe('validateEnter', () => {

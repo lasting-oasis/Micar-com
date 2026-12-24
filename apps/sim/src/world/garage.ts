@@ -77,6 +77,7 @@ export const MENU: Record<string, MenuDef> = {
 };
 export const OPTS: { k: string; n: string; vals: unknown[]; lab: string[]; d?: string }[] = [
   { k: 'manual', n: 'Transmission', vals: [false, true], lab: ['Automatic', 'Manual'], d: 'Manual: Shift to shift up, Ctrl to shift down. Drag races are always manual.' },
+  { k: 'falseStart', n: 'False starts', vals: [false, true], lab: ['Off', 'On'], d: 'Drag races: a throttle already down when the light turns green ends the run.' },
   { k: 'units', n: 'Speed units', vals: ['kmh', 'mph'], lab: ['km/h', 'mph'] },
   { k: 'cam', n: 'Camera', vals: [0, 1, 2], lab: ['Chase', 'Far chase', 'Hood'] },
   { k: 'mute', n: 'Sound', vals: [false, true], lab: ['On', 'Off'] },

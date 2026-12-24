@@ -96,6 +96,15 @@ describe('StripScene', () => {
     S.dispose();
   });
 
+  it('leaving the Strip in the pause after the flag still reports the run, with no card, and does not give it up', async () => {
+    const seen: unknown[][] = []; let quits = 0;
+    const { S, PV, car } = setup({ onResults: (...a: unknown[]) => { seen.push(a); }, onEventQuit: () => { quits++; } }); S.enter(PV, car); await S.startEvent(ev('lagoons_sprint')); const a = S.runner.active!;
+    while (a.state === 'count') S.update(1 / 60, true);
+    for (let s = 0; a.state === 'race'; s += 20) { const p = routePoint(a.route, Math.min(s, a.route.len)), x = Math.max(0, s - a.route.len); PV.x = p.x + p.tx * x; PV.z = p.z + p.tz * x; S.runner.update(1 / 60); }
+    expect(a.pFt).not.toBeNull(); S.exit(); expect(seen).toEqual([[expect.objectContaining({ outcome: 'finished', time: a.pFt }), true]]); expect(quits).toBe(0);
+    S.dispose();
+  });
+
   it('enter / exit move the player car in and out; a drag race places its cars by lane and cleans up', async () => {
     const { S, PV, town, car } = setup();
     S.enter(PV, car); expect(car.parent).toBe(S.scene);

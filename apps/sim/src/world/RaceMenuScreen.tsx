@@ -139,7 +139,7 @@ function Menu() {
               <span>{v.country}</span><span className="text-haze">·</span>
               <span className="text-haze">{t(lang, 'races.of').replace('{n}', String(v.n)).replace('{m}', String(v.of))}</span>
             </div>
-            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{v.blurb}</p>}
+            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{ev ? t(lang, 'races.goal.' + ev.type) : v.blurb}</p>}
             {prizes ? <Prizes v={prizes} lang={lang} short={short} /> : <dl className={`grid grid-cols-4 max-w-[560px] ${short ? 'mt-2.5 gap-2' : 'mt-3 md:mt-7 gap-2 md:gap-6'}`}>
               <Stat short={short} value={v.length} label={t(lang, 'races.length')} />
               <Stat short={short} value={v.corners ? String(v.corners) : '—'} label={t(lang, 'races.corners')} />

@@ -76,8 +76,8 @@ export type StripSceneOpts = {
   onBeforeStart?(ev: EventDef): void;
   /** the race did something a recording keeps (EventFx.mark) */
   onMark?: EventFx['mark'];
-  /** the event's standings froze (1.4 s after the finish): show the results */
-  onResults?(r: EventResults): void;
+  /** the event's standings froze (1.4 s after the finish): show the results; `left`: the driver has gone already, so it counts but there is no card */
+  onResults?(r: EventResults, left?: boolean): void;
   /** a live event ended without results: quit with R, left the Strip, or replaced by another start (once per event) */
   onEventQuit?(ev: EventDef): void;
   /** the player's run just ended, at the line or by failing (once per event): before the pause that precedes the results */
@@ -182,6 +182,7 @@ export class StripScene {
     });
     this.runner.onCleanup = () => { this.dropRibbon(); this.dropGhost(); };
     this.runner.onAbandon = ev => opts.onEventQuit?.(ev);
+    this.runner.onLate = r => opts.onResults?.(r, true);
     this.runner.onFinish = a => opts.onPlayerFinish?.(a);
   }
   private stage(): number { return this.fx.stage(); }
@@ -481,7 +482,7 @@ export class StripScene {
   /** Start an event, mounting its circuit first when the player is not on it ("Loading the circuit…" meanwhile).
    *  A later start while one is still loading wins and the earlier one never starts: starting both would end the
    *  first as abandoned, which tells the server to hand a guest's rental back. */
-  async startEvent(ev: EventDef, o: { quick?: boolean; net?: NetField } = {}): Promise<void> {
+  async startEvent(ev: EventDef, o: { quick?: boolean; net?: NetField; falseStart?: boolean } = {}): Promise<void> {
     this.load();
     const id = trackOfEvent(ev.id), gen = this.gen, ticket = ++this.startTicket;
     this.startsPending++;

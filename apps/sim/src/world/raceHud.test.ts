@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HUD_TXT, fitRoute, gapText, raceLayout, raceView, towerRows, type Box } from './raceHud';
+import { HUD_TXT, fitRoute, gapText, raceLayout, raceView, towerRows, tree, type Box } from './raceHud';
 import type { HudState } from './hud';
 import { carParams, makeVehicle } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from './data';
@@ -60,6 +60,12 @@ describe('race HUD view', () => {
     expect(v.lapTime).toBe('');
   });
 
+  it("a drag's tree: an amber a second, the green for two, the red for a start before it; dark until a challenge names its green", () => {
+    const at = (o: object) => tree({ type: 'drag', net: null, why: null, time: 0, t: 3.6, lastB: '3', state: 'count', ...o } as unknown as ActiveEvent);
+    expect([3.6, 3, 2.61, 2.6, 2, 1.6, .7].map(t => at({ t })!.amber)).toEqual([1, 1, 1, 2, 2, 3, 3]); expect(at({ t: 1 })!.go).toBe('off');
+    expect(at({ state: 'race', time: 1.9 })).toEqual({ amber: 0, go: 'green' }); expect(at({ state: 'race', time: 2.1 })).toBeNull(); expect(at({ state: 'done', why: 'foul' })!.go).toBe('red'); expect(at({ state: 'done', time: 14 })).toBeNull();
+    expect(at({ net: {}, lastB: undefined })!.amber).toBe(0); expect(at({ type: 'sprint' })).toBeNull();
+  });
   it('not a lap race: no view', () => {
     expect(raceView(state(event({ type: 'drag' }), field))).toBeNull();
     expect(raceView(state(event({ type: 'drift' }), field))).toBeNull();
