@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { ChaseCamera } from './cameras';
 import { carParams, makeVehicle, resetVehicle } from './physics';
@@ -53,12 +53,13 @@ describe('ChaseCamera', () => {
   });
 
   it('takes the same path however many pictures a second: pulling away into a bend, and with the nitrous on', () => {
+    const chance = vi.spyOn(Math, 'random').mockReturnValue(.5); // (without the nitrous' shake, which is chance and has a test of its own above)
     const go = (hz: number) => {
       const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); const PV = car(0, 0, 0); C.reset(PV); const out: number[][] = [];
       for (let i = 1; i <= hz * 6; i++) { const t = i / hz, v = 9 * t; PV.h = Math.max(0, t - 2) * .5; PV.u = v; PV.vx = v * Math.sin(PV.h); PV.vz = v * Math.cos(PV.h); PV.beta = .1; PV.x = 40 * Math.sin(t / 2); PV.z = 4.5 * t * t; C.update(PV, 1 / hz, t > 4); if (i % (hz / 2) === 0) out.push([C.cam.position.x / W, C.cam.position.z / W, C.yaw, C.cam.fov]); }
       return out;
     };
-    const a = go(144), b = go(30); expect(a).toHaveLength(12); a.forEach((p, i) => { expect(Math.hypot(p[0] - b[i][0], p[1] - b[i][1])).toBeLessThan(.1); expect(Math.abs(p[2] - b[i][2])).toBeLessThan(.005); expect(Math.abs(p[3] - b[i][3])).toBeLessThan(.6); });
+    const a = go(144), b = go(30); expect(a).toHaveLength(12); a.forEach((p, i) => { expect(Math.hypot(p[0] - b[i][0], p[1] - b[i][1])).toBeLessThan(.01); expect(Math.abs(p[2] - b[i][2])).toBeLessThan(.005); expect(Math.abs(p[3] - b[i][3])).toBeLessThan(.6); }); chance.mockRestore();
   });
   it('keeps the distance it always had at 60 pictures a second, and stays put in a picture with no time in it', () => {
     const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); const PV = car(0, 0, 0); C.reset(PV); PV.u = PV.vz = 40;
