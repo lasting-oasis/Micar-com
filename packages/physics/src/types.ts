@@ -348,10 +348,14 @@ export type VehicleState = {
   /** Controller memory for ABS (per wheel), TCS and ESC. */
   absHold: Float64Array;         // length 4
   tcsCut: number;
+  /** N m of brake traction control holds on each driven wheel that spins past its partner on the axle. */
+  tcsBrake: Float64Array;        // length 4
   /** kg of nitrous left. */
   nitrousLeft: number;
   /** m driven, kg of fuel (or J of battery energy for an electric car) used. */
   distance: number; energyUsed: number;
+  /** The pedal (0 to 1) as the gearbox controller reads it, through its filter (systems.ts shiftPedalStep): the next substep's gear choice reads it. */
+  shiftPedal: number;
 };
 
 export type Telemetry = {
@@ -422,5 +426,11 @@ export type Setup = {
   camberFront?: number; camberRear?: number;
   /** Locking of a limited-slip differential as a multiple of the part's own. */
   diffLock?: number;
+  /** A boosted engine's full-boost gauge pressure as a multiple of what its parts give (still held by the knock and airflow limits). */
+  boostTarget?: number;
+  /** A turbo's spool time (its lag) as a multiple of what its parts give: a bigger figure builds boost more slowly. */
+  spoolTime?: number;
+  /** A nitrous kit's shot as a multiple of the kit's own; the same bottle empties as much faster. */
+  nitrousPower?: number;
 };
 export type Build = { parts: readonly FittedPart[]; setup: Setup };
