@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bendCue, bends, nextBend } from './bends';
-import { CleanExits } from './cleanExits';
+import { CleanExits, STREETX_RULES } from './cleanExits';
 import { newSlip, readSlip, EIGHTH, QUARTER, SIXTY_FT } from './dragSlip';
 import { EventRunner, DRAG_LANES, type EventFx } from './events';
 import { routeFor, TRACKS } from './district';
@@ -123,6 +123,11 @@ describe('Street X: clean exits', () => {
   it('a wheel off the tarmac or a touch in the exit costs it; the way in does not', () => {
     const run = (off: (s: number) => number, hit: (s: number) => number) => { const x = new CleanExits(B, 500, 1, 5); for (let s = 0; s <= 500; s += 1) x.step(s, off(s), hit(s)); return x.clean; };
     expect(run(s => s > 100 && s < 129 ? 8 : 0, () => 0)).toBe(2); expect(run(s => s === 150 ? -5.1 : 0, () => 0)).toBe(1); expect(run(() => 0, s => s === 210 ? 1.5 : 0)).toBe(1); expect(run(() => 4.9, () => 1)).toBe(2);
+  });
+  it('have a number of their own: whoever changes what a clean exit is puts STREETX_RULES one up', () => { // (it is in the record's stamp, as a drift's is: drift.test.ts)
+    const run = (off: number, hit: number) => { const x = new CleanExits(B, 500, 1, 5), ends: number[] = []; for (let s = 0; s <= 500; s += .5) if (x.step(s, off, hit) != null) ends.push(s); return { ends, clean: x.clean }; };
+    const now = { rules: STREETX_RULES, ends: run(0, 0).ends, off: [4.9, 5, 5.1].map(o => run(-o, 0).clean), touch: [.99, 1, 1.01].map(h => run(0, h).clean) };
+    expect(now, 'another exit is clean now: raise STREETX_RULES in cleanExits.ts, then write the new figures here').toEqual({ rules: 2, ends: [170, 260], off: [2, 2, 0], touch: [2, 2, 0] });
   });
   it('one step over a whole bend still counts it, once', () => { const x = new CleanExits(B, 500, 1, 5); x.step(90, 0, 0); expect(x.step(300, 0, 0)).toBe(true); expect(x.step(300, 0, 0)).toBe(true); expect(x.step(400, 0, 0)).toBeNull(); expect(x.done).toBe(2); });
   it('one drive, one count at 20, 30, 60 and 120 frames a second', () => {

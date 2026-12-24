@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DRIFT_RANK, bankDrift, bendAt, driftAim, driftCeiling, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftSample } from './drift';
+import { DRIFT_RANK, DRIFT_RULES, bankDrift, bendAt, driftAim, driftCeiling, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftSample } from './drift';
 import { TRACKS, routeFor } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { buildRoute, type Pt } from './routes';
@@ -76,6 +76,18 @@ describe('drift points', () => {
   it('the same slide is worth the same at 120 steps a second as at 30', () => {
     const go = (dt: number) => { const D = freshDrift(0); let s = 0; for (let t = 0; t < 6 - 1e-9; t += dt) { s += V * dt; stepDrift(D, at(s, { moved: V * dt }), dt); } return D.cur * D.mult; };
     expect(go(1 / 30) / go(1 / 120)).toBeCloseTo(1, 2);
+  });
+  // the number is in every record's stamp (world/rules.ts): without a new one the scores of two rules stand in one list, and the higher of them can never be beaten
+  it('has a number of its own: whoever changes what a slide is worth puts DRIFT_RULES one up', () => {
+    const at1 = (vs: number, o: Partial<DriftSample> = {}): Partial<DriftSample> => ({ u: vs, vs, moved: vs * DT, ...o }), none = { beta: 0 }, out = { beta: -B }, again = { s: 0 };
+    /** what a run of slides is worth, each `[seconds, how]` */
+    const worth = (...run: [number, Partial<DriftSample>?][]) => { const D = freshDrift(0); let s = 0; for (const [sec, o] of run) for (let i = 0; i < Math.round(sec / DT); i++) { s += (o?.vs ?? V) * DT; stepDrift(D, at(s, o), DT); } bankDrift(D); return D.score; };
+    const r = routeFor('harbour_drift'); let turns = 0; for (let q = 0; q < r.len; q += 2) turns += Math.abs(bendAt(r, q));
+    const now = { rules: DRIFT_RULES, turns: +turns.toFixed(3),
+      speed: [6.8, 7, 12].map(v => worth([1, at1(v)])), fast: worth([1, at1(20, { bend: -1 / 160 })]), angle: [.165, .175, .95, 1.2].map(b => worth([1, { beta: b }])),
+      chain: [1, 3, 6, 9].map(t => worth([t])), wait: [.65, .75].map(t => worth([2], [t, none], [1])), again: [.8, .9].map(t => worth([2], [t, again], [1])), touch: [1, 3.9, 4.1].map(hit => worth([1], [DT, { hit }], [1])), swing: [1, 2.8, 5].map(t => worth([t, out], [4])) };
+    expect(now, 'a slide is worth something else now: raise DRIFT_RULES in drift.ts, then write the new figures here')
+      .toEqual({ rules: 2, turns: 5.532, speed: [0, 8, 42], fast: 69, angle: [0, 54, 291, 306], chain: [122, 1102, 4406, 6610], wait: [1102, 612], again: [1113, 616], touch: [428, 428, 92], swing: [1105, 294, 122] });
   });
   it('no run is worth more than the ceiling', () => {
     const D = freshDrift(0); for (let s = 0; s < 899; s += .25) stepDrift(D, { s, u: 30, vs: 30, beta: 1.4, bend: -.1, hit: 0, moved: .25 }, .25 / 30); bankDrift(D);
