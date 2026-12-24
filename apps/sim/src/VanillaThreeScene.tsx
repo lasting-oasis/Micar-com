@@ -1406,6 +1406,8 @@ export function VanillaThreeScene() {
             money: (): number => meNow()?.money ?? 0,
             /** the ids of the cars you hold (the smoke checks a returned rental is gone) */
             cars: (): string[] => (meNow()?.inventory ?? []).map(c => c.id),
+            /** the paint one of your cars wears outside the Garage; null while it is not drawn */
+            paint: (carId: string): string | null => { const m = carBodies[carId]?.material as THREE.MeshStandardMaterial | undefined; return m ? '#' + m.color.getHexString() : null; },
             /** the live event, if any: its id, state ('count' | 'race' | 'done') and whether results are in */
             event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
             /** the ids of the other players drawn in the Strip */

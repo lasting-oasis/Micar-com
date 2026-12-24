@@ -105,6 +105,13 @@ try {
   ok(cash1 < cash0, `buying the nitrous kit took money ($${cash0} -> $${cash1})`);
   await nitrous.getByText('4.0 s', { exact: true }).waitFor();
   ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows 4.0 s');
+  // a paint bought here is on the car outside too
+  const mine = await M(() => window.__micar.cars()[0]), paint = () => M(id => window.__micar.paint(id), mine), paint0 = await paint();
+  await p.keyboard.press('Escape'); await option('Nitrous').waitFor(); await p.keyboard.press('Escape');
+  for (const l of ['Visual', 'Paint', 'Paint color', 'Midnight Purple']) await option(l).click();
+  await option('Midnight Purple').getByText('Equipped', { exact: true }).waitFor();
+  await p.waitForFunction(([id, was]) => window.__micar.paint(id) !== was, [mine, paint0]);
+  ok(paint0 !== '#3b1f6b' && await paint() === '#3b1f6b', `the paint bought in the Garage is on the car outside (${paint0} -> ${await paint()})`);
 
   // 8. the guest path: /strip -> "Race as guest" -> rent at the counter -> drag -> "Rental returned" -> no car left
   await p.close(); // one renderer at a time: swiftshader is slow
