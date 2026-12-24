@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { mountTrack } from './park';
+import type { TrackData } from './district';
 import { LAMP_OFF, LAMP_ON, PALETTES, TRACK_TEX, applyTrackMaterials, gantryLamps, makeTrackLib, setLamps, type TexLoad } from './trackMaterials';
 
 /** A texture loader that answers at once (or fails for the names in `fail`) and records what it was asked for. */
@@ -176,5 +178,16 @@ describe('when its pictures have come', () => {
     expect(await lib.settled!()).toBe(0); lib.material('trk_asphalt'); lib.material('trk_boards'); const n = waiting.length; expect(n).toBeGreaterThan(1);
     let bad = -1; void lib.settled!().then(k => { bad = k; }); for (const w of waiting.slice(1)) w.ok(new THREE.Texture()); await Promise.resolve(); expect(bad).toBe(-1);
     waiting[0].no(new Error('gone')); await Promise.resolve(); await Promise.resolve(); expect(bad).toBe(1); expect(await lib.settled!()).toBe(1); lib.dispose();
+  });
+  it('one that failed is asked for again with the next circuit, and fills in what went without it', async () => {
+    const down = new Set(['asphalt.jpg', 'trees.webp']), urls: string[] = [], load: TexLoad = (url, ok, no) => { const f = url.split('/').pop()!; urls.push(f); if (down.has(f)) no(); else ok(new THREE.Texture()); };
+    const lib = makeTrackLib(load, '/s/'), road = lib.material('trk_asphalt') as THREE.MeshStandardMaterial, trees = lib.material('trk_trees')!; expect(await lib.settled!()).toBe(2); expect(road.map).toBeNull(); expect(trees.visible).toBe(false);
+    lib.again!(); expect(await lib.settled!()).toBe(2); expect(urls.filter(f => down.has(f))).toHaveLength(4); // (the line is still down: asked, and counted once each)
+    down.clear(); lib.again!(); expect(await lib.settled!()).toBe(0); expect(road.map).not.toBeNull(); expect(road.color.getHex()).toBe(TRACK_TEX.trk_asphalt.tint); expect(trees.visible).toBe(true); const n = urls.length;
+    lib.again!(); expect(urls).toHaveLength(n); lib.dispose(); // what has come is not fetched twice
+  });
+  it('and a circuit asks for them, new or driven before', () => {
+    let asked = 0; const lib = { material: () => null, dispose: () => {}, again: () => { asked++; }, settled: () => Promise.resolve(0) }, track = { id: 'monaco', offset: [0, 0], centre: { pts: [[0, 0], [10, 0], [10, 10], [0, 10]], width: 9 }, markers: {}, return: [0, 0] } as unknown as TrackData;
+    for (let i = 1; i <= 2; i++) { const m = mountTrack(new THREE.Scene(), track, { trackLib: lib, loadModel: null }); expect(asked).toBe(i); m.dispose(); }
   });
 });

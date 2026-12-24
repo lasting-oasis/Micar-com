@@ -373,7 +373,7 @@ export async function preloadTrack(id: TrackId, scene: THREE.Scene, opts: ParkOp
   const loader = loaderOf(opts), lib = libOf(opts);
   try {
     const [, root] = await Promise.all([loadTrack(id, opts.fetchTrack), loader ? cachedLoader(trackMaterialLoader(loader, lib))(baseOf(opts) + 'strip/tracks/' + id + '.glb') : null]);
-    if (!root || off()) return false; await within(lib?.settled?.() ?? Promise.resolve(), 8000);
+    if (!root || off()) return false; lib?.again?.(); await within(lib?.settled?.() ?? Promise.resolve(), 8000);
     if (opts.renderer) { warmSky(opts.renderer, opts.sky?.() ?? null); await warm(opts.renderer, root, scene, off); } return !off();
   } catch (err) { console.warn('strip: could not fetch circuit ahead', id, err); return false; }
 }
@@ -398,7 +398,7 @@ export function mountTrack(scene: THREE.Scene, track: TrackData, opts: ParkOpts 
   scene.add(group);
 
   let disposed = false;
-  const loader = loaderOf(opts), lib = libOf(opts), r = opts.renderer;
+  const loader = loaderOf(opts), lib = libOf(opts), r = opts.renderer; lib?.again?.(); // (what did not come for the circuit before is asked for once more)
   // the plain road is there to drive on meanwhile: the pictures get a moment to come with the model, so it is not built twice
   const before = r && (async (root: THREE.Object3D) => { await within(lib?.settled?.() ?? Promise.resolve(), 1500); await warm(r, root, scene, () => disposed); });
   const att = attachModel(loader && cachedLoader(trackMaterialLoader(loader, lib)), baseOf(opts) + 'strip/tracks/' + track.id + '.glb', group, roads, 'strip track model ' + track.id, () => disposed, { shared: true, before });

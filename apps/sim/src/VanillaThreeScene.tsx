@@ -27,6 +27,7 @@ import { countBegun, countProgress, type ActiveEvent, type NetField } from './wo
 import { pauseCard, shownResults } from './world/results';
 import { Hud, kmhOf, spdNum, type HudState } from './world/hud';
 import { Shed } from './world/shed';
+import { forget } from './world/strip/warm';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
@@ -111,7 +112,7 @@ export function VanillaThreeScene() {
         // and a phone on Low used to allocate a 2x one just to drop it again.
         // A phone in the Strip is capped at 1.5x (Low stays at 1x); the town keeps the device ratio.
         // Driving, a device that cannot keep up draws a share of them (world/shed.ts); on foot always all.
-        const shed = new Shed(1000 / (touchUi ? 30 : 60)); let share = 1;
+        const newShed = () => new Shed(1000 / (touchUi ? 30 : 60)); let shed = newShed(), share = 1, shedAt = '';
         const pixelRatioFor = (q: 'high' | 'low'): number => {
             const base = q === 'low' ? 1 : Math.min(window.devicePixelRatio, 2);
             return (district === 'strip' && touchUi ? Math.min(1.5, base) : base) * share;
@@ -129,6 +130,7 @@ export function VanillaThreeScene() {
         // Filmic tone mapping: bright skies and sunlit paint roll off softly instead of clipping
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         mountRef.current.appendChild(renderer.domElement);
+        renderer.domElement.addEventListener('webglcontextrestored', () => forget(renderer)); // (a phone took the graphics card for another app: it comes back empty)
 
 
         // --- 2. Lighting ---
@@ -473,7 +475,7 @@ export function VanillaThreeScene() {
         let quality = useGameStore.getState().graphicsQuality;
         const maxAnisotropy = renderer.capabilities.getMaxAnisotropy;
         const applyGraphics = (q: 'high' | 'low', recompile: boolean) => {
-             quality = q;
+             quality = q; shed = newShed(); share = 1; // another picture: how much of it this device can draw is found out anew
              lightPool.setActiveCount(poolSizeFor(q));
              world.setLampLimit(q === 'low' ? 4 : 8); // lamps lighting the scene (a uniform count: no recompile)
              // Low: one texture read per ground pixel instead of three, and no anisotropic
@@ -494,6 +496,7 @@ export function VanillaThreeScene() {
                  dirLight.shadow.map = null;
              }
              if (recompile) {
+                 forget(renderer); // what the circuits were drawn with ahead of time is built anew too
                  // Shaders are built with or without shadow code, so rebuild them once (the Strip's too,
                  // once it is built: `strip` is declared further down, and the first call never recompiles)
                  const scenes: THREE.Object3D[] = strip?.ready ? [scene, strip.scene] : [scene];
@@ -1496,6 +1499,7 @@ export function VanillaThreeScene() {
                 if (driver) startEventById(quick, true);
             }
             const isDriving = !!localDrivingCarId;
+            const at = district === 'town' || !strip ? district : strip.zone.kind === 'track' ? strip.zone.track.id : 'hub'; if (at !== shedAt) { shedAt = at; shed.elsewhere(); }
             if (isDriving && !garageId) shed.frame(real * 1000); else shed.clear();
             if (share !== (isDriving ? shed.scale : 1)) { share = isDriving ? shed.scale : 1; applyPixelRatio(); }
             viewCam = driver ? driveCam : camera;

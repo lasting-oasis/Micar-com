@@ -67,27 +67,23 @@ export const TRACK_TEX: Record<string, TexSpec> = {
   trk_lamps: { color: 0xffffff, palette: true, basic: true, double: true },
 };
 
-export type TrackLib = { material(name: string): THREE.Material | null; dispose(): void; /** every picture asked for so far has come or failed: how many failed */ settled?(): Promise<number> };
+export type TrackLib = { material(name: string): THREE.Material | null; dispose(): void; /** every picture asked for so far has come or failed: how many failed */ settled?(): Promise<number>; /** asks once more for those that failed: a line that is good again */ again?(): void };
 
 /** The session's circuit materials, made on first use; textures from `${base}strip/tex/`, each file fetched once. */
 export function makeTrackLib(load: TexLoad, base: string, o: { aniso?: number } = {}): TrackLib {
   const mats = new Map<string, THREE.Material>();
-  const files = new Map<string, { tex: THREE.Texture | null; failed: boolean; waiting: ((t: THREE.Texture | null) => void)[] }>();
+  type File = { tex: THREE.Texture | null; failed: boolean; /** who wants it: it may come at a later try */ waiting: ((t: THREE.Texture) => void)[] }; const files = new Map<string, File>();
   const owned: THREE.Texture[] = []; let asked = 0, bad = 0; const idle: (() => void)[] = [];
-  const file = (name: string, cb: (t: THREE.Texture | null) => void) => {
-    let f = files.get(name);
-    if (!f) {
-      const entry = { tex: null as THREE.Texture | null, failed: false, waiting: [] as ((t: THREE.Texture | null) => void)[] };
-      files.set(name, f = entry);
-      asked++; const came = () => { if (--asked === 0) for (const w of idle.splice(0)) w(); };
-      load(base + 'strip/tex/' + name, t => { entry.tex = t; owned.push(t); for (const w of entry.waiting.splice(0)) w(t); came(); },
-        () => { entry.failed = true; bad++; for (const w of entry.waiting.splice(0)) w(null); came(); });
-    }
-    if (f.tex || f.failed) cb(f.tex); else f.waiting.push(cb);
+  const ask = (name: string, f: File) => {
+    f.failed = false; asked++; const came = () => { if (--asked === 0) for (const w of idle.splice(0)) w(); };
+    load(base + 'strip/tex/' + name, t => { f.tex = t; owned.push(t); for (const w of f.waiting.splice(0)) w(t); came(); }, () => { f.failed = true; bad++; came(); });
+  };
+  const file = (name: string, cb: (t: THREE.Texture) => void) => {
+    let f = files.get(name); if (!f) { files.set(name, f = { tex: null, failed: false, waiting: [] }); ask(name, f); }
+    if (f.tex) cb(f.tex); else f.waiting.push(cb);
   };
   /** the file's texture, repeated: the first user takes it, later users with another repeat get a clone (same image) */
   const tex = (name: string, repeat: [number, number], color: boolean, cb: (t: THREE.Texture) => void) => file(name, t => {
-    if (!t) return;
     const same = t.userData.repeatSet === undefined || (t.repeat.x === repeat[0] && t.repeat.y === repeat[1]);
     const u = same ? t : t.clone(); if (u !== t) owned.push(u);
     u.wrapS = u.wrapT = THREE.RepeatWrapping; u.repeat.set(repeat[0], repeat[1]); u.userData.repeatSet = true;
@@ -126,6 +122,7 @@ export function makeTrackLib(load: TexLoad, base: string, o: { aniso?: number } 
     return m;
   };
   return {
+    again: () => { for (const [name, f] of files) if (f.failed) { bad--; ask(name, f); } },
     settled: () => asked === 0 ? Promise.resolve(bad) : new Promise(r => { idle.push(() => r(bad)); }),
     material(name) {
       const s = TRACK_TEX[name]; if (!s) return null;

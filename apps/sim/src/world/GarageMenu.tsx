@@ -26,7 +26,7 @@ const TONE: Record<RowTone, string> = { eq: 'text-success', lock: 'text-warning'
 const TONE_SEL: Record<RowTone, string> = { eq: 'text-background', lock: 'text-[#6a0010]', owned: 'text-background/70', price: 'text-background', poor: 'text-[#6a0010]', muted: 'text-background/70' };
 /** A phone on its side that is narrower than the desk's layout asks for (an iPhone between its margins: 750 x 342): the menu and the panel side by side all the same, half the screen each. Whole class names, as Tailwind reads them from here. */
 const HALVES = {
-  menu: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:max-h-[calc(100dvh-138px)]',
+  menu: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)] [@media(max-height:480px)_and_(min-width:560px)]:max-h-[calc(100dvh-124px)]', // (down to the page's edge on any phone on its side: the panel is beside it)
   panel: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:left-auto [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:max-h-[calc(100dvh-152px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:overflow-y-auto',
 } as const;
 const SEG: Record<string, string> = { on: 'bg-market', up: 'bg-success', down: 'bg-warning', '': 'bg-white/10' };
@@ -199,7 +199,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       <div className={`absolute left-4 md:left-6 top-[112px] w-[min(400px,calc(100vw-32px))] ${dyno ? 'max-h-[calc(100dvh-403px)]' : 'max-h-[calc(100dvh-332px)]'} md:max-h-[calc(100vh-215px)] ${HALVES.menu} flex flex-col gap-2.5 [&>*]:shrink-0`}>
         <div className="font-cond font-bold text-xs tracking-[.2em] text-market min-h-[14px]">{g.crumb()}</div>
         <h2 className="m-0 font-cond italic font-black text-4xl md:text-5xl leading-[.9]">{g.title()}</h2>
-        <div ref={listRef} role="listbox" aria-label={t(lang, 'garage.menu')} className="!shrink min-h-[48px] md:min-h-[92px] grid gap-1 overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5">
+        <div ref={listRef} role="listbox" aria-label={t(lang, 'garage.menu')} className="!shrink min-h-[48px] [@media(min-width:768px)_and_(min-height:481px)]:min-h-[92px] grid gap-1 overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5">
           {rows.map((r, i) => <MenuRow key={r.id + i} r={r} sel={i === sel} dyno={kind === 'dyno'} lang={lang}
             onEnter={(e) => { if (e.pointerType === 'mouse' && g.sel() !== i) act(() => g.select(i)); }}
             onClick={(e) => onRowClick(i, e)}

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { SCALES, Shed } from './shed';
 
 /** `secs` of frames on a device that needs `ms(scale)` for one, shown at `hz` pictures a second; how often the scale changed */
@@ -14,6 +16,28 @@ describe('drawing fewer pixels when a device cannot keep up', () => {
   });
   it('is not made blurred for nothing: a slow processor, or a screen of thirty pictures a second', () => {
     for (const [target, hz, ms] of [[PHONE, 60, 60], [DESK, 30, 8]]) { const s = new Shed(target); expect(run(s, 600, () => ms, hz)).toBe(SCALES.length); expect(s.scale).toBe(1); }
+  });
+  it('what was found in one place is not taken for true in another: the town keeps the processor busy, a circuit the graphics card', () => {
+    const s = new Shed(PHONE), gpu = (k: number) => 4 + 60 * k * k; run(s, 60, () => 60); expect(s.scale).toBe(1); run(s, 60, gpu); expect(s.scale, 'in the same place it looks no more').toBe(1);
+    s.elsewhere(); expect(s.scale).toBe(1); run(s, 12, gpu); expect(Math.ceil(gpu(s.scale) * .06) / .06).toBeLessThanOrEqual(PHONE * 1.25);
+  });
+  it('a step smaller on a circuit does not end in a blurred town, where drawing less brings nothing', () => {
+    const s = new Shed(PHONE); run(s, 30, k => 4 + 35 * k * k); expect(s.level).toBe(1); // (39 ms at full size, 29 at the next)
+    s.elsewhere(); run(s, 12, () => 60); expect(s.scale).toBe(1); expect(run(s, 600, () => 60)).toBe(0);
+  });
+  it('a slow graphics chip does not start from the full picture again wherever it goes, and one that has less to do there comes up', () => {
+    const s = new Shed(PHONE), heavy = (k: number) => 4 + 80 * k * k, light = (k: number) => 20 * k * k; run(s, 30, heavy); const low = s.level; expect(low).toBeGreaterThan(1);
+    s.elsewhere(); expect(s.level).toBe(low); run(s, 6, heavy); expect(s.level).toBe(low); s.elsewhere(); run(s, 90, light); expect(s.level).toBe(0);
+  });
+  it('drawn smaller and still too slow in a heavier place, it is not measured by the place before', () => {
+    const s = new Shed(PHONE); run(s, 30, k => 4 + 100 * k * k); expect(s.level).toBe(SCALES.length - 1); // (as small as it goes, 40 ms: it gained a lot)
+    s.elsewhere(); run(s, 30, k => 4 + 330 * k * k); expect(s.level).toBe(SCALES.length - 1); // (123 ms a frame, more than the 104 of the last place at full size; at full size here it would be 334)
+  });
+  it('the page tells it where the car is, begins anew with another graphics setting, and forgets what was drawn ahead when that has to be built again', () => {
+    const page = readFileSync(fileURLToPath(new URL('../VanillaThreeScene.tsx', import.meta.url)), 'utf8'), graphics = page.slice(page.indexOf('const applyGraphics ='), page.indexOf('applyGraphics(useGameStore'));
+    expect(graphics).toMatch(/quality = q; shed = newShed\(\); share = 1;/); expect(graphics.indexOf('shed = newShed()')).toBeLessThan(graphics.indexOf('setPixelRatio')); expect(graphics).toMatch(/if \(recompile\) \{\s+forget\(renderer\);/);
+    expect(page).toMatch(/strip\.zone\.kind === 'track' \? strip\.zone\.track\.id : 'hub'; if \(at !== shedAt\) \{ shedAt = at; shed\.elsewhere\(\); \}\s+if \(isDriving && !garageId\) shed\.frame/);
+    expect(page).toContain("addEventListener('webglcontextrestored', () => forget(renderer))");
   });
   it('a hitch is not a pace: loading, or another tab, changes nothing', () => { const s = new Shed(PHONE); for (let i = 0; i < 300; i++) { run(s, 1, () => 15); expect(s.frame(600)).toBe(false); } expect(s.level).toBe(0); });
   it('comes back up where there is less to draw, after a calm of twenty seconds', () => {
