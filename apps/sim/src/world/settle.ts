@@ -4,6 +4,9 @@
 import type { Reward } from './payout';
 import type { Outcome } from './raceResult';
 
+/** The one refusal that is not for good: by the server's clock the run has had less time than its race takes. That is a run made
+ *  up, or one whose entry and result came together over a line that had stood still: asked again a little later, it is paid. */
+export const TOO_EARLY = 'too early';
 /** How many settled runs are kept (a repeat comes within minutes, not dozens of races later). */
 export const RUNS_KEPT = 30;
 /** What a run paid, and the claim it was paid on. `rules`: the version of the rules it was raced and paid under. */

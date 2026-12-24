@@ -449,7 +449,7 @@ describe('a challenge in the scene: the other cars are people', () => {
 
   it('the other racers are drawn from their poses; one with no pose yet stays on its grid place', async () => {
     const poses: Record<string, Pose | null> = { p2: null, p3: null };
-    const { S, PV, car } = setup({ remotePose: (pid: string) => poses[pid] ?? null }); S.enter(PV, car);
+    const { S, PV, car } = setup({ remotePose: (pid: string) => poses[pid] ?? null, remoteQuiet: (pid: string) => poses[pid] ? 40 : null }); S.enter(PV, car);
     await S.startEvent(ev('harbour_gp'), { net: field() });
     const [ana, bo] = S.runner.active!.racers, m = ana.m as THREE.Group, bm = bo.m as THREE.Group;
     const boAt = [bo.x, bo.z];
@@ -460,6 +460,11 @@ describe('a challenge in the scene: the other cars are people', () => {
     expect([ana.s, ana.score, ana.v]).toEqual([77, 5, 20]); // the standings and the minimap read these
     expect([bo.x, bo.z]).toEqual(boAt);
     expect(bm.position.x).toBeCloseTo(boAt[0] * 2, 6); expect(bm.position.z).toBeCloseTo(boAt[1] * 2, 6); expect(bm.visible).toBe(true);
+    // nothing at all from Bo's page since the green light is as quiet as a page that stopped: see-through after a second, gone after four, and marked in the tower
+    const a = S.runner.active!; expect([ana.quiet, bo.quiet]).toEqual([40, undefined]);
+    const looks = () => { S.drawField(m.position, true); return S.fieldLooks(); }; expect(looks()).toEqual(['near', 'near']);
+    a.state = 'race'; a.time = 5; S.update(1 / 60, true); expect(ana.quiet).toBe(40); expect(bo.quiet! / 1000).toBeCloseTo(5, 1); expect(looks()).toEqual(['near', 'none']);
+    a.state = 'count'; a.time = 0; S.update(1 / 60, true); expect(looks()).toEqual(['near', 'near']);
     // a racer who is home rolls on from its poses, but its distance and score are the ones it finished with
     S.runner.remoteDone('p2', 31.2);
     poses.p2 = { t: 0, x: PV.x + 12, z: PV.z + 40, h: 1, v: 10, s: 99, sc: 9 };

@@ -43,7 +43,7 @@ import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRen
 import { heldTestCar, testCarDef } from './world/tester';
 import { SLOT_COLORS, roundPose, type RoomView } from './world/race';
 import { remotes, serverNow } from './world/raceNet';
-import { Outbox, noteOf, runKey, shelf, type HeldRun, type RunAnswer } from './world/outbox';
+import { HELD_KEY, Outbox, noteOf, runKey, shelves, type HeldRun, type RunAnswer } from './world/outbox';
 import { cardOf, newsOf, raceLabel } from './strip/challengeCopy';
 import { getLang, t } from './i18n';
 import { bestsFor } from './world/bests';
@@ -763,18 +763,22 @@ export function VanillaThreeScene() {
             else if (settling === 'late' || settling === 'guestLost') say(t(getLang(), `res.${settling}`)); // its card is closed
             else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')));
         };
-        const outbox = new Outbox(shelf(), ({ at: _at, who, ...run }, answer) => {
+        const outbox = new Outbox(shelves(), ({ at: _at, who, ...run }, answer) => {
             const st = useGameStore.getState(); if (!st.socket?.connected || (who && who !== st.gameState?.players[st.playerId ?? '']?.accountId)) return false; // (another account's, on a shared device: it waits for its own)
             st.socket.emit('finish_event', run, answer); return true;
-        }, toldRun);
-        const stopOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) outbox.send(); }); // each connection makes this page's player anew
+        }, toldRun, () => useGameStore.getState().caps.runs);
+        const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) outbox.send(); }); // each connection makes this page's player anew
+        const otherTab = (e: StorageEvent) => { if (e.key === HELD_KEY) outbox.send(); }; // another tab of this account has a result it may have no connection for
+        window.addEventListener('storage', otherTab);
+        const stopOutbox = () => { offOutbox(); window.removeEventListener('storage', otherTab); };
         outbox.send();
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
         /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (socket.io
-         *  would tell it before the join, of a player who is not there yet): the driver is told now, not at the end. */
+         *  would tell it before the join, of a player who is not there yet): the driver is told now, not at the end. A server that
+         *  started again does not know a guest's rental either: no race is begun in one, and the driver is back in the lobby. */
         const enterRun = (eventId: string) => {
-            runName = runKey(); entered = !!useGameStore.getState().socket?.connected;
-            if (entered) socketEmit('enter_event', { eventId, key: runName }); else useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
+            const up = !!useGameStore.getState().socket?.connected; runName = runKey(); entered = up && !!drivenCar();
+            if (entered) socketEmit('enter_event', { eventId, key: runName }); else if (!up) useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
         };
         /** a paid run is on, from its count to its results */
         const runOn = () => { const a = district === 'strip' ? strip?.runner.active : null; return !!a && !a.net && !a.results && entered && !drivingPractice; };

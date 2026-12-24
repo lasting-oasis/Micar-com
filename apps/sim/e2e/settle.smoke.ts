@@ -6,7 +6,8 @@
 // of it. Then a run started with no server at all: the driver is told at the start and on the card that it is not paid or
 // saved, and it is not. Then a connection that drops, and a server that starts again, both back before the line: the race goes
 // on in the same car and is settled once. Last a guest's race that the server forgot in between: it is driven to its end, and
-// the card says what became of it. PAGE_LANG=es: in Spanish. PORT: default 3390. Screenshots go to e2e/out/.
+// the card says what became of it; Restart in the middle of one leads to the lobby, not into a race that nobody would pay.
+// PAGE_LANG=es: in Spanish. PORT: default 3390. Screenshots go to e2e/out/.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { chromium, type Page } from 'playwright';
 import { signMagic } from '../src/world/accounts';
 import { ONLINE_STRINGS } from '../src/world/strings/online';
+import { DICT } from '../src/i18n';
 import { APP, people, startServer, wire, type Server } from '../src/world/serverKit';
 
 const PORT = process.env.PORT || '3390', BASE = `http://127.0.0.1:${PORT}/`, LANG = process.env.PAGE_LANG === 'es' ? 'es' : 'en', SECRET = randomBytes(24).toString('hex');
@@ -129,6 +131,9 @@ try {
   // 6. a guest is on no disk: a server that started again does not know their race. They drive it to its end, and the card says so
   await open('Guest'); await back('Guest', "a guest's server that started again", async () => { await server.kill(); server = await up(); });
   await home(); await shows(said('res.guestLost')); ok(true, `the card says: ${said('res.guestLost')}`); await card(said('res.guestLost')); await shot('guest');
+  await open('Again'); await back('Again', "another guest's server that started again", async () => { await server.kill(); server = await up(); });
+  await p.keyboard.press('Escape'); await p.getByRole('button', { name: DICT['pause.restart'][LANG], exact: true }).click(); await until('window.__micar.lobby()', 20_000);
+  ok(!await M('event()') && !await M('drive()') && !(await body()).includes(said('res.noEntry')), 'Restart in a car the server no longer has: the lobby, and no race begun');
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   console.log('SETTLE SMOKE PASSED');
 } catch (e) {

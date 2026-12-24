@@ -108,6 +108,12 @@ describe.concurrent('a run is settled once', () => {
     const again = await r.joinAs({ mode: 'guest', name: 'Twice', page }); expect(again.init.state.players[again.id]).toMatchObject({ money: 0, inventory: [] });
   }, 60_000);
 
+  it('a line that stood still while the race was driven: its entry and its result come together, which is too early but not refused for good', async () => {
+    const { p, account } = await r.member('Stalled'), key = newKey(); let said = ''; p.s.on('strip_denied', (d: any) => { said = d.reason; });
+    await enter(p, key); for (let i = 0; i < 2; i++) expect(await ask(p, 'finish_event', result(key))).toEqual({ ok: false, why: 'too early' }); await sleep(300); expect(onDisk(server, account)).toMatchObject({ wins: 0, runs: 0, open: key });
+    await drive(); expect(await ask(p, 'finish_event', result(key))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null }); expect(said).toBe('');
+  }, 60_000);
+
   it('a page from before the keys is paid as before', async () => {
     const p = await r.guest('Old page'); await enter(p); await drive(); const paid = next<any>(p.s, 'event_result'); p.s.emit('finish_event', result(undefined)); expect((await paid).cash).toBeGreaterThan(0);
   }, 60_000);
@@ -125,14 +131,15 @@ describe.concurrent('a server that stops, or whose disk refuses', () => {
   afterAll(async () => { r.closeAll(); await server?.stop(); });
 
   it('says when a result is on the disk, and pays after a restart what it had not saved, or never heard of, once', async () => {
-    const [refused, unsaved, midRun] = [await r.member('Refused'), await r.member('Unsaved'), await r.member('MidRun')], keys = [newKey(), newKey(), newKey()];
-    await Promise.all([enter(refused.p, keys[0]), enter(unsaved.p, keys[1]), enter(midRun.p, keys[2])]); await drive();
+    const [refused, unsaved, midRun] = [await r.member('Refused'), await r.member('Unsaved'), await r.member('MidRun')], keys = [newKey(), newKey(), newKey()], g = await r.guest('Unsavable'), gKey = newKey();
+    await Promise.all([enter(refused.p, keys[0]), enter(unsaved.p, keys[1]), enter(midRun.p, keys[2]), enter(g, gKey)]); await drive(); expect(await ask(g, 'finish_event', result(gKey))).toMatchObject({ ok: true, saved: true });
     const was = onDisk(server, unsaved.account).money;
     // the disk refuses (a folder where the new file is written): paid, and said to be unsaved; asked again once it works, it is safe
     mkdirSync(blocked()); const a = await ask(refused.p, 'finish_event', result(keys[0])); expect(a).toMatchObject({ ok: true, saved: false }); expect(onDisk(server, refused.account)).toMatchObject({ wins: 0, runs: 0, open: keys[0] });
     rmSync(blocked(), { recursive: true }); expect(await ask(refused.p, 'finish_event', result(keys[0]))).toEqual({ ok: true, again: true, saved: true, reward: a.reward }); expect(onDisk(server, refused.account)).toMatchObject({ wins: 1, runs: 1, open: null });
     // it refuses again, and the server stops before it could save: the prize and the record of it are gone together
-    mkdirSync(blocked()); expect(await ask(unsaved.p, 'finish_event', result(keys[1]))).toMatchObject({ ok: true, saved: false }); await server.kill();
+    mkdirSync(blocked()); for (const [who, key] of [[refused.p, keys[0]], [g, gKey]] as const) expect(await ask(who, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, saved: true }); // (a repeat of what is on the disk already, or of a guest's, which is in no save, writes nothing)
+    expect(await ask(unsaved.p, 'finish_event', result(keys[1]))).toMatchObject({ ok: true, saved: false }); await server.kill();
     rmSync(blocked(), { recursive: true }); expect(onDisk(server, unsaved.account)).toMatchObject({ money: was, wins: 0, runs: 0, open: keys[1] }); expect(onDisk(server, midRun.account)).toMatchObject({ wins: 0, open: keys[2] });
     server = await startServer(ENV, server.dir);
     for (const [who, key] of [[unsaved, keys[1]], [midRun, keys[2]]] as const) {

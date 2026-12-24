@@ -62,8 +62,8 @@ function Counter() {
   // a rent in flight: the buttons stay disabled until the server answers (the next update, or a refusal)
   const [pending, setPending] = useState(false);
   useEffect(() => { setPending(false); }, [me, notice]);
-  const rep = useGameStore(s => s.strip?.rep ?? 0);
-  const [mode, setMode] = useState<CounterMode>(() => me ? openingMode(useDriveUi.getState().counterMode, rep, me.money, counterModes(me)) : 'practice');
+  const rep = useGameStore(s => s.strip?.rep ?? 0), lends = useGameStore(s => s.caps.practice);
+  const [picked, setMode] = useState<CounterMode>(() => me ? openingMode(useDriveUi.getState().counterMode, rep, me.money, counterModes(me, lends)) : 'practice');
   const pickMode = (m: CounterMode) => { setMode(m); useDriveUi.setState({ counterMode: m }); };
   if (!me) return null;
   const ok = canRent(me);
@@ -98,7 +98,7 @@ function Counter() {
     );
   }
   // the fleet, free to practise in or rented for one paid event; or a race against people
-  const modes = counterModes(me), prize = mode === 'prize', win = winRange(stageOf(rep)), rows = rentRows(me.money);
+  const modes = counterModes(me, lends), mode = modes.includes(picked) ? picked : 'prize', prize = mode === 'prize', win = winRange(stageOf(rep)), rows = rentRows(me.money);
   return (
     <div className="pointer-events-auto absolute inset-x-4 top-[76px] md:inset-x-auto md:left-auto md:right-20 md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] [@media(max-height:480px)]:inset-x-auto [@media(max-height:480px)]:right-20 [@media(max-height:480px)]:top-3 [@media(max-height:480px)]:w-[340px] [@media(max-height:480px)]:max-h-[calc(100dvh-1.5rem)] [@media(max-height:480px)]:p-4 overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" data-menu role="dialog" aria-label={t(lang, 'strip.counter')} data-counter={mode}>
       <div className="flex items-baseline justify-between gap-4 mb-3">

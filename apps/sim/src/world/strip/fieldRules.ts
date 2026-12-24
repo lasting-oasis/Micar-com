@@ -4,7 +4,7 @@ import { LOST_MS, QUIET_MS } from './remote';
 
 export type Look = 'near' | 'far' | 'ghost' | 'none';
 /** `dist`: from the camera, in the unit of nearAt / farAt; `was`: how it was drawn the frame before; `quiet`: ms since its
- *  newest pose was made (null: none yet, it stands on its grid place). A page stops sending at the line, so a car that is
+ *  newest pose was made, or since the green light if none has come (null: the race is not on, it stands on its grid place). A page stops sending at the line, so a car that is
  *  home goes the same way as one that is cut off: see-through, then gone. */
 export type FieldCar = { dist: number; was: Look; quiet: number | null; hidden: boolean };
 
@@ -19,5 +19,5 @@ export function looksOf(cars: readonly FieldCar[], nearAt: number, farAt: number
   for (const i of near.slice(maxNear)) out[i] = 'far';
   return out;
 }
-/** Out of touch, as the timing tower marks it: quiet, still racing, and not merely slow to send its first pose. */
+/** Out of touch, as the timing tower marks it: quiet, and still racing. */
 export const outOfTouch = (quiet: number | null | undefined, done: boolean): boolean => !done && quiet != null && quiet >= QUIET_MS;

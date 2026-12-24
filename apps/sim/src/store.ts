@@ -24,9 +24,11 @@ export type ConnectOpts =
   | { mode: 'session'; session: string }
   | { mode: 'dealer'; name: string; lotScale: 'Small' | 'Medium' | 'Large'; careerFocus?: 'dealership' | 'standalone'; shopSpecialty?: 'mechanic' | 'body' | 'dual' };
 export type AccountView = { id: string; identity: Identity; allowanceToday: boolean };
-/** `raceMax`: the biggest grid a host may pick (world/race.ts roomMaxFrom): four until the server says more. */
-export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number };
-export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX };
+/** `raceMax`: the biggest grid a host may pick (world/race.ts roomMaxFrom): four until the server says more. `runs`: it settles a
+ *  paid run by its name and answers it (world/outbox.ts); `practice`: it lends cars to practise in. A server from before those
+ *  has not got the words (a page can be newer than its server: one put back to an older version). */
+export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number; runs: boolean; practice: boolean };
+export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX, runs: false, practice: false };
 /** Whether an init is for another account than the one the store had (by id; no account on both sides is the same). */
 export const accountChanged = (before?: { id?: string } | null, after?: { id?: string } | null): boolean => (before?.id ?? null) !== (after?.id ?? null);
 export type LinkPayload = { google?: string; magic?: string; confirmReplace?: boolean; target?: 'requester' | 'here' };
@@ -329,7 +331,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadCaps: async () => {
     try {
       const r = await fetch(`${apiBase()}/api/caps`);
-      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax } }); }
+      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax, runs: !!c.runs, practice: !!c.practice } }); }
     } catch { /* offline or no endpoint: guest only */ }
   },
   account: null,

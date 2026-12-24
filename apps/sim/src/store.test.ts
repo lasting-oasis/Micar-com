@@ -89,13 +89,16 @@ describe('accountChanged', () => {
   });
 });
 
-describe('how big a grid the server allows', () => {
+describe('what the server can do, and how big a grid it allows', () => {
   const answer = (caps: unknown) => vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => caps }));
   beforeEach(() => { vi.stubGlobal('window', { location: { port: '', hostname: 'localhost' } }); });
   afterEach(() => { vi.unstubAllGlobals(); useGameStore.setState({ caps: NO_CAPS }); });
   it('is four until the server says more, and four when it says nothing that is a number', async () => {
     expect(NO_CAPS.raceMax).toBe(4);
     for (const [said, kept] of [[16, 16], [8, 8], [undefined, 4], ['16', 4], [null, 4]] as const) { answer({ google: false, magic: false, raceMax: said }); await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax, String(said)).toBe(kept); }
+  });
+  it('a server from before runs were settled by name, and before practice cars, has not got the words for them', async () => {
+    for (const [said, kept] of [[{ runs: true, practice: true }, [true, true]], [{}, [false, false]]] as const) { answer({ google: false, magic: false, ...said }); await useGameStore.getState().loadCaps(); const { runs, practice } = useGameStore.getState().caps; expect([runs, practice]).toEqual(kept); }
   });
   it('stays as it was when the server cannot be asked', async () => {
     useGameStore.setState({ caps: { ...NO_CAPS, raceMax: 12 } }); vi.stubGlobal('fetch', async () => { throw new Error('offline'); });

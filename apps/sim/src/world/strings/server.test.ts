@@ -18,10 +18,11 @@ describe("the server's refusals in Spanish", () => {
     const all = [
       ...said(read('server.ts'), /\bdeny\((['"])((?:(?!\1).)+)\1\)/g), ...said(read('server.ts'), /'strip_denied', \{ reason: (['"])((?:(?!\1).)+)\1/g),
       ...said(read('src/world/rental.ts'), /ok: false, reason: (['"])((?:(?!\1).)+)\1 \};/g), ...said(read('src/world/accounts.ts'), /ok: false, reason: (['"])((?:(?!\1).)+)\1 \};/g),
+      ...said(read('src/bay/order.ts'), /refused\([^;]*?(['"])([A-Z](?:(?!\1).)+\.)\1\)/g), // a line of a work order: the server passes its reason on
       ...said(read('src/store.ts'), /heard\(getLang\(\), (?:d\?\.reason \|\| )?(['"])((?:(?!\1).)+)\1\)/g), // the page's own two
       RENTAL_DENIED, VISITOR_DENIED, TESTER_OFF, TESTER_REFUSED, LINK_BUSY, LINK_IP_BUSY, ...said(read('server.ts'), /const TESTER_NO_ACCOUNT = (['"])((?:(?!\1).)+)\1/g),
     ];
-    expect(new Set(all).size).toBeGreaterThan(34);
+    expect(new Set(all).size).toBeGreaterThan(39); expect(all).toContain('Too many lines.'); expect(all).toContain('That fault is already fixed.');
     for (const s of all) { expect(SERVER_SAYS[s], s).toBeTruthy(); expect(heard('es', s)).not.toBe(s); expect(heard('en', s)).toBe(s); }
   });
   it('and the ones with a name or a number in them', () => {

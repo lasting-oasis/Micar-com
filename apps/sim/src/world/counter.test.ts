@@ -5,8 +5,9 @@ import { CHEAPEST, counterModes, openingMode, rentRows, type CounterMode } from 
 const ALL: CounterMode[] = ['practice', 'prize', 'online'];
 describe('the rental counter', () => {
   it('a visitor may practise, race for a prize or race people; a dealer practises in a car of their own', () => {
-    expect(counterModes({ guest: true })).toEqual(ALL); expect(counterModes({ accountId: 'a' })).toEqual(ALL);
-    expect(counterModes({})).toEqual(['prize', 'online']);
+    expect(counterModes({ guest: true }, true)).toEqual(ALL); expect(counterModes({ accountId: 'a' }, true)).toEqual(ALL);
+    expect(counterModes({}, true)).toEqual(['prize', 'online']);
+    expect(counterModes({ guest: true }, false)).toEqual(['prize', 'online']); // a server that lends no practice cars
   });
   it('opens on free practice for a newcomer and for a wallet that can rent nothing, else on the paid cars', () => {
     expect(CHEAPEST).toBe(300);

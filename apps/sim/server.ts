@@ -14,7 +14,7 @@ import { CAR_CATALOG } from './src/carCatalog.js';
 import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrder } from './src/bay/order.js';
 import { explainCondition, overallCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
-import { isRunKey, lastPaid, onRecord, rewardOf, withRun, type SettledRun } from './src/world/settle.js';
+import { TOO_EARLY, isRunKey, lastPaid, onRecord, rewardOf, withRun, type SettledRun } from './src/world/settle.js';
 import { takeUp, Visits, type Visit } from './src/world/visits.js';
 import { RunCheck } from './src/world/runCheck.js';
 import { gridPlace } from './src/world/strip/grid.js';
@@ -63,17 +63,18 @@ const dropOffSpot = (lot: { x: number; z: number }, index: number) =>
 // the town to ±2000 world units, a Strip pose (district 'strip') to the circuits' grid.
 
 // For /healthz (src/world/health.ts): when this process booted, when it last wrote the save, what its boot found on the
-// disk, and its own load.
+// disk, and its own load. `savedFrom`: when the newest write that is on the disk was begun, so what it holds.
 const BOOTED_AT = Date.now();
-let lastSavedAt: number | null = null;
+let lastSavedAt: number | null = null, savedFrom = 0;
 let saveAtBoot: SaveAtBoot = null;
 const readLoad = startLoadSampler();
 
 // One write at a time (a save asked for mid-write coalesces into one more), each to a temp file renamed over the save.
 const saver = coalescingSaver(async () => {
     try {
+        const from = Date.now();
         await writeAtomic(fs, DATA_FILE, JSON.stringify(gameState));
-        lastSavedAt = Date.now();
+        lastSavedAt = Date.now(); savedFrom = from;
         return true;
     } catch (err) {
         console.error('Failed to save game state:', err);
@@ -295,6 +296,7 @@ const CAPS = {
     googleClientId: process.env.GOOGLE_CLIENT_ID ?? null, // public: the browser needs it for Google sign-in
     magic: !!(process.env.RESEND_API_KEY && process.env.MAGIC_SECRET && process.env.MAGIC_FROM),
     raceMax: ROOM_MAX, // the biggest grid a host may pick (RACE_ROOM_MAX; four unless the owner raises it)
+    runs: true, practice: true, // a paid run is settled by its name and answered (finish_event), and there are cars to practise in: what a page asks before it counts on them (store.ts Caps)
 };
 // Tester mode (src/world/tester.ts): off unless TESTER_KEY is set to 8-128 characters. The key is compared, never
 // sent, stored or logged; misses are rationed per address and overall (src/world/testerKey.ts).
@@ -1217,11 +1219,13 @@ io.on('connection', (socket) => {
         return car;
     };
 
+    /** A name as it was typed: every other page draws it, on the map, over a car and in the chat, so it is text and short, whoever sends it. */
+    const visitorName = (name: unknown): string => typeof name === 'string' ? name.trim().slice(0, 24) : '';
     // A visitor in the Strip: a fresh guest, or (account) the account's saved progress, or (tester) a guest in tester mode.
     // `back`: the visit this page was on when its connection dropped: it goes on, with its rental and its race.
     const spawnVisitor = (name: unknown, account?: Account, tester = false, back?: Visit) => {
       const now = Date.now();
-      const p = guestPlayer(socket.id, typeof name === 'string' ? name.trim().slice(0, 24) : '', now);
+      const p = guestPlayer(socket.id, visitorName(name), now);
       if (account) {
           applyRecord(p, structuredClone(account.player)); // a copy: the record changes only via persistAccount
           explainAll(p);
@@ -1329,11 +1333,11 @@ io.on('connection', (socket) => {
 
       gameState.players[socket.id] = { 
         id: socket.id, 
-        name: name || (isStandalone ? `Shop_${socket.id.substring(0,4)}` : `Dealer_${socket.id.substring(0,4)}`), 
+        name: visitorName(name) || (isStandalone ? `Shop_${socket.id.substring(0,4)}` : `Dealer_${socket.id.substring(0,4)}`), 
         money: initMoney, 
         inventory: [], 
         lotPosition: { x, z },
-        lotScale: lotScale || 'Small',
+        lotScale: lotScale === 'Medium' || lotScale === 'Large' ? lotScale : 'Small',
         marketingTier: 'Craigslist',
         floorPlanDebt: 0,
         floorPlanRate: 0.005, // 0.5% daily interest on borrowed capital
@@ -1352,7 +1356,7 @@ io.on('connection', (socket) => {
         stamps: [],
         // Standalone properties
         isStandaloneOperator: isStandalone,
-        shopSpecialty: isStandalone ? (shopSpecialty || 'dual') : undefined
+        shopSpecialty: isStandalone ? (shopSpecialty === 'mechanic' || shopSpecialty === 'body' ? shopSpecialty : 'dual') : undefined
       } as any;
       if (process.env.SMOKE === '1') grantStarterCar(gameState.players[socket.id]);
       socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS });
@@ -1507,16 +1511,18 @@ io.on('connection', (socket) => {
 
   // A run is settled once. The page names it with a key and asks again until it is answered (world/outbox.ts): the answer
   // goes out when the money and the record of it are both on the disk, and a key on record is answered with what it paid.
+  // One that is too early by this clock (settle.ts) is not closed: the page asks again when more of its time has passed.
   socket.on('finish_event', async (msg: any, ack?: unknown) => {
       const player = gameState.players[socket.id], answer = (a: object) => { if (typeof ack === 'function') ack(a); };
       if (!player || !msg || typeof msg !== 'object') return;
       const key = isRunKey(msg.key) ? msg.key as string : undefined, had = onRecord(runsOf(socket.id, player), key);
-      if (had) { answer({ ok: true, again: true, reward: rewardOf(had), saved: await saveGameState() }); return; }
+      if (had) { answer({ ok: true, again: true, reward: rewardOf(had), saved: !accountOf(player) || savedFrom > had.at || await saveGameState() }); return; } // (a guest's is in no save; one on the disk already needs no new one)
       const live = activeEvents.get(socket.id), mine = key === undefined || live?.key === key, held = accountOf(player)?.openRun;
       const entry = mine ? live : held?.key === key ? held : undefined; // another run's result: that run's own entry, never the live one
       const now = Date.now(), entered = EVENTS.find(e => e.id === entry?.eventId), last = Math.max(lastPaidAt.get(socket.id) ?? 0, lastPaid(accountOf(player)?.runs)) || undefined;
       const run = readFinish(msg, entered ? raceCapS(eventDistance(entered)) : Infinity); // one contract for old pages and new (raceResult.ts)
       const v = validateFinish(entry, run, now, last);
+      if (key && !v.ok && v.reason === TOO_EARLY) { answer({ ok: false, why: v.reason }); return; }
       if (mine) activeEvents.delete(socket.id); // an entry is answered once, paid or refused
       if (entry && accountOf(player)?.openRun?.key === entry.key) holdRun(player, undefined);
       if (!v.ok) {

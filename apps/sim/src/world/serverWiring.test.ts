@@ -528,6 +528,11 @@ describe('server wiring', () => {
     d = next<any>(s, 'strip_denied'); s.emit('bay_order', { carId: 'car-bay', door: 'garage', lines: [{ kind: 'install', key: '__proto__', v: 1 }], quote: 0 }); expect((await d).reason).toBe('Unknown part.');
     expect(si.id).toBeTruthy(); await close(s);
   });
+  it("a dealer's name is text and short like a visitor's, and the lot is one there is, whatever the join says: every other page draws both", async () => {
+    for (const [name, is] of [[{ toString: 1 }, /^Dealer_/], ['  ' + 'x'.repeat(900), /^x{24}$/], [7, /^Dealer_/]] as const) {
+      const d = client(), di = await join(d, { name, lotScale: { of: 'my own' } }), me = di.state.players[di.id]; expect(me.name).toMatch(is); expect(me.lotScale).toBe('Small'); d.close();
+    }
+  });
   it('a malformed message stops nobody', async () => {
     const g = client(); await join(g, { mode: 'guest', name: 'Malformed' });
     const d = client(), di = await join(d, { name: 'MalformedDealer', lotScale: 'Small' });

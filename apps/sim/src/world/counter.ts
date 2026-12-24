@@ -5,8 +5,8 @@ import type { Player } from '../types';
 
 /** Free practice, a rental for one paid event, or a race against people (nothing to pay, nothing to win). */
 export type CounterMode = 'practice' | 'prize' | 'online';
-/** The tabs a player is shown: a dealer has a car of their own to practise in. */
-export const counterModes = (player: Pick<Player, 'guest' | 'accountId'>): CounterMode[] => isVisitor(player) ? ['practice', 'prize', 'online'] : ['prize', 'online'];
+/** The tabs a player is shown: a dealer has a car of their own to practise in, and `lends`: the server has cars for it (store.ts Caps). */
+export const counterModes = (player: Pick<Player, 'guest' | 'accountId'>, lends: boolean): CounterMode[] => isVisitor(player) && lends ? ['practice', 'prize', 'online'] : ['prize', 'online'];
 
 export const CHEAPEST = Math.min(...RENTAL_FLEET.map(f => f.price));
 /** The tab the counter opens on: the one last used, but never the paid one for a wallet that can rent nothing; the first

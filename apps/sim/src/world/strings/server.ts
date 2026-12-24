@@ -29,6 +29,11 @@ export const SERVER_SAYS: Readonly<Record<string, string>> = {
   'Not enough cash for that part.': 'No le alcanza el dinero para esa pieza.',
   'Not enough cash for this order.': 'No le alcanza el dinero para este pedido.',
   'That order is not valid.': 'Ese pedido no es válido.',
+  'Already fitted.': 'Ya está instalada.',
+  'One choice per part.': 'Elija una sola opción por pieza.',
+  'Too many lines.': 'Son demasiados trabajos para un solo pedido.',
+  'Already on the order.': 'Ya está en el pedido.',
+  'That fault is already fixed.': 'Esa falla ya está reparada.',
   'The price changed. Try again.': 'El precio cambió. Inténtelo de nuevo.',
   'The Dealership is for account holders with a car of their own.': 'El concesionario es para quienes tienen cuenta y un auto propio.',
   // accounts and testers

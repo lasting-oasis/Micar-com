@@ -4,6 +4,7 @@ import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualR
 import { OUTRUN_ID, awardFor } from './prizes';
 import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
 import { rulesStamp } from './rules';
+import { TOO_EARLY } from './settle';
 import { routeFor } from './strip/district';
 import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
@@ -69,7 +70,7 @@ export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, no
   if (!msg.failed) {
     const floor = raceFloor(ev);
     if (typeof msg.time !== 'number' || !Number.isFinite(msg.time) || msg.time < floor) return { ok: false, reason: 'impossible time' };
-    if ((now - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: 'impossible time' };
+    if ((now - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: TOO_EARLY };
     if (ev.type === 'drift' && !(msg.score >= 0 && msg.score <= scoreCap(ev))) return { ok: false, reason: 'impossible score' };
     if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: 'too soon after the last paid event' };
   }
