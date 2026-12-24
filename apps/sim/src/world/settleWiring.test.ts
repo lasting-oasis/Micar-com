@@ -5,6 +5,8 @@
 // so the cases run side by side.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { signMagic } from './accounts';
@@ -42,9 +44,9 @@ function lot(server: () => Server) {
 }
 
 describe.concurrent('a run is settled once', () => {
-  let server: Server; const r = lot(() => server);
-  beforeAll(async () => { server = await startServer(ENV); }, 70_000);
-  afterAll(async () => { r.closeAll(); await server?.stop(); });
+  let server: Server; const r = lot(() => server), mailer = createServer((_, answer) => { answer.end('{}'); }); // (takes every mail and sends none)
+  beforeAll(async () => { await new Promise<void>(up => { mailer.listen(0, '127.0.0.1', up); }); server = await startServer({ ...ENV, RESEND_API_URL: `http://127.0.0.1:${(mailer.address() as AddressInfo).port}/` }); }, 70_000);
+  afterAll(async () => { r.closeAll(); await server?.stop(); mailer.close(); });
 
   it('three copies of a result pay once, and each copy is told what the run paid', async () => {
     const { p, account } = await r.member('Copies'), key = newKey(); let cards = 0; p.s.on('event_result', () => { cards++; });
@@ -97,6 +99,26 @@ describe.concurrent('a run is settled once', () => {
     expect((await back).players[q.id].money).toBe(paid.reward.cash); expect(await ask(q, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, reward: paid.reward });
     expect(await ask(n, 'finish_event', result(two))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null });
   }, 90_000);
+
+  it('a phone puts the game to sleep while its driver opens the mail: what they drove is in the account their link makes, and the page that wakes up says where it went', async () => {
+    const page = newKey(), key = newKey(), email = 'asleep@example.invalid', p = await r.joinAs({ mode: 'guest', name: 'Asleep', page });
+    await enter(p, key); await drive(); const first = await ask(p, 'finish_event', result(key)); expect(first).toMatchObject({ ok: true }); await rent(p);
+    const sent = next(p.s, 'link_sent'); p.s.emit('request_link', { email }); await sent; p.s.close(); await sleep(300);
+    const mail = await r.joinAs({ mode: 'guest', name: 'Mail', page: newKey() }), { account, session } = await r.signIn(mail, email); await sleep(300);
+    expect(onDisk(server, account)).toEqual({ money: first.reward.cash, wins: 1, runs: 1, open: null }); // the rental nobody raced went back for its price
+    expect(await ask(mail, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, reward: first.reward });
+    const woken = await r.joinAs({ mode: 'guest', name: 'Asleep', page }); expect(woken.init.moved).toBe(true); expect(woken.init.state.players[woken.id]).toMatchObject({ guest: true, money: 500, inventory: [] });
+    woken.s.close(); await sleep(200); expect((await r.joinAs({ mode: 'guest', name: 'Asleep', page })).init.moved).toBeUndefined(); // said once
+    mail.s.close(); await sleep(200); expect((await r.again(session)).init.account.id).toBe(account);
+  }, 90_000);
+
+  it('the page that asked for a link is found again after its connection dropped and came back', async () => {
+    const page = newKey(), email = 'back-again@example.invalid', p = await r.joinAs({ mode: 'guest', name: 'Dropped once', page });
+    const sent = next(p.s, 'link_sent'); p.s.emit('request_link', { email }); await sent; p.s.close(); await sleep(300);
+    const q = await r.joinAs({ mode: 'guest', name: 'Dropped once', page }), mail = await r.joinAs({ mode: 'guest', name: 'Mail', page: newKey() }), magic = signMagic(email, Date.now(), SECRET);
+    const choice = next<any>(mail.s, 'link_choice'); mail.s.emit('link_account', { magic }); expect(await choice).toEqual({ email, requester: true });
+    const linked = next<any>(q.s, 'account_linked'); mail.s.emit('link_account', { magic, target: 'requester' }); expect(typeof (await linked).session).toBe('string');
+  }, 60_000);
 
   it('a rental nobody raced goes back for its price when its driver comes in as another page, once; one that was entered does not', async () => {
     const page = (session: string) => r.joinAs({ mode: 'session', session, page: newKey() }), mine = (q: Person) => q.init.state.players[q.id];

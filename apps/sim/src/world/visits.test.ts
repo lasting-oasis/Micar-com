@@ -18,6 +18,14 @@ describe('visits', () => {
     const v = new Visits(); v.hold(visit(1)); expect(v.take(key(1), T + VISIT_MS + 1)).toBeUndefined();
     v.hold(visit(2)); v.hold(visit(2, T + 5000)); expect(v.size).toBe(1); expect(v.take(key(2), T + VISIT_MS + 4000)?.at).toBe(T + 5000);
   });
+  it('what a guest had moves to another page once; the page it was is told, once', () => {
+    const v = new Visits(); v.hold(visit(1)); expect(v.moveOut(key(2), T)).toBeUndefined(); expect(v.moveOut(undefined, T)).toBeUndefined();
+    expect(v.moveOut(key(1), T + 1000)?.guest?.rec.name).toBe('Ana'); expect(v.moveOut(key(1), T + 1000)).toBeUndefined(); expect(v.take(key(1), T + 2000)).toEqual({ page: key(1), at: T + 1000, moved: true }); expect(v.take(key(1), T + 2000)).toBeUndefined();
+  });
+  it('an account\'s, a tester\'s and one that is too old stay where they are', () => {
+    const v = new Visits(), t = visit(2); t.guest!.tester = true; v.hold({ page: key(1), at: T }); v.hold(t); v.hold(visit(3)); expect(v.moveOut(key(1), T)).toBeUndefined(); expect(v.moveOut(key(2), T)).toBeUndefined();
+    expect(v.moveOut(key(3), T + VISIT_MS + 1)).toBeUndefined(); expect(v.take(key(2), T)?.guest?.tester).toBe(true);
+  });
   it('never fill the memory: the old and the too many go as new ones come', () => {
     const v = new Visits(); for (let i = 0; i < VISITS_KEPT + 40; i++) v.hold(visit(i, T + i)); expect(v.size).toBe(VISITS_KEPT); expect(v.take(key(39), T + 600)).toBeUndefined(); expect(v.take(key(40), T + 600)).toBeDefined();
     v.hold(visit(9999, T + VISIT_MS + 10_000)); expect(v.size).toBe(1);

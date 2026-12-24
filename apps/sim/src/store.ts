@@ -241,6 +241,8 @@ function editStripCar(rec: StripRecord | null, carId: string, f: (c: StripRecord
 const PROTO = 2;
 /** This page's own name for as long as it is open, told to nobody but the server: joining again after a dropped connection, it gets its visit back (world/visits.ts). */
 const PAGE = runKey();
+/** A sign-in the server has not answered yet: asked again when this page is in again, as a connection that drops takes it along without a word. */
+let signIn: LinkPayload | null = null;
 
 /** strip / octane from the local player in a server state, when it carries them. */
 function mirrorStrip(state: GameState | null | undefined, id: string | null): Partial<Pick<StoreState, 'strip' | 'octane'>> {
@@ -514,6 +516,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   disconnect: () => {
     const socket = get().socket;
     if (socket) socket.disconnect();
+    signIn = null;
     set({ socket: null, superseded: false, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
       // Per-session prompts and modal state: left set, they reappear in the next
       // session (the gate keypad at spawn).
@@ -566,7 +569,9 @@ export const useGameStore = create<StoreState>((set, get) => ({
         if (accountChanged(get().account, data.account)) set({ bayTab: 'custom', orderPending: false, lastOrder: null });
         set({ caps: data.caps ? { ...NO_CAPS, ...data.caps } : get().caps, account: data.account || null, linkPrompt: null, pendingLink: null });
         set({ gameState: data.state, playerId: data.id, timeOfDay: data.state.timeOfDay, chatMessages: data.state.chatLog || [], unreadChat: 0, ...mirrorStrip(data.state, data.id), playerPositions: {} });
+        if (data.moved) set({ goodNotice: t(getLang(), 'strip.moved') }); // its driver opened the mail link elsewhere while this page slept
         race.onInit(); // the server made this socket's player anew: back into the challenge room this page was in, if any
+        if (signIn) { if (data.account) signIn = null; else get().linkAccount(signIn); } // the connection took it along, or its answer
     });
     socket.on('race_room', race.race_room);
     socket.on('race_denied', race.race_denied);
@@ -584,6 +589,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
         if (get().socket === socket) set({ socket: null });
         set({ joinRefused: reason });
     });
+    for (const answer of ['account_linked', 'account_replace_prompt', 'account_linked_elsewhere', 'link_choice', 'strip_denied']) socket.on(answer, () => { signIn = null; });
     socket.on('account_linked', (d: { account: AccountView; session?: string; replaced?: boolean }) => {
         if (typeof d?.session === 'string') writeSession(d.session);
         // signed in (maybe by a link opened in another tab): the entry card, if held for the email, gives way to the world
@@ -651,7 +657,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   linkAccount: (payload) => {
       const s = get().socket; if (!s) return;
       // kept so the confirm prompt can resend it with confirmReplace: true
-      set({ pendingLink: payload });
+      set({ pendingLink: payload }); signIn = payload;
       s.emit('link_account', payload);
   },
   claimAllowance: () => { const s = get().socket; if (s) s.emit('claim_allowance', {}); },

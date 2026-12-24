@@ -17,6 +17,8 @@ export const ONLINE_STRINGS: Record<string, Entry> = {
   'res.guestLost': { en: 'The connection was lost, so this guest run was not saved. Sign in to keep your results.', es: 'Se perdió la conexión y esta carrera de invitado no se guardó. Inicie sesión para conservar sus resultados.' },
   'res.savedLate': { en: 'Your last race is saved: +${n}.', es: 'Su última carrera quedó guardada: +${n}.' },
   // the account is on another page now (strip/Superseded.tsx)
+  // a page that slept while its driver opened the mail's link in another one
+  'strip.moved': { en: 'Your game went on where you opened the link from your email. To play here instead, load this page again.', es: 'Su partida siguió donde abrió el enlace de su correo. Para jugar aquí, vuelva a cargar esta página.' },
   'strip.else.title': { en: 'Playing somewhere else', es: 'Juega en otro lugar' },
   'strip.else.text': { en: 'Your account was opened in another tab or on another device. It can play in one place at a time.', es: 'Su cuenta se abrió en otra pestaña o en otro dispositivo. Solo puede jugar en un lugar a la vez.' },
   'strip.else.here': { en: 'Play here', es: 'Jugar aquí' },

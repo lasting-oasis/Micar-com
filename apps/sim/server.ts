@@ -318,7 +318,7 @@ const lastLinkTo = new Map<string, number>();
 // Every email actually sent, in the rolling hour: 30 in all, 3 per client address.
 const linkSends = newSendLog();
 // Who asked for a link to each address (lowercased): the click signs in that guest, if its tab is still here.
-const linkRequests = new Map<string, { socketId: string; at: number }>();
+const linkRequests = new Map<string, { socketId: string; page?: string; at: number }>();
 let googleKeys: { keys: Jwk[]; at: number } | null = null;
 let googleForcedAt = 0;
 
@@ -1251,7 +1251,7 @@ io.on('connection', (socket) => {
           if (back.guest?.runs) guestRuns.set(socket.id, back.guest.runs);
           if (back.paidAt) lastPaidAt.set(socket.id, back.paidAt);
       }
-      socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}) });
+      socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}), ...(back?.moved ? { moved: true } : {}) });
       broadcastState(io, gameState);
       return p;
     };
@@ -1900,7 +1900,7 @@ io.on('connection', (socket) => {
           if (!room.ok) { deny(room.reason); return; }
           if (await sendMagicEmail(addr, linkOrigin(socket.handshake.headers as any))) {
               // the click signs in this guest, wherever the link is opened (while this tab is still here)
-              linkRequests.set(addr, { socketId: socket.id, at: now });
+              linkRequests.set(addr, { socketId: socket.id, page: pageOf.get(socket.id), at: now });
               socket.emit('link_sent', {});
               return;
           }
@@ -1941,15 +1941,16 @@ io.on('connection', (socket) => {
       let targetId = socket.id;
       if (identity.kind === 'email') {
           const req = linkRequests.get(identity.email);
-          const reqPlayer = req ? gameState.players[req.socketId] : undefined;
+          // the page that asked, by the connection it has now: a phone drops that of a hidden tab within a minute
+          const asker = req && (gameState.players[req.socketId] ? req.socketId : [...pageOf].find(([, of]) => of === req.page)?.[0]), reqPlayer = asker ? gameState.players[asker] : undefined;
           const pick = choice === 'requester' || choice === 'here' ? choice : undefined;
-          const who = linkTarget(req && { socketId: req.socketId, connected: io.sockets.sockets.has(req.socketId), guest: !!reqPlayer?.guest && !reqPlayer.accountId && !reqPlayer.tester }, socket.id, pick);
+          const who = linkTarget(asker ? { socketId: asker, connected: io.sockets.sockets.has(asker), guest: !!reqPlayer?.guest && !reqPlayer.accountId && !reqPlayer.tester } : undefined, socket.id, pick);
           if (who.to === 'choose') {
               if (magicToken) { usedMagic.delete(magicToken); usedMagicUntil.delete(magicToken); }
               socket.emit('link_choice', { email: identity.email, requester: true });
               return;
           }
-          if (who.to === 'requester') targetId = req!.socketId;
+          if (who.to === 'requester') targetId = asker!;
           if (who.fellBack) deny('The game tab that asked is gone — signing in here instead');
       }
       const player = gameState.players[targetId];
@@ -1966,6 +1967,13 @@ io.on('connection', (socket) => {
           target.emit('account_replace_prompt', { money: player.money, ...(elsewhere && magicToken ? { magic: magicToken } : {}) });
           if (elsewhere) socket.emit('account_linked_elsewhere', {});
           return;
+      }
+      // The page that asked is asleep, and its driver is here with nothing yet: what they had there comes along into the new account.
+      const asleep = identity.kind === 'email' && !existing && !elsewhere && isUntouchedGuest(player) ? visits.moveOut(linkRequests.get(identity.email)?.page, Date.now()) : undefined;
+      if (asleep?.guest) {
+          applyRecord(player, asleep.guest.rec); player.money += leftUnraced(asleep, asleep.guest.run);
+          if (asleep.guest.runs) guestRuns.set(socket.id, asleep.guest.runs);
+          if (asleep.outrunAt) lastOutrunAt.set(socket.id, asleep.outrunAt); if (asleep.paidAt) lastPaidAt.set(socket.id, asleep.paidAt);
       }
       const { account, replaced } = linkGuest(gameState.accounts, identity, player, Date.now());
       if (replaced) { // the guest's run (and any rental it held) is set aside for the saved one

@@ -42,6 +42,15 @@ describe('the page when its connection drops', () => {
     const id = S().playerId; await drop(); expect(S().superseded).toBe(false); expect(S().playerId).not.toBe(id); S().disconnect(); expect(S().superseded).toBe(false); kept.clear();
   }, 60_000);
 
+  it('asks again for a sign-in that went with the connection, until it has an answer', async () => {
+    S().connect({ mode: 'guest', name: 'Gil' }); await until(() => !!me()); const was = S().playerId, asked = vi.spyOn(S().socket!, 'emit'), asks = () => asked.mock.calls.filter(c => c[0] === 'link_account').length;
+    line.cut(); S().linkAccount({ magic: signMagic('gil@example.invalid', Date.now(), SECRET) }); await until(() => !!S().account); // (sent into a line that is gone)
+    expect(S().playerId).not.toBe(was); expect(me()!.guest).toBe(false); expect(kept.has('micar.session')).toBe(true); expect(asks()).toBe(2);
+    await drop(); await sleep(300); expect(asks()).toBe(2); S().disconnect(); kept.clear();
+    S().connect({ mode: 'guest', name: 'Hal' }); await until(() => !!me()); const no = vi.spyOn(S().socket!, 'emit'); S().clearDriveNotice(); line.cut(); S().linkAccount({ magic: 'not one' });
+    await until(() => !!S().driveNotice); await drop(); await sleep(300); expect(no.mock.calls.filter(c => c[0] === 'link_account')).toHaveLength(2); expect(me()!.guest).toBe(true); S().disconnect(); kept.clear();
+  }, 60_000);
+
   it('of someone who has signed out since stays signed out', async () => {
     const session = await member('Eva');
     kept.set('micar.session', session); S().connect({ mode: 'session', session }); await until(() => !!S().account);

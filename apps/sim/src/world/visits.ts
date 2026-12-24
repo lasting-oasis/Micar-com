@@ -17,6 +17,8 @@ export type Visit = {
   car?: Car; driven?: string;
   /** when an outrun and an event were last paid: joining again makes neither sooner */
   outrunAt?: number; paidAt?: number;
+  /** its driver goes on in another page: this one is told when it is back */
+  moved?: true;
 };
 /** How long a visit is kept: as long as a race may take; and how many (the oldest go first). */
 export const VISIT_MS = ENTRY_TTL_MS, VISITS_KEPT = 500;
@@ -33,6 +35,11 @@ export class Visits {
   take(page: string | undefined, now: number): Visit | undefined {
     const v = page === undefined ? undefined : this.held.get(page); if (!v) return undefined;
     this.held.delete(v.page); return now - v.at <= VISIT_MS ? v : undefined;
+  }
+  /** What a guest had in this page, for another page of theirs to go on with, once (a tester's stays a tester's); this page is told so when it joins again. */
+  moveOut(page: string | undefined, now: number): Visit | undefined {
+    const v = page === undefined ? undefined : this.held.get(page); if (!v?.guest || v.guest.tester || now - v.at > VISIT_MS) return undefined;
+    this.hold({ page: v.page, at: now, moved: true }); return v;
   }
 }
 /** The visit goes on: `p` holds the rental again, unless the race it was rented for (`run`) is too old to go on, which ends it as if the page had stayed.
