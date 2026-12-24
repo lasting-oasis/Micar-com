@@ -23,6 +23,17 @@ export const suite: Suite = {
       missed += m; twice += d; late = Math.max(late, worst); R.row({ what: 'one press', hz, trials: hz, missed: m, 'counted twice': d, 'most steps waited': worst });
     }
     R.check('presses missed', missed === 0, `${missed} of ${trials}`, '0'); R.check('presses counted twice', twice === 0, twice, '0'); R.check('steps a press waits', late <= 1, late, 'at most 1');
+    // a second press while the first change is still under way waits for its end: two quick presses are two gears
+    let lost = 0, pairs = 0;
+    for (const hz of RATES) {
+      let m = 0, n = 0;
+      for (let gap = 0; gap <= hz * .15; gap++) {
+        const D = new Driver(FLEET_SPECS.ronin, STATE, AT); for (let i = 0; i < hz * 1.5; i++) { if (i === 2) D.actions.shift(1); if (i === 2 + gap) D.actions.shift(1); D.stepFrame(1 / hz, { ...NO_INPUT, manual: true }, road()); }
+        n++; if (D.V.gear !== 3) m++;
+      }
+      lost += m; pairs += n; R.row({ what: 'two quick presses', hz, trials: n, missed: m });
+    }
+    R.check('second presses lost while the first change was under way', lost === 0, `${lost} of ${pairs}`, '0');
     // twelve seconds of full throttle with two lifts, in a car with a big turbo: the same events on the same steps, at every rate
     let differ = 0, runs = 0, events = 0;
     for (const [car, spec] of Object.entries(FLEET_SPECS)) {
