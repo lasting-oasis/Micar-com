@@ -58,6 +58,7 @@ A car is one car wherever it is asked for: on the road, on a panel, in the Garag
 - **A researched car.** Every figure stands beside the source it was seen in. What a figure may be called (measured, manufacturer, derived, estimated) follows from the kind of its source and cannot be typed in. `read` names the figures whose page somebody has opened and found them on. It is empty for all five cars: their figures were read in the excerpts a web search shows. After checking a page, add its figures to `read`.
 - **Two sets of numbers.** The Garage's panel says what the car does here, with whatever is fitted to it. The published figures stand under that in a line of their own (`src/world/vehicleWords.ts`), because a word such as "measured" is only true of them.
 - **The proof.** The 0-60, the stop and the skidpad of a researched car's test are fitted; its quarter mile is not, so it shows whether the rest is right. `pnpm --filter @micar/sim lab records` prints them side by side.
+- **Two clocks for a quarter mile** (`Slip` in `src/world/predict.ts`). The game's drag strip counts from the car's first move over the marks from the line, and the Garage counts the same way (`slip.card`), with the automatic and without nitrous. A published test leaves the first foot out, so a record's figures are held against `slip.quarter` and its neighbours. `pnpm --filter @micar/sim lab cars` compares the Garage with the road and the strip, and checks that every tier of brakes shortens the stop.
 
 ## What a car touches
 
