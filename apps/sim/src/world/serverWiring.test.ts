@@ -55,13 +55,14 @@ beforeAll(async () => {
   const junk = { name: 'Junk', money: 100, octane: 0, stamps: [], strip: freshStrip(), inventory: [null, 'x', { ...hailCar, id: 'car-junk-ok' }] };
   const cash = { name: 'Cash', money: 900, octane: 0, stamps: [], strip: freshStrip(), inventory: [{ ...bayCar, id: 'car-cash', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] };
   // The auction's cars, saved so the dealer tests do not depend on the random market: one with two faults on two different
-  // parts, one to finance, and one with its papers done, ready to sell.
+  // parts, one to finance, one to split into shares, and three with their papers done, ready to sell.
   const auctionCar = { ...bayCar, id: 'car-auction', condition: 90, bodyCondition: 100, mechanicCondition: 80, buyPrice: 3000, activeRepairs: [
     { id: 'a1', name: 'Worn Brake Pads', partName: 'Brake Pad Set', type: 'mechanic', cost: 250, conditionImpact: 10 },
     { id: 'a2', name: 'Bad Alternator', partName: 'Alternator', type: 'mechanic', cost: 300, conditionImpact: 10 }] };
   const financeCar = { ...auctionCar, id: 'car-finance', activeRepairs: [] };
   const retailCar = { ...financeCar, id: 'car-retail', isRegistered: true, safetyPassed: true };
-  writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market: [auctionCar, financeCar, retailCar], accounts: {
+  const market = [auctionCar, financeCar, retailCar, { ...financeCar, id: 'car-shares' }, { ...retailCar, id: 'car-offered' }, { ...retailCar, id: 'car-other' }];
+  writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market, accounts: {
     [JUNK]: { id: JUNK, identities: [{ kind: 'email', email: 'junk@example.com' }], player: junk, createdAt: 1 },
     [CASH]: { id: CASH, identities: [{ kind: 'email', email: 'cash@example.com' }], player: cash, createdAt: 1 },
     [ACCOUNT]: { id: ACCOUNT, identities: [{ kind: 'email', email: 'saved@example.com' }], player: saved, createdAt: 1 },
@@ -518,6 +519,44 @@ describe('server wiring', () => {
       const sold = mineAfter(d, id, p => p.customers.length === 1); sell();   // what "Accept Deal" sends
       expect(stock(await sold)).toEqual([]);
     } finally { await close(d); }
+  }, 30_000);
+  it('an offer closes one sale, of the car it was made for: another car is refused, and so is a second sale', async () => {
+    const d = client();
+    try {
+      const { id, state } = await join(d, { name: 'OfferDealer', lotScale: 'Small' });
+      d.emit('set_marketing_tier', { tier: 'Autotrader' });
+      const [agent] = (await nextDay(d, state.day)).activeWalkIns[id];
+      for (const carId of ['car-offered', 'car-other']) { const bought = mineAfter(d, id, p => p.inventory.some((c: any) => c.id === carId)); d.emit('buy_car', { carId, useFinancing: false }); await bought; }
+      const offered = next<any>(d, 'update', u => !!u.activeWalkIns[id][0].activeProposal); d.emit('propose_deal', { agentId: agent.id, carId: 'car-offered' }); await offered;
+      const sell = (carId: string) => d.emit('finalize_deal', { carId, agentId: agent.id });
+      const lot = (p: any) => p.inventory.map((c: any) => c.id);
+      const sold = mineAfter(d, id, p => p.customers.length === 1); sell('car-other'); sell('car-offered');   // only the second is the offer's car
+      const first = await sold; expect(lot(first)).toEqual(['car-other']);
+      sell('car-other');   // the customer has bought and gone
+      const after = mineAfter(d, id, p => p.marketingTier === 'MetaAds'); d.emit('set_marketing_tier', { tier: 'MetaAds' });
+      const last = await after; expect(lot(last)).toEqual(['car-other']); expect(last.money).toBe(first.money); expect(last.customers).toHaveLength(1);
+    } finally { await close(d); }
+  }, 30_000);
+  it("the platform buys back shares of its own cars only: a player's car pays out its value once, however its shares move", async () => {
+    const a = client(), b = client();
+    try {
+      const { id: issuer } = await join(a, { name: 'ShareIssuer', lotScale: 'Small' }), { id: friend } = await join(b, { name: 'ShareFriend', lotScale: 'Small' });
+      const bought = mineAfter(a, issuer, p => p.inventory.length === 1); a.emit('buy_car', { carId: 'car-shares', useFinancing: false }); const start = (await bought).money + 25_000;
+      const split = next<any>(b, 'update', u => u.fractionalMarket.some((v: any) => v.issuerId === issuer)); a.emit('fractionalize_car', { carId: 'car-shares', shares: 100 });
+      const { id: vehicleId } = (await split).fractionalMarket.find((v: any) => v.issuerId === issuer);
+      const half = (s: Socket, id: string) => { const held = mineAfter(s, id, p => p.shareHoldings[vehicleId]?.shares === 50); s.emit('buy_shares', { vehicleId, quantity: 50 }); return held; };
+      await half(b, friend); await half(a, issuer);   // a friend buys, and the issuer buys their own
+      const refused = [];
+      for (const [s, id] of [[a, issuer], [b, friend]] as const) {
+        s.emit('sell_shares', { vehicleId, quantity: 50 });
+        const after = mineAfter(s, id, p => p.marketingTier === 'MetaAds'); s.emit('set_marketing_tier', { tier: 'MetaAds' }); refused.push(await after);
+      }
+      expect(refused.map(p => p.shareHoldings[vehicleId]?.shares)).toEqual([50, 50]); expect(refused[0].money + refused[1].money).toBeCloseTo(start);
+      const paid = [mineAfter(a, issuer, p => !p.shareHoldings[vehicleId]), mineAfter(b, friend, p => !p.shareHoldings[vehicleId])]; a.emit('liquidate_vehicle', { vehicleId });
+      const [pa, pb] = await Promise.all(paid); expect(pa.money + pb.money).toBeCloseTo(start + 3_000);
+      const holds = mineAfter(b, friend, p => p.shareHoldings['frac-0']?.shares === 10); b.emit('buy_shares', { vehicleId: 'frac-0', quantity: 10 }); const { money } = await holds;   // the platform's own car
+      const sold = mineAfter(b, friend, p => !p.shareHoldings['frac-0']); b.emit('sell_shares', { vehicleId: 'frac-0', quantity: 10 }); expect((await sold).money).toBeGreaterThan(money);
+    } finally { await close(a, b); }
   }, 30_000);
   /** The save file once it holds that day (the server saves when a day ends). */
   const savedOn = async (day: number) => {
