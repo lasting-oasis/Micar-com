@@ -1,18 +1,21 @@
 import { EVENTS } from '../../data';
 import { routeFor } from '../../strip/district';
 import { envelope, field, grid, H, Meter, STOCK, until } from '../field';
-import { brush, meet, places, setOff, type Meet } from '../meet';
+import { brush, delay, meet, places, setOff, type Meet } from '../meet';
 import { Report, type Suite } from '../suite';
 
 const LOOPS = EVENTS.filter(e => e.type === 'circuit').map(e => e.id);
 /** The player's car in their way, by what it does there. A stopped car is not only one that stands along the road: most have spun. */
 function ways(full: boolean): [string, Meet[]][] {
-  const on = (ids: string[], what: 'bends' | 'straights', n: number) => (full ? LOOPS : ids).flatMap(event => places(event, what, n).map((at, i) => ({ event, at, seed: i + 1 })));
+  const on = (ids: string[], what: Parameters<typeof places>[1], n: number) => (full ? LOOPS : ids).flatMap(event => places(event, what, n).map((at, i) => ({ event, at, seed: i + 1 })));
   return [
     ['stands on a straight', on(['lagoons_gp', 'royal_gp'], 'straights', 2).flatMap((p, i) => [0, 20, 45, 90].map(turn => ({ ...p, turn, lane: [0, 2, -2][i % 3] })))],
     ['stands in a tight bend', on(['harbour_gp', 'eifel_gp', 'mountain_gp'], 'bends', 2).flatMap(p => [-2, 0, 2].flatMap(lane => [0, 90].map(turn => ({ ...p, turn, lane }))))],
     // (from the bend on, so that they meet before it, and from 100 m past it, so that they would meet in it)
     ['comes towards them', on(['harbour_gp', 'lagoons_gp', 'mountain_gp'], 'bends', full ? 3 : 1).flatMap(p => [0, 100].flatMap(past => [10, 20].flatMap(v => [-1.8, 1.8].map(lane => ({ ...p, at: p.at + past, turn: 180, v, lane })))))],
+    ['comes round a fast bend', on(['harbour_gp', 'figure8_gp'], 'fast', full ? 3 : 2).flatMap(p => [70, 100].flatMap(past => [24, 31].flatMap(v => [-1, 1].map(lane => ({ ...p, at: p.at + past, turn: 180, v, lane, stage: 5 })))))],
+    // (figure8_gp crosses itself; a sprint ends where it began)
+    ['stands where the road comes by twice', [{ event: 'figure8_gp', at: 858, there: 3243 }, { event: 'figure8_gp', at: 3243, there: 858 }, ...EVENTS.filter(e => e.type === 'sprint').slice(0, full ? 9 : 2).flatMap(e => [-30, 60].map(at => ({ event: e.id, at, there: routeFor(e.id).len + at })))].flatMap(p => (full ? [-2, 0, 2] : [0]).flatMap(lane => [0, 90].map(turn => ({ ...p, lane, turn }))))],
     ['has gone round a gate', ['harbour_gp', 'lagoons_gp', 'mountain_gp'].flatMap(event => (full ? [1, 2, 3, 4, 5] : [2, 4]).flatMap(gate => [0, 12].map(v => ({ event, at: routeFor(event).cps[gate] + 260, missed: 260, seed: gate, v }))))],
   ];
 }
@@ -35,8 +38,13 @@ export const suite: Suite = {
     }
     // the player's car in the way: they may be slower for it, and touch it no harder than at a walk
     for (const [what, list] of ways(full)) {
-      const all = list.map(meet), most = Math.max(...all.map(m => m.hit)), hard = all.filter(m => m.hit >= 3).length, left = all.reduce((n, m, i) => n + (list[i].v && list[i].turn !== 180 ? 0 : 3 - m.by), 0); // (one that drives on they may not catch in the time)
-      R.row({ 'the player': what, meetings: all.length, 'touches over 3 m/s': hard, 'hardest touch m/s': +most.toFixed(1), 'not by': left, resets: all.reduce((n, m) => n + m.resets, 0) }); R.check(`the player ${what}: meetings in which they run into the car at over 3 m/s`, hard <= (full && list[0].turn === 180 ? all.length * .05 : 0), hard, full && list[0].turn === 180 ? 'at most 1 in 20 (a car that comes through a hairpin does not keep to its lane)' : '0'); R.check(`the player ${what}: rivals not by in 40 s`, left <= (full ? all.length * .03 : 0), left, full ? 'at most 1 in 100' : '0');
+      const all = list.map(meet), most = Math.max(...all.map(m => m.hit)), hard = all.filter(m => m.hit >= 3).length, some = full && what === 'comes towards them', left = all.reduce((n, m, i) => n + (list[i].v && list[i].turn !== 180 ? 0 : 3 - m.by), 0); // (one that drives on they may not catch in the time)
+      R.row({ 'the player': what, meetings: all.length, 'touches over 3 m/s': hard, 'hardest touch m/s': +most.toFixed(1), 'not by': left, resets: all.reduce((n, m) => n + m.resets, 0) }); R.check(`the player ${what}: meetings in which they run into the car at over 3 m/s`, hard <= (some ? all.length * .05 : 0), hard, some ? 'at most 1 in 20 (a car that comes through a hairpin does not keep to its lane)' : '0'); R.check(`the player ${what}: rivals not by in 40 s`, left <= (full ? all.length * .03 : 0), left, full ? 'at most 1 in 100' : '0');
+    }
+    // beside the road it is in nobody's way: 3 m over the edge is as far as one gets, for the walls stand 4 m from it
+    for (const [does, u] of [['stands there', 0], ['drives back along it', 3]] as const) {
+      const late = (full ? LOOPS : ['airfield_gp', 'royal_gp']).flatMap(event => places(event, 'bends', full ? 3 : 1).flatMap(at => [1, 5].flatMap(stage => [1.5, 3].map(off => delay(event, at, off, stage, u))))), mean = late.reduce((a, b) => a + b, 0) / late.length, what = `has run off the road in a bend and ${does}`;
+      R.row({ 'the player': what, meetings: late.length, 'later by s': +mean.toFixed(2), 'latest s': +Math.max(...late).toFixed(2) }); R.check(`the player ${what}: what it costs a rival (s)`, mean < .25, mean, 'under 0.25'); R.check(`the player ${what}: the most a rival gains by it (s)`, Math.min(...late) > -.02, Math.max(0, -Math.min(...late)), 'under 0.02');
     }
     for (const kind of ['sprint', 'circuit']) { // the front row, foot off the pedal; without the rule that they pass through him, which would hide what they do
       const all = EVENTS.filter(e => e.type === kind).slice(0, full ? 99 : 2).flatMap(e => [0, 1].map(place => setOff(e.id, place, Infinity, 10, true))), most = Math.max(...all.map(m => m.hit)), far = Math.max(...all.map(m => m.moved));

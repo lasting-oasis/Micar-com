@@ -48,6 +48,12 @@ export function nearest(c: Course, x: number, z: number, s: number): number {
   return c.loop ? at + c.end * Math.round((s - at) / c.end) : at;
 }
 
+/** Another piece of road that a place lies on (or within 2 m of its edge), over 60 m along from the one at `s`: where a circuit crosses itself, and round the start of a sprint, where it ends. NaN: there is none. */
+export function elsewhere(c: Course, x: number, z: number, s: number): number {
+  let at = NaN, least = (c.half + 2) ** 2; for (let i = 0; i < c.n; i++) { const dx = c.x[i] - x, dz = c.z[i] - z, d = dx * dx + dz * dz, far = i * c.ds - s; if (d < least && Math.abs(c.loop ? far - c.end * Math.round(far / c.end) : far) > 60) { least = d; at = i * c.ds; } }
+  return c.loop ? at + c.end * Math.round((s - at) / c.end) : at;
+}
+
 /** The line that bends least within the road, by relaxation: every point moves across the road to where the path through its neighbours is smoothest,
  *  first on points 32 m apart, then 16, 8 and 4, so that a long bend is seen whole. The same line every time. */
 function openLine(c: Course): void {

@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TRACKS, routeFor, trackLoaded, trackOfEvent } from './district';
+import { roadRoute } from './routes';
+import { zoneRoads } from './zone';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { EVENTS } from '../data';
-import { EDGE, courseOf, locate, paceOn, sample, spot, type Course } from './course';
+import { EDGE, courseOf, elsewhere, locate, paceOn, sample, spot, type Course } from './course';
 
 beforeAll(() => { setTrackDir('public/strip/tracks'); for (const t of TRACKS) readTrackSync(t.id); });
 const laps = EVENTS.filter(e => e.loop && e.type !== 'drift');
@@ -20,6 +22,14 @@ describe('a circuit as a driver knows it', () => {
   it('finds one that is not where it was looked for, however far from there it is, on the lap it was looked for on', () => {
     for (const e of laps) { const c = of(e.id), L = c.route.len, at = { s: 0, o: 0 }, p = { x: 0, z: 0 };
       for (let i = 0; i < 24; i++) { const s = L * (i / 24 + 1), o = (i % 3 - 1) * 3, away = [60, 260, 700, -400][i % 4]; spot(c, s, o, p); at.s = at.o = 99; locate(c, p.x, p.z, s + away, at); const q = { x: 0, z: 0 }; spot(c, at.s, at.o, q); expect(Math.hypot(p.x - q.x, p.z - q.z), `${e.id} ${s} from ${away}`).toBeLessThan(.2); expect(Math.abs(at.o), `${e.id} ${s} from ${away}`).toBeLessThan(c.half); expect(Math.abs(at.s - s - away), `${e.id} ${s} from ${away}`).toBeLessThan(L / 2 + 2); } }
+  });
+  it('knows where a car stands on two pieces of the road at once: where figure8_gp crosses itself, and round the start of a sprint, where it ends', () => {
+    const p = { x: 0, z: 0 }, q = { x: 0, z: 0 }, at = { s: 0, o: 0 }, twice: Record<string, number> = {};
+    for (const e of EVENTS.filter(e => (e.loop && e.type !== 'drift') || e.type === 'sprint')) { const t = trackLoaded(trackOfEvent(e.id))!, c = courseOf({ ...routeFor(e.id) }, t.centre.width, roadRoute(zoneRoads({ kind: 'track', track: t })[0])); let n = 0;
+      for (let s = e.loop ? 0 : -200; s < (e.loop ? c.end : c.route.len + 200); s += 7) for (const o of [-c.half, 0, c.half]) { spot(c, s, o, p); locate(c, p.x, p.z, s, at); const two = elsewhere(c, p.x, p.z, at.s); if (Number.isNaN(two)) continue;
+        n++; expect(Math.abs(two - at.s), `${e.id} ${s}`).toBeGreaterThan(60); locate(c, p.x, p.z, two, at); expect(Math.abs(at.o), `${e.id} ${s}`).toBeLessThan(c.half + 2); spot(c, at.s, at.o, q); expect(Math.hypot(p.x - q.x, p.z - q.z), `${e.id} ${s}`).toBeLessThan(.2); }
+      twice[e.id] = n; }
+    for (const e of EVENTS.filter(e => e.type === 'sprint')) expect(twice[e.id], e.id).toBeGreaterThan(100); expect(twice.figure8_gp).toBeGreaterThan(8); expect(twice.figure8_gp).toBeLessThan(40); for (const e of laps) if (e.id !== 'figure8_gp') expect(twice[e.id], e.id).toBe(0);
   });
   it('the line that opens the bends stays on the road and is quicker round than the middle of it', () => {
     const g = { lat: 9, wing: 1e-4, brake: 8 }, lap = (c: Course, k: Float64Array) => { const q = paceOn(c, i => k[i], g); let t = 0; for (let i = 0; i < c.n; i++) t += c.ds / Math.sqrt(Math.min(q[i], 3600)); return t; };

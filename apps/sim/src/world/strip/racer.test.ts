@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { envelope, field, grid, H, Meter, STOCK, until } from '../lab/field';
 import { FLEET_SPECS } from '../data';
 import { hullFor } from '../hull';
-import { meet, setOff, type Meet } from '../lab/meet';
+import { delay, meet, setOff, type Meet } from '../lab/meet';
 import { makeVehicle, NO_INPUT, startVehicle, stepVehicle } from '../physics';
 import { seedWorld } from '../random';
 import { collideCar, makeAI, type AI } from './ai';
@@ -59,8 +59,16 @@ describe('the rivals drive the player\'s own car', () => {
     ['comes while they brake and change lanes at once, their tails out', { event: 'airfield_gp', at: 2265, turn: 180, v: 20, lane: 1.8, seed: 3 }], ['comes out of a bend before which they wait, each at its side', { event: 'eifel_gp', at: 1014, turn: 180, v: 20, lane: 1.8, seed: 3 }],
     ['swings out of it in a pickup', { event: 'eifel_gp', at: 1012, turn: 180, v: 20, lane: -1.8, seed: 2, car: PICKUP }],
     ['comes in a pickup, longer and wider than their own cars', { event: 'mountain_gp', at: 2670, turn: 180, v: 20, seed: 7, car: PICKUP }],
+    ['comes round a fast bend, where they need their tyres to keep to their lane and not to brake', { event: 'royal_gp', at: 4710, turn: 180, v: 31, lane: 1.2, stage: 5 }], ['comes round another as they are about to brake for the next', { event: 'harbour_gp', at: 1760, turn: 180, v: 24, lane: .5, stage: 5 }],
+    ['stands where the road crosses itself, on the piece that they are not on', { event: 'figure8_gp', at: 858, there: 3243, turn: 20 }], ['stands there on the other one', { event: 'figure8_gp', at: 3243, there: 858 }],
+    ['stands behind the start of a sprint, where they come to its end', { event: 'lagoons_sprint', at: -28, there: 4285, turn: 90 }], ['stands past the start, where they run on past the end', { event: 'ardennes_sprint', at: 60, there: 7029, lane: -2, turn: 160 }],
     ['has gone round a gate and stopped 260 m on', { event: 'harbour_gp', at: 1200, missed: 260 }], ['has gone round a gate and drives on', { event: 'mountain_gp', at: 1289, missed: 260, v: 12 }],
   ])('keep clear of a player who %s, and get by', (_, m) => { const r = meet(m); expect(r.hit).toBeLessThan(1); expect(r.by).toBe(3); expect(r.resets).toBe(0); });
+  it.each([['stands there', 0], ['drives back along it', 3]] as const)('lose next to no time over a car that has run off the road in a bend and %s, and gain none by it', (_, u) => {
+    // (nobody gets further off it than 3 m: the walls stand 4 m from its edge)
+    const late = ([['airfield_gp', 1674], ['mountain_gp', 2790], ['eifel_gp', 864], ['royal_gp', 5142]] as const).flatMap(([id, at]) => [1, 5].flatMap(stage => [1.5, 3].map(off => delay(id, at, off, stage, u))));
+    expect(late.reduce((a, b) => a + b, 0) / late.length).toBeLessThan(.2); expect(Math.max(...late)).toBeLessThan(.8); expect(Math.min(...late)).toBeGreaterThan(-.02);
+  }, 30_000);
   it('see a car that has not left the grid from their own places behind it, on a sprint too, where those lie before the road begins', () => {
     for (const event of ['mountain_sprint', 'harbour_gp']) for (const place of [0, 1]) { const r = setOff(event, place, Infinity, 10, true); expect(r.hit, event).toBeLessThan(1); expect(r.moved, event).toBeLessThan(.5); expect(r.by, event).toBe(3); }
   });

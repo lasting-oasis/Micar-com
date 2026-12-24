@@ -6,7 +6,7 @@ import { carParams, clamp, makeVehicle, NO_INPUT, resetVehicle, startVehicle, st
 import { rnd, seededRandom } from '../random';
 import { STOCK_CFG, TUNE_DEF } from '../data';
 import { collideWalls, type AI } from './ai';
-import { EDGE, locate, nearest, paceAt, pacesOf, sample, spot, wrap, type Course, type Limits, type Paces } from './course';
+import { EDGE, elsewhere, locate, nearest, paceAt, pacesOf, sample, spot, wrap, type Course, type Limits, type Paces } from './course';
 import { boxGap, HULL_BOX, type Box } from '../contact';
 
 const G9 = 9.81;
@@ -14,14 +14,16 @@ const G9 = 9.81;
 const LEN = 4.6, WIDE = 2.45, BODY = .98;
 /** they look round every so many steps; a stretch of road over which one keeps one mind (m) */
 const LOOK = 12, ZONE = 90;
-/** a car this close ahead (m) draws them on: they use this much more of the grip until they are past it. There is no slipstream, and hardly more power: without it one a stage better often sits behind for the whole race. */
+/** a car that goes this close ahead (m) draws them on: they use this much more of the grip until they are past it. There is no slipstream, and hardly more power: without it one a stage better often sits behind for the whole race. */
 const CLOSE = 25, CHASE = .04;
 /** the tightest a car turns at racing effort (m): the inside of a bend that leaves less is no way round anybody */
 const TURN = 7;
 /** bends with no room for two (m): into one tighter than the first nobody goes side by side, the one further back drops behind (in a wider one that would cost the quicker their chance to get by); into one tighter than the second nobody goes while somebody comes through it the other way */
 const HAIRPIN = 12, NARROW = 16;
-/** beside somebody who stands or comes the other way: the air it likes to leave (m), how far over the road's edge it goes when there is no other way, the tightest it turns there (m), and the share of the grip it uses */
+/** beside somebody who stands or comes the other way: the air it likes to leave (m), how far over the road's edge it goes when there is no other way, the tightest it turns there (m), and the share of the grip it uses with half that air or less (with one and a half times it, all of its own) */
 const AIR = 1.3, VERGE = 1.5, TIGHT = 5.5, WARY = .35;
+/** a car that goes across their road faster than this (m/s) is over it before they are there */
+const ACROSS = 8;
 /** the back tyres hold best slipping 0.151 rad (physics.ts tireCurve, B 18 x 1.05); racing they stay under 0.12 for 99 % of the time. Past this they slide. */
 const LOOSE = .2;
 
@@ -79,12 +81,13 @@ type Seen = { s: number; o: number; v: number; u: number; w: number; /** how lon
 const seen = (box: Seen['box']): Seen => ({ s: 0, o: 0, v: 0, u: 0, w: 0, still: 0, ds: 0, when: 0, box });
 
 export class Pack {
-  private readonly paces: Paces; private readonly w: number; private readonly seen: Seen[]; private readonly me = seen({ x: 0, z: 0, h: 0, hull: HULL_BOX }); private readonly order: number[] = [];
+  private readonly paces: Paces; private readonly w: number; private readonly seen: Seen[]; private readonly order: number[] = [];
+  /** the player's car, and the same car where it is on another piece of road as well */ private readonly me = seen({ x: 0, z: 0, h: 0, hull: HULL_BOX }); private readonly there = seen(this.me.box);
   private readonly at = { s: 0, o: 0 }; private readonly aim = { x: 0, z: 0 }; private n = 0; private far = 0;
   constructor(readonly c: Course, readonly cars: Rival[], readonly opts: PackOpts = {}) {
     this.w = c.half - EDGE; this.paces = pacesOf(c, limitsOf(cars[0].V.P)); // the rivals of a race are on the same tyres
-    this.seen = [...cars.map(M => seen(M.A)), this.me];
-    for (const M of cars) { this.find(M); M.lo = M.lo1 = -this.w; M.hi = M.hi1 = this.w; M.side = new Int8Array(cars.length + 1); }
+    this.seen = [...cars.map(M => seen(M.A)), this.me, this.there];
+    for (const M of cars) { this.find(M); M.lo = M.lo1 = -this.w; M.hi = M.hi1 = this.w; M.side = new Int8Array(this.seen.length); }
   }
   private find(M: Rival): void { locate(this.c, M.V.x, M.V.z, M.A.s, this.at); M.A.s = this.at.s; M.o = this.at.o; }
   /** How far ahead of s somebody is (m), the short way round a circuit: a car a lap down is in the way like any other. */
@@ -94,7 +97,7 @@ export class Pack {
     const cars = this.cars, seen = this.seen, me = this.me;
     for (let i = 0; i < cars.length; i++) { const M = cars[i], q = seen[i]; q.s = M.A.parked ? -1e9 : M.A.s; q.o = M.o; this.show(q, M.V, dt); }
     // the player is where their car is, whatever gate it went round: the race's own count of how far they are stands still there
-    this.far = P ? P.s : -1e9; if (P) this.seek(P.V, P.s, dt); else me.s = -1e9;
+    this.far = P ? P.s : -1e9; if (P) this.seek(P.V, P.s, dt); else me.s = this.there.s = -1e9;
     for (let i = 0; i < cars.length; i++) { const M = cars[i]; if (M.A.parked || M.A.hold) continue; if (M.wait > 0) { M.wait -= dt; continue; } if ((this.n + i) % LOOK === 0) this.look(M, i); this.drive(M, dt); }
     this.n++;
   }
@@ -102,6 +105,9 @@ export class Pack {
   private seek(V: Vehicle, s: number, dt: number): void {
     const { c, me, at } = this; locate(c, V.x, V.z, me.s > -1e8 ? me.s : s, at); if (Math.abs(at.o) > c.half + 1) locate(c, V.x, V.z, nearest(c, V.x, V.z, at.s), at);
     me.s = Math.abs(at.o) < 30 ? at.s : -1e9; me.o = at.o; const b = me.box; b.x = V.x; b.z = V.z; b.h = V.h; b.hull = V.P.hull; this.show(me, V, dt);
+    // where the road comes by twice (it crosses itself; a sprint ends on its own start) the car is in the way on the other piece too. One that drives across is gone before anybody is there
+    const q = this.there; if (this.n % LOOK === 0) { const two = elsewhere(c, V.x, V.z, me.s); q.s = Number.isNaN(two) ? -1e9 : two; } if (q.s < -1e8) { q.still = 0; return; }
+    locate(c, V.x, V.z, q.s, at); q.s = at.s; q.o = at.o; this.show(q, V, dt); if (Math.abs(q.u) > ACROSS) q.s = -1e9;
   }
   private show(q: Seen, V: Vehicle, dt: number): void { const c = this.c, H = q.box.hull, tx = sample(c, c.tx, q.s), tz = sample(c, c.tz, q.s), x = Math.sin(V.h), z = Math.cos(V.h); q.v = V.vx * tx + V.vz * tz; q.u = V.vz * tx - V.vx * tz; q.w = Math.max(0, H.hl * Math.abs(z * tx - x * tz) + H.hw * Math.abs(x * tx + z * tz) - BODY); q.still = Math.abs(q.v) < 4 ? q.still + dt : 0; }
   /** The hands and feet, every step. */
@@ -111,7 +117,7 @@ export class Pack {
     if (V.x !== A.x || V.z !== A.z) { V.x = A.x; V.z = A.z; this.find(M); }
     if (A.v !== M.v || A.sx || A.sz) { const d = A.v - M.v; V.vx += Math.sin(V.h) * d + A.sx; V.vz += Math.cos(V.h) * d + A.sz; A.sx = A.sz = 0; syncBody(V); }
     const s = A.s, o = M.o, v = Math.max(0, V.u), ease = this.opts.catchUp && this.far > -1e8 ? clamp((Math.abs(s - this.far) - 40) / 160, 0, 1) * (s > this.far ? 1 : -1) : 0;
-    const E = Math.min(M.wary, A.done ? .5 : Math.min(.96, M.grip + M.chase - (ease > 0 ? .1 : .05) * ease) + (s < M.late ? .14 : 0));
+    const own = A.done ? .5 : Math.min(.96, M.grip + M.chase - (ease > 0 ? .1 : .05) * ease) + (s < M.late ? .14 : 0), E = Math.min(M.wary, own);
     // the part of the road it may use closes (a car there) or opens no faster than the car can change lanes on the grip it has to spare; at walking pace, right behind somebody who stands, on full lock
     const wary = M.wary < 1, move = (wary && v < 5 ? 8 : .8 + 1.9 * M.free) * dt;
     if (M.lo > M.lo1) M.lo1 = Math.min(M.lo, Math.max(M.lo1, Math.min(o, M.lo)) + move); else M.lo1 = Math.max(M.lo, M.lo1 - move);
@@ -119,12 +125,12 @@ export class Pack {
     // steer for a point on its line, or as near to it as that lets it, further ahead the faster it goes
     const la = Math.min(ahead(v, wary), Math.max(M.by, v * .36)), sa = s + (wary ? la / clamp(1 + sample(c, c.k, s + la) * o, .5, 1) : la), to = clamp(sample(c, c.line, sa) * K.line, M.lo1, Math.max(M.lo1, M.hi1)), aim = this.aim; spot(c, sa, to, aim);
     const ex = aim.x - V.x, ez = aim.z - V.z; let e = Math.atan2(ex, ez) - V.h; e = Math.atan2(Math.sin(e), Math.cos(e)); const arc = 2 * Math.sin(e) / Math.max(4, Math.hypot(ex, ez)), tail = Math.abs(Math.atan2(V.v - P.b * V.w, Math.max(v, 1.2))), loose = clamp((tail - LOOSE) * 8, 0, 1); I.steer = steerFor(P, V, arc, loose);
-    const fast = v - Math.sqrt(paceAt(c, this.paces, s + v * .1, o, this.kept(M, s)) * E), over = Math.max(fast, v - M.cap); I.back = clamp(over * .5 - .15, 0, 1); I.fwd = I.back > 0 ? 0 : clamp(.35 - over * .8, 0, ease > 0 ? 1 - .4 * ease : 1);
+    const pace = paceAt(c, this.paces, s + v * .1, o, this.kept(M, s)), over = v - Math.min(Math.sqrt(pace * E), M.cap); I.back = clamp(over * .5 - .15, 0, 1); I.fwd = I.back > 0 ? 0 : clamp(.35 - over * .8, 0, ease > 0 ? 1 - .4 * ease : 1);
     // what turning leaves of the tyres is what there is to brake or pull with
     const turn = Math.min(.98, Math.abs(V.u * V.w) / (P.mu * G9 + P.mu * P.downK / P.mass * v * v)), free = M.free = Math.sqrt(1 - turn * turn);
     I.back = Math.min(I.back, free + .1); I.fwd = Math.min(I.fwd, grips(V, free)); if (Math.abs(I.steer) >= 1 && v > 6) I.fwd = 0; // on full lock and not round yet: off the pedal, or it runs wide onto the grass
-    // making room, the bend comes first, then the steering, and only then the brakes: tyres that brake with all they have do not steer, and with its tail out (from .08 rad) a car points at its lane but goes on along the road
-    if (M.gives) { const asks = Math.min(1, v * v * Math.abs(arc) / (P.mu * G9)); I.back = Math.min(I.back, Math.max(clamp(fast * .5 - .15, 0, 1), Math.max(.3, Math.sqrt(1 - asks * asks)) * (1 - clamp((tail - .08) * 8, 0, 1)))); }
+    // making room, the bend comes first (what the tyres can do, not what it would like for caution), then the steering, and only then the brakes: tyres that brake with all they have do not steer, and with its tail out (from .08 rad) a car points at its lane but goes on along the road
+    if (M.gives) { const asks = Math.min(1, v * v * Math.abs(arc) / (P.mu * G9)); I.back = Math.min(I.back, Math.max(clamp((v - Math.sqrt(pace * own)) * .5 - .15, 0, 1), Math.max(.3, Math.sqrt(1 - asks * asks)) * (1 - clamp((tail - .08) * 8, 0, 1)))); }
     if (Math.abs(e) > 1.2) I.fwd = Math.min(I.fwd, .4); if (Math.abs(V.beta) > .1) I.fwd *= clamp(1 - (Math.abs(V.beta) - .1) * 4, .1, 1); I.back *= 1 - loose; // turned round, or sliding: gently, and off the brakes
     if (v < 3 && I.back === 0) I.fwd = M.cap > 2 ? Math.max(I.fwd, .8) : M.cap > 0 ? I.fwd : 0; // at walking pace on full lock the front tyres scrub: a light foot would not move it
     this.opts.ground?.(V); stepVehicle(V, I, dt, false); if ((this.opts.road ?? collideWalls)(V) > 0) M.hits++;
@@ -149,7 +155,7 @@ export class Pack {
     // whoever comes the other way comes first, and stays in mind until they are past; then whoever it would reach first; those behind it look out for themselves. loA, hiA: what those level with it leave
     const order = this.order; let n = 0, left = -w, right = w, tight = 0; for (let d = 0; d <= 60; d += 6) { const k = sample(c, c.k, s + d); tight = Math.max(tight, Math.abs(k)); if (d > 36) continue; if (k > 0) left = Math.max(left, TURN - 1 / k); else if (k < 0) right = Math.min(right, -1 / k - TURN); }
     for (let i = 0; i < this.seen.length; i++) {
-      if (i === self) continue; const b = this.seen[i], ds = this.gap(b, s) * Math.max(.4, 1 + bend * (o + b.o) / 2), dv = Math.max(0, v - b.v), beside = Math.abs(ds) < LEN * 1.5 && Math.abs(b.o - o) > 1.2; if (ds > 0 && ds < CLOSE) M.chase = CHASE;
+      if (i === self) continue; const b = this.seen[i], ds = this.gap(b, s) * Math.max(.4, 1 + bend * (o + b.o) / 2), dv = Math.max(0, v - b.v), beside = Math.abs(ds) < LEN * 1.5 && Math.abs(b.o - o) > 1.2; if (ds > 0 && ds < CLOSE && b.v > -1 && b.still <= 2) M.chase = CHASE;
       if (!beside && (ds < 0 || (ds > 14 + dv * 1.1 + dv * dv / 9 && !(b.v < -1 && M.side[i])))) { M.side[i] = 0; if (ds < 0 && ds > -25 && b.v > v + .3) chased = true; continue; }
       b.ds = ds; b.when = beside ? -1 : b.v < -1 ? -2 : ds / Math.max(.1, dv); let k = n++; while (k > 0 && this.seen[order[k - 1]].when > b.when) { order[k] = order[k - 1]; k--; } order[k] = i;
     }
@@ -174,7 +180,9 @@ export class Pack {
         if (side < 0) { hi = Math.min(hi, b.o - wide); lo = Math.min(lo, hi); hiA = Math.min(hiA, hi); } else if (side > 0) { lo = Math.max(lo, b.o + wide); hi = Math.max(hi, lo); loA = Math.max(loA, lo); }
         // past it no faster than the air between them allows, and that is what there will be when it gets there; until there is any, no faster than lets it stop with room to swing out
         const mine = this.seen[self], gap = side * (o - b.o) - T, air = side ? Math.min(gap, gap + side * (mine.u - b.u) * clamp((ds - LEN) / Math.max(1, v - b.v), 0, 1)) : -1, pass = air > .15 ? 4 + 30 * (air - .15) : 0;
-        if (ds > -LEN) M.cap = Math.min(M.cap, Math.max(side ? come ? 5 : 3 : 0, b.v + Math.sqrt(pass * pass + 10 * Math.max(0, ds - LEN - 3)))); if (ds < 14 + 1.5 * (v - b.v)) M.wary = WARY;
+        if (ds > -LEN) M.cap = Math.min(M.cap, Math.max(side ? come ? 5 : 3 : 0, b.v + Math.sqrt(pass * pass + 10 * Math.max(0, ds - LEN - 3))));
+        // one that stands there, or goes along beside the road, asks for no more care than the air between them does; one that moves on the road, or comes, may be elsewhere by then
+        if (ds < 14 + 1.5 * (v - b.v)) M.wary = Math.min(M.wary, !come && (Math.abs(b.o) > c.half || b.still > 2 && b.v < 1) ? WARY + (1 - WARY) * clamp(air / AIR - .5, 0, 1) : WARY);
         // in the lane before it gets there; and where the next metre would touch it stops, then feels its way
         if (!come && ds > 0) { if (air < .15) M.by = Math.min(M.by, Math.max(2.4, ds - LEN + 1)); if (this.runsInto(M, b)) M.cap = M.stuck > 1 ? 1 : 0; }
         continue;
