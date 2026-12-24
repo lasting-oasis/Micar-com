@@ -979,13 +979,14 @@ describe('server wiring', () => {
 // pure function is tested in apps/value; this checks the mount itself: the route, the whole query reaching it, the
 // headers on every outcome, and that the answer is valueQuery's.
 describe('the valuation API on the server', () => {
+  let valueQuery: typeof import('../../../value/src/api/valueApi.ts').valueQuery;
+  beforeAll(async () => { ({ valueQuery } = await import('../../../value/src/api/valueApi.ts')); }, 60_000); // (bringing the calculator in takes seconds on a busy machine: not what a test should run out of time for)
   const get = async (q: string) => {
     const r = await fetch(`${url}/api/v1/value?${q}`);
     return { status: r.status, cors: r.headers.get('access-control-allow-origin'), cache: r.headers.get('cache-control'), type: r.headers.get('content-type') ?? '', body: await r.json() as Record<string, any> };
   };
 
   it('answers with valueQuery\'s valuation, CORS open and cacheable for an hour', async () => {
-    const { valueQuery } = await import('../../../value/src/api/valueApi.ts');
     const q = 'id=honda-civic&year=2019&mileage=60000&market=tight&urgency=this week&comps=15000, 17500&annual=20000';
     const r = await get(q);
     expect(r.status).toBe(200);

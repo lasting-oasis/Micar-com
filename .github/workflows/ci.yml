@@ -65,6 +65,8 @@ jobs:
           status=0
           # what a car touches: the road, a kerb, grass, gravel and a wall, heard and drawn as they are driven
           BASE=http://localhost:3123/ node e2e/ground.smoke.mjs || status=$?
+          # thirty circuits in one visit: ready before they are seen, each file asked for once, and nothing left behind
+          BASE=http://localhost:3123/ node e2e/load.smoke.mjs || status=$?
           # a race recorded in the browser is the same race when the driving lab runs it again
           BASE=http://localhost:3123/ node e2e/lab.smoke.mjs || status=$?
           # a race of four people, as this server has them: the grid, the field, the results
