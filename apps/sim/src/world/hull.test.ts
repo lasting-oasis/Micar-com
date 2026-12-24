@@ -1,11 +1,11 @@
-import { closeSync, openSync, readSync, readdirSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAR_CATALOG } from '../carCatalog';
 import { BODY_SPECS } from '../scene/car/carStyles';
 import { carMeshId, parseMicar } from '../scene/car/carMeshes';
 import { HULL_BOX } from './contact';
-import { FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
+import { FLEET_SPECS, STOCK_CFG, TUNE_DEF, driveSpecFor, specFor } from './data';
 import { hullFor } from './hull';
 import hulls from './hulls.json';
 import { baselines } from './lab/cars';
@@ -31,8 +31,9 @@ describe('the size of a car', () => {
     expect(hullFor({ make: 'Nobody', model: 'Nothing', bodyStyle: 'van' })).toEqual({ hl: 2.575, hw: .99, f: 1.63, r: 1.43 }); expect(hullFor({ bodyStyle: 'truck' }).hl).toBe(2.7); expect(hullFor({ make: 'Nobody', model: 'Nothing' })).toBe(HULL_BOX); expect(hullFor({})).toBe(HULL_BOX);
   });
   it('they are the sizes of real cars, with the wheels inside them', () => { for (const [id, [length, half, f, r]] of Object.entries(ROWS)) { expect(length, id).toBeGreaterThan(260); expect(length, id).toBeLessThan(620); expect(half, id).toBeGreaterThan(75); expect(half, id).toBeLessThan(116); expect(Math.max(f, r) + 30, id).toBeLessThan(length / 2); } });
-  it('goes with the car wherever its figures go: the garage, the road and the lab', () => {
-    const smart = specFor({ make: 'Smart', model: 'Fortwo', bodyStyle: 'hatchback' }), f150 = specFor({ make: 'Ford', model: 'F-150', bodyStyle: 'truck' }); expect(f150.hull).toEqual(hullFor({ make: 'Ford', model: 'F-150' })); expect(f150.hull!.hl).toBeGreaterThan(smart.hull!.hl); expect(carParams(f150, STOCK_CFG.perf, TUNE_DEF).hull).toEqual(f150.hull);
-    for (const r of RENTAL_FLEET) expect(specFor({ make: r.make, model: r.model, rental: true })).toEqual({ ...FLEET_SPECS[r.key], hull: hullFor(r) }); for (const c of baselines()) expect(c.spec.hull, c.name).toBeDefined();
+  it('goes with a car wherever it is driven, in the world and in the lab, and stays out of its figures', () => {
+    const smart = driveSpecFor({ make: 'Smart', model: 'Fortwo', bodyStyle: 'hatchback' }), f150 = driveSpecFor({ make: 'Ford', model: 'F-150', bodyStyle: 'truck' }); expect(f150.hull).toEqual(hullFor({ make: 'Ford', model: 'F-150' })); expect(f150.hull!.hl).toBeGreaterThan(smart.hull!.hl); expect(carParams(f150, STOCK_CFG.perf, TUNE_DEF).hull).toEqual(f150.hull);
+    for (const r of RENTAL_FLEET) { const car = { make: r.make, model: r.model, rental: true }; expect(driveSpecFor(car)).toEqual({ ...FLEET_SPECS[r.key], hull: hullFor(r) }); expect(specFor(car)).toEqual(FLEET_SPECS[r.key]); } for (const c of baselines()) expect(c.spec.hull, c.name).toBeDefined();
+    const page = readFileSync(new URL('../VanillaThreeScene.tsx', import.meta.url), 'utf8'); expect(page).toContain('spec: driveSpecFor(car)'); expect(page).not.toMatch(/\bspecFor\(/); // the page drives nothing without its size
   });
 });

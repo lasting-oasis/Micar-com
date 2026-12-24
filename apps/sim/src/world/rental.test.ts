@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FLEET_SPECS, FLEET_NAMES, specFor, specCacheSize } from './data';
+import { FLEET_SPECS, FLEET_NAMES, driveSpecFor, specFor, specCacheSize } from './data';
 import { hullFor } from './hull';
 import { GUEST_STAKE, RENTAL_FLEET, priceOf, canPractice, canRent, fleetOf, rent, returnRental, heldPractice, heldRental, isVisitor, lend, lendPractice, heldLoan, returnLoan, returnPractice } from './rental';
 const player = (money: number) => ({ id: 'p1', money, inventory: [] as any[], octane: 0, stamps: [] } as any);
@@ -60,7 +60,7 @@ describe('a lent car', () => {
     expect(heldLoan(p)).toBe(car); expect(heldRental(p)).toBe(car);
     // it blocks a second car at the counter, however much money there is
     expect(canRent({ ...p, money: 5000 } as any)).toEqual({ ok: false, reason: 'You already have a rental' });
-    expect(specFor(car)).toEqual({ ...FLEET_SPECS.ronin, hull: hullFor(car) }); // it drives as the fleet's car, in its own size
+    expect(driveSpecFor(car)).toEqual({ ...FLEET_SPECS.ronin, hull: hullFor(car) }); // it drives as the fleet's car, in its own size
   });
   it('goes back with its part record; a paid rental is not a loan', () => {
     const p = player(500); const car = lend(p, 'civet', '#ffd23f', 5);
@@ -84,7 +84,7 @@ describe('isVisitor', () => {
   it('the game drives the authored fleet specs, ungripped', () => {
     for (const f of RENTAL_FLEET) {
       const s = specFor(rent(player(2000), f.key, Date.now()));
-      expect(s).toEqual({ ...FLEET_SPECS[f.key], hull: hullFor(f) }); expect(s.gripMul).toBeUndefined();
+      expect(s).toEqual(FLEET_SPECS[f.key]); expect(s.gripMul).toBeUndefined();
     }
   });
   it('specFor caches per car type', () => {

@@ -44,14 +44,14 @@ describe('one car, asked from every side', () => {
   it('every car of the catalogue, of any year, is one finite car, and the engine it is heard with is the engine it has', () => {
     expect(CARS).toHaveLength(375); const kinds: Record<string, number> = {};
     for (const year of [1990, 2005, 2015, 2024]) for (const c of CARS) {
-      const car = { ...c, year }, v = resolveVehicle(car), s = specFor(car), name = `${year} ${c.make} ${c.model}`; expect(finite(s), name).toBe(true); expect(s.hull, name).toEqual(hullFor(car)); expect(v.power === 'electric', name).toBe(!!s.motor);
+      const car = { ...c, year }, v = resolveVehicle(car), s = specFor(car), name = `${year} ${c.make} ${c.model}`; expect(finite(s), name).toBe(true); expect(v.hull, name).toEqual(hullFor(car)); expect(v.power === 'electric', name).toBe(!!s.motor);
       const sound = drivingSoundFacts(car, c.bodyStyle, s.redline); expect(sound === 'electric', name).toBe(v.power === 'electric'); expect(sound, name).not.toBeNull(); if (year === 2024) kinds[v.kind] = (kinds[v.kind] ?? 0) + 1;
     }
     expect(kinds).toEqual({ record: 5, table: 33, style: 337 });
   });
   it('a rental and a tester\'s fleet car are the fleet\'s, with a version of their own and never a record', () => {
     for (const [name, key] of Object.entries(FLEET_NAMES)) for (const flag of [{ rental: true }, { testCar: true }]) {
-      const [make, model] = name.split(' '), v = resolveVehicle({ make, model, year: 2024, bodyStyle: 'sports', ...flag }); expect(v, name).toMatchObject({ kind: 'fleet', recordId: null, version: FLEET_VERSION, power: 'combustion' }); expect(v.spec).toEqual({ ...FLEET_SPECS[key], hull: hullFor({ make, model }) }); expect(v.unread).toEqual([]);
+      const [make, model] = name.split(' '), v = resolveVehicle({ make, model, year: 2024, bodyStyle: 'sports', ...flag }); expect(v, name).toMatchObject({ kind: 'fleet', recordId: null, version: FLEET_VERSION, power: 'combustion' }); expect(v.spec).toEqual(FLEET_SPECS[key]); expect(v.hull).toEqual(hullFor({ make, model })); expect(v.unread).toEqual([]);
       expect(panelSpecOf({ make, model, bodyStyle: 'sports', ...flag })).toMatchObject(getCarSpec({ make, model }));
     }
     expect(resolveVehicle({ make: 'Ford', model: 'Mustang', bodyStyle: 'sports', year: 2024, rental: true }).kind).toBe('record');

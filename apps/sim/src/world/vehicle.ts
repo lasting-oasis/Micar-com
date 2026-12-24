@@ -11,6 +11,7 @@ import { getCarSpec, hasModelSpec, type CarSpec } from '../carSpecs';
 import voices from '../sound/catalogVoices.json';
 import { ARCHETYPES, FLEET_NAMES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, chassisOf, rowFor, type BodyStyle, type PartValue } from './data';
 import { FIT_VERSION, fitCar, fitRecord, recordFrom, type Got, type RecordRow } from './fit';
+import type { Hull } from './contact';
 import { hullFor } from './hull';
 import { carParams, type Tune, type VehicleSpec } from './physics';
 import { MPH, peaks } from './predict';
@@ -24,7 +25,7 @@ export type CarRef = { make?: string; model?: string; year?: number; bodyStyle?:
 export type ResolvedVehicle = {
   kind: Kind; /** the researched car's id; null for every other */ recordId: string | null; /** of the figures or the rules behind it: only to be compared within one kind */ version: number;
   style: BodyStyle; power: Power; /** its engine in words, as carSound.ts reads them, or 'electric' */ engine: string; /** between its axles (m), when it is known: how long its exhaust is */ wheelbaseM?: number;
-  spec: VehicleSpec; /** how much of its weight there is the driver's (kg): a listed weight is driven as it is, a researched car's own is without one */ driverKg: number; /** what it does on the road, for a panel */ panel: CarSpec;
+  spec: VehicleSpec; /** as big as it is drawn, to what it touches */ hull: Hull; /** how much of its weight there is the driver's (kg): a listed weight is driven as it is, a researched car's own is without one */ driverKg: number; /** what it does on the road, for a panel */ panel: CarSpec;
   /** how each figure of a researched car may be called; nothing for the others */ marks: Partial<Record<FieldKey, Mark>>; /** its figures that nobody has looked up at their source yet */ unread: FieldKey[]; /** how many have a source to look at */ figures: number; /** the model years those figures belong to, when this car is of none of them */ ofYears: string | null;
 };
 /** The fleet's cars are nobody's real cars: they have a version of their own. Raise it when one of them changes. */
@@ -57,12 +58,13 @@ const FITTED = table.records as unknown as Record<string, RecordRow>;
 const fittedOf = (rec: VehicleRecord): RecordRow => { const row = FITTED[rec.id]; return row && row.from === recordFrom(rec) ? row : fitRecord(rec); }; // its figures were changed and scripts/build-vehicles.ts not run: the same fit, now
 const panelOf = (engine: string, road: Road, weightLb: number, drive: CarSpec['drive']): CarSpec => ({ engine, hp: road.hp, weightLb: Math.round(weightLb), zeroToSixty: road.t60, topSpeedMph: Math.round(road.topMph), drive });
 
-function ofRecord(rec: VehicleRecord, name: string, own: boolean): ResolvedVehicle {
+type Unsized = Omit<ResolvedVehicle, 'hull'>;
+function ofRecord(rec: VehicleRecord, name: string, own: boolean): Unsized {
   const row = fittedOf(rec), engine = engineWords(rec), marks = marksOf(rec), pages = checkable(rec);
   return { kind: 'record', recordId: rec.id, version: rec.version, style: rec.style, power: rec.power, engine, wheelbaseM: rec.figures.wheelbaseIn[0] * .0254, spec: { ...recordSpec(rec, row.fit), name }, driverKg: DRIVER_KG, panel: panelOf(engine, row.got, rec.figures.curbLb[0], rec.figures.drive[0]),
     marks: own ? marks : Object.fromEntries(Object.keys(marks).map(k => [k, 'estimated'])), unread: pages.filter(k => !rec.read.includes(k)), figures: pages.length, ofYears: own ? null : rec.years[0] === rec.years[1] ? String(rec.years[0]) : rec.years.join('–') };
 }
-function resolve(car: CarRef, style: BodyStyle): ResolvedVehicle {
+function resolve(car: CarRef, style: BodyStyle): Unsized {
   const real = realNameOf(car.make ?? '', car.model ?? '') ?? { make: car.make, model: car.model }, name = `${car.make} ${car.model}`, year = car.year, none = { recordId: null, style, driverKg: 0, marks: {}, unread: [], figures: 0, ofYears: null };
   const rec = recordFor(real); if (rec && year !== undefined && year >= rec.years[0] && year <= rec.years[1]) return ofRecord(rec, name, true);
   const voice = VOICES[modelIdOf(real.make ?? '', real.model ?? '')], base = chassisOf(style);
@@ -95,13 +97,13 @@ export const KEEP = 4000;
 const known = new Map<string, ResolvedVehicle>();
 /** How many cars have been worked out (tests). */
 export const knownVehicles = (): number => known.size;
-/** The one answer for a car. It is kept and shared: read it, do not write to it (specFor gives a copy to drive). */
+/** The one answer for a car. It is kept and shared: read it, do not write to it (driveSpecFor gives a copy to drive). */
 export function resolveVehicle(named: CarRef): ResolvedVehicle {
   const car = { ...named, make: word(named.make), model: word(named.model), year: yearOf(named.year) }, style = isStyle(car.bodyStyle) ? car.bodyStyle : deriveStyle(car.model), fleet = car.rental || car.testCar ? FLEET_NAMES[`${car.make} ${car.model}`] : undefined, key = fleet ?? `${car.make}|${car.model}|${style}|${car.year ?? ''}`; // a tester's fleet car is the fleet's car
-  let v = known.get(key); if (v) return v;
-  if (fleet) { const panel = getCarSpec(car); v = { kind: 'fleet', recordId: null, version: FLEET_VERSION, style, power: 'combustion', engine: panel.engine, spec: FLEET_SPECS[fleet], driverKg: 0, panel, marks: {}, unread: [], figures: 0, ofYears: null }; }
-  else v = resolve(car, style);
-  v = { ...v, spec: { ...v.spec, hull: hullFor({ make: car.make, model: car.model, bodyStyle: style }) } }; // as big as it is drawn
+  const kept = known.get(key); if (kept) return kept; let what: Unsized;
+  if (fleet) { const panel = getCarSpec(car); what = { kind: 'fleet', recordId: null, version: FLEET_VERSION, style, power: 'combustion', engine: panel.engine, spec: FLEET_SPECS[fleet], driverKg: 0, panel, marks: {}, unread: [], figures: 0, ofYears: null }; }
+  else what = resolve(car, style);
+  const v: ResolvedVehicle = { ...what, hull: hullFor({ make: car.make, model: car.model, bodyStyle: style }) };
   if (known.size >= KEEP) known.delete(known.keys().next().value!);
   known.set(key, v); return v;
 }

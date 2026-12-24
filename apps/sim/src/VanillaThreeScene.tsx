@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
-import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
+import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
 import { StripScene, STRIP_SPAWN } from './world/strip/scene';
@@ -657,7 +657,7 @@ export function VanillaThreeScene() {
         // scene (world/strip/scene.ts) the car group is moved into.
         const W = WORLD_PER_M;
         let driver: Driver | null = null;
-        let driveSpec: { key: string; spec: VehicleSpec } | null = null; // specFor gives a new copy each time: once per car
+        let driveSpec: { key: string; spec: VehicleSpec } | null = null; // driveSpecFor gives a new copy each time: once per car
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
         const carFeel = new CarFeelAdapter(); // body lean/dip/lift, wheel overspin, tyre smoke, skid marks
@@ -727,7 +727,7 @@ export function VanillaThreeScene() {
         const specOf = (car: InvCar): VehicleSpec => {
             const key = `${car.id}|${car.make}|${car.model}|${car.year}|${styleOf(car)}|${!!car.rental}|${!!car.testCar}`;
             if (!driveSpec || driveSpec.key !== key) {
-                driveSpec = { key, spec: specFor(car) }; // the whole car: its year decides too
+                driveSpec = { key, spec: driveSpecFor(car) }; // the whole car: its year decides too
                 audio.setCar(drivingSoundFacts(car, styleOf(car), driveSpec.spec.redline));
             }
             return driveSpec.spec;

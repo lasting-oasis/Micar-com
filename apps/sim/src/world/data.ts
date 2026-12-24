@@ -216,5 +216,7 @@ export function rowFor(car: { make?: string; model?: string }, style: BodyStyle,
 /** How many cars have been worked out (tests). */
 export const specCacheSize = (): number => knownVehicles();
 
-/** The car a car drives as: vehicle.ts says which one that is, and this gives a copy of it to drive. The year tells a researched car from an older one of the same name. */
+/** The car a car drives as: vehicle.ts says which one that is, and this gives a copy of its figures. The year tells a researched car from an older one of the same name. */
 export const specFor = (car: CarRef): VehicleSpec => clone(resolveVehicle(car).spec);
+/** The same to drive where there is something to touch: in its own size. Without one it is the box every car was (contact.ts HULL_BOX). */
+export const driveSpecFor = (car: CarRef): VehicleSpec => ({ ...specFor(car), hull: { ...resolveVehicle(car).hull } });
