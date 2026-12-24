@@ -11,7 +11,7 @@ import { applyPayout, clampTune, ensureStrip, outrunEvent, partPrice, validateEn
 import { MECHANIC_LIB, BODY_LIB } from './src/constants.js';
 import { CAR_CATALOG } from './src/carCatalog.js';
 import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrder } from './src/bay/order.js';
-import { explainCondition, overallCondition } from './src/bay/faults.js';
+import { explainCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
 import { REPAIR_JOBS, repairJobFor } from './src/bay/catalog.js';
 import { GATE_RETURN } from './src/scene/world/gateSpot.js';
@@ -1548,7 +1548,7 @@ io.on('connection', (socket) => {
       if (refused) { deny(refused.reason ?? 'That order is not valid.'); broadcastState(io, gameState); return; }
       if (quote !== q.total) { deny('The price changed. Try again.'); broadcastState(io, gameState); return; }
       if (q.total > 0 && player.money < q.total) { deny('Not enough cash for this order.'); broadcastState(io, gameState); return; }
-      // the label is built before anything changes: a trade-in's make comes from the client and may be anything
+      // the label is built before anything changes: a car from an old save may hold anything
       const label = [car.year, car.make, car.model].filter(x => typeof x === 'string' || typeof x === 'number').join(' ');
       const result = applyOrder(ctx, lines, Math.random);
       player.money -= result.total;
@@ -2009,41 +2009,13 @@ io.on('connection', (socket) => {
       if (!car.isRegistered) return; // Cannot sell untitled/unregistered cars
       if (!car.safetyPassed) return; // NC: must pass safety + emissions inspection before retail sale
       if (car.titleStatus === 'Salvage') return; // a salvage car must be rebuilt before it can be sold
-      if (tradeIn?.active && !(Number.isFinite(tradeIn.tradeValue) && tradeIn.tradeValue > 0)) return; // the client's number: a finite amount above zero, or no sale
+      // No trade-ins until a screen offers them: a walk-in brings none, so the car and its value would be the page's word alone
+      // (what a screen will need: docs/superpowers/notes/2026-11-11-one-bay-open-items.md, item 2)
+      if (tradeIn?.active) return;
 
       const proposal = agent.activeProposal;
       const dealType = proposal.dealType;
       
-      let finalPrincipal = proposal.totalValue;
-
-      if (tradeIn && tradeIn.active) {
-          const allowance = tradeIn.tradeValue;
-          finalPrincipal = Math.max(0, finalPrincipal - allowance);
-
-          const unparkedCount = player.inventory.filter(c => !c.isProcessed).length;
-          const bodyCondition = 30 + Math.floor(Math.random() * 50), mechanicCondition = 30 + Math.floor(Math.random() * 50);
-          const tradedIn: Car = {
-              id: `trd-${Date.now()}`,
-              vin: generateVIN(),
-              make: tradeIn.make,
-              model: tradeIn.model,
-              year: tradeIn.year,
-              condition: overallCondition(bodyCondition, mechanicCondition),
-              bodyCondition,
-              mechanicCondition,
-              titleStatus: 'Clean',
-              daysOnLot: 0,
-              color: 'Trade-In Silver',
-              buyPrice: allowance,
-              mileage: 120000 + Math.floor(Math.random() * 80000),
-              isRegistered: false,
-              ownerId: player.id,
-              lotPosition: dropOffSpot(player.lotPosition, unparkedCount)
-          };
-          explainCar(tradedIn);
-          player.inventory.push(tradedIn);
-      }
-
       let cashProceeds = 0;
       if (dealType === 'cash') cashProceeds = proposal.downPayment; // For cash, downPayment is full price
       else if (dealType === 'bank') {
@@ -2076,7 +2048,7 @@ io.on('connection', (socket) => {
           // (and the customer's payment) rises and falls with the Fed.
           const termDays = 30; // 30 game days
           const interestRate = (gameState.economy.primeRate || 0.08) + 0.14; // ~25% at a 5% Fed funds rate
-          const amountFinanced = finalPrincipal - cashProceeds; // Remaining after down-payment
+          const amountFinanced = proposal.totalValue - cashProceeds; // Remaining after down-payment
           const totalYield = amountFinanced * (1 + interestRate);
           const dailyPayment = Math.floor(totalYield / termDays);
 

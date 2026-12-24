@@ -500,22 +500,23 @@ describe('server wiring', () => {
     const turned = next<any>(host, 'update', u => u.day > day), asking = setInterval(() => host.emit('end_day'), 250);
     try { return await turned; } finally { clearInterval(asking); }
   };
-  it('finalize_deal takes a trade-in at a finite value above zero: at any other there is no sale', async () => {
+  it('finalize_deal refuses a sale sent with a trade-in, whatever its value: the same deal without one closes', async () => {
     const d = client();
     try {
       const { id, state } = await join(d, { name: 'TradeInDealer', lotScale: 'Small' });
       d.emit('set_marketing_tier', { tier: 'Autotrader' });   // at least one walk-in a day, however low demand is
       const [agent] = (await nextDay(d, state.day)).activeWalkIns[id];
       // the car is bought after the day has turned: a night can bring a theft or a fire
-      const bought = mineAfter(d, id, p => p.inventory.length === 1); d.emit('buy_car', { carId: 'car-retail', useFinancing: false }); await bought;
+      const bought = mineAfter(d, id, p => p.inventory.length === 1); d.emit('buy_car', { carId: 'car-retail', useFinancing: false }); const { money } = await bought;
       const offered = next<any>(d, 'update', u => !!u.activeWalkIns[id][0].activeProposal); d.emit('propose_deal', { agentId: agent.id, carId: 'car-retail' }); await offered;
-      const sell = (tradeValue: unknown) => d.emit('finalize_deal', { carId: 'car-retail', agentId: agent.id, tradeIn: { active: true, make: 'Honda', model: 'Civic', year: 2015, tradeValue } });
+      const sell = (tradeIn?: object) => d.emit('finalize_deal', { carId: 'car-retail', agentId: agent.id, tradeIn });
       const stock = (p: any) => p.inventory.map((c: any) => [c.make, c.model, c.buyPrice]);
-      for (const tradeValue of [-5_000_000, '4000']) sell(tradeValue);
-      const after = mineAfter(d, id, p => p.marketingTier === 'MetaAds'); d.emit('set_marketing_tier', { tier: 'MetaAds' });
-      expect(stock(await after)).toEqual([['Toyota', 'Camry', 3_000]]);
-      const sold = mineAfter(d, id, p => p.customers.length === 1); sell(4_000);   // the same deal at a real value closes
-      expect(stock(await sold)).toEqual([['Honda', 'Civic', 4_000]]);
+      for (const tradeValue of [5_000_000, 4_000, 1, -5_000_000, '4000']) sell({ active: true, make: 'Honda', model: 'Civic', year: 2015, tradeValue });
+      const after = mineAfter(d, id, p => p.marketingTier === 'MetaAds'); d.emit('set_marketing_tier', { tier: 'MetaAds' });   // costs nothing today; its answer is the record after all five
+      const refused = await after;
+      expect(stock(refused)).toEqual([['Toyota', 'Camry', 3_000]]); expect(refused).toMatchObject({ money, customers: [] });
+      const sold = mineAfter(d, id, p => p.customers.length === 1); sell();   // what "Accept Deal" sends
+      expect(stock(await sold)).toEqual([]);
     } finally { await close(d); }
   }, 30_000);
   /** The save file once it holds that day (the server saves when a day ends). */
