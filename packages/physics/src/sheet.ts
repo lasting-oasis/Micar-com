@@ -885,6 +885,11 @@ export type IdentityRow = {
   wheelbaseM?: number; lengthM?: number; widthM?: number;
   /** The caller's own estimates (never a published figure): weight as sold, power, and where the engine sits. */
   curbKg?: number; hp?: number; engineLocation?: EngineLocation;
+  /**
+   * Measured on a test car of this very kind (the EPA's list of the cars it tested), with its own source: rated power, curb weight,
+   * axle ratio, engine rpm per mph in top gear, and the coast-down's road load. They stand before the estimates.
+   */
+  measured?: { hp?: number; curbLb?: number; axle?: number; rpmPerMph?: number; roadLoad?: readonly [number, number, number]; source: Source };
   source: Source; estimates: Source;
 };
 
@@ -921,6 +926,19 @@ export function sheetFromIdentity(row: IdentityRow): PhysicsSheet {
   const lb = within(row.curbKg === undefined ? undefined : row.curbKg / LB, lo, hi), hp = within(row.hp, 40, 2100);
   if (lb !== null) sheet.curbWeightLb = guess(lb);
   if (hp !== null) sheet.horsepower = guess(hp);
+  const m = row.measured;
+  if (m !== undefined) {
+    const read = <T>(value: T): Sourced<T> => ({ value, source: { ...m.source } });
+    const power = within(m.hp, 40, 2100), curb = within(m.curbLb, lo, hi), axle = within(m.axle, 1, 8), turns = within(m.rpmPerMph, 12, 70);
+    if (power !== null) sheet.horsepower = read(power);
+    if (curb !== null) sheet.curbWeightLb = read(curb);
+    // The two together are the gearing: a CVT's engine speed says only where its ratio stood that day.
+    if (sheet.gearCount !== undefined && axle !== null && turns !== null) { sheet.finalDriveRatio = read(axle); sheet.topGearRpmPerMph = read(turns); }
+    if (m.roadLoad !== undefined) {
+      const a = within(m.roadLoad[0], 5, 200), b = within(m.roadLoad[1], -5, 5), c = within(m.roadLoad[2], 0.003, 0.2);
+      if (a !== null && b !== null && c !== null) { sheet.roadLoadA = read(a); sheet.roadLoadB = read(b); sheet.roadLoadC = read(c); }
+    }
+  }
   if (row.engineLocation !== undefined) sheet.engineLocation = guess(row.engineLocation);
   return sheet;
 }

@@ -24,3 +24,14 @@ describe('a car known by its register entry alone', () => {
     expect(sheetFromIdentity(row({ engine: '1.3L rotary' })).displacementL?.value).toBeCloseTo(2.6, 9);
   });
 });
+describe('a car with an EPA test on file', () => {
+  it('drives on the measured figures before the estimates, and refuses a nonsense one', () => {
+    const source = { kind: 'agency' as const, name: 'test list' }, measured = { hp: 203, curbLb: 3200, axle: 2.8, rpmPerMph: 24, roadLoad: [30, 0.1, 0.018] as const, source };
+    const s = sheetFromIdentity(row({ hp: 150, curbKg: 1700, measured })), m = resolveModel(s).model, d = m.driveline;
+    expect([s.horsepower?.value, s.curbWeightLb?.value, s.finalDriveRatio?.value]).toEqual([203, 3200, 2.8]); expect(s.horsepower?.source.name).toBe('test list');
+    expect(d.gears[5] * d.finalDrive / m.tyreFront.radius * 0.44704 * 30 / Math.PI).toBeCloseTo(24, 6);   // the engine's turns at 1 mph
+    const bad = sheetFromIdentity(row({ hp: 150, measured: { hp: 1, curbLb: 99, axle: 0, rpmPerMph: 0, roadLoad: [0, 0, 0], source } }));
+    expect(bad.horsepower?.value).toBe(150); expect([bad.curbWeightLb, bad.finalDriveRatio, bad.roadLoadA]).toEqual([null, null, null]); expect(bad.topGearRpmPerMph).toBeUndefined();
+    expect(sheetFromIdentity(row({ transmission: 'cvt', gears: null, measured })).topGearRpmPerMph).toBeUndefined();   // where a CVT's ratio stood that day is no gearing
+  });
+});

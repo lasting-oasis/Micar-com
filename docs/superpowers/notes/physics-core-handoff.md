@@ -14,7 +14,7 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
 | 6 The gaps, engine side | Done: split grip, surfaces, ride, heat and wear, contact, standing handling tests |
 | 7 In the game, behind the switch | Done for the player's car. Rivals still drive the old model (below) |
-| 8 A real identity for each car | Done for engine, drive, gearbox and electric cars. Weight and power are estimates |
+| 8 A real identity for each car | Done: engine, drive, gearbox, and what the EPA measured on 970 of 1,072 engines (power, weight, gearing, road load) |
 
 The live game is on the old physics. With the switch off the game builds the old `Driver` exactly as before. `packages/engine/src/simulated.ts`
 came along because a test here reads it; it is not exported.
@@ -27,16 +27,21 @@ came along because a test here reads it; it is not exported.
   shift events and recording are the game's own code. The same presses end on the same digit at 30, 60, 120 and 240 fps.
 - `GameGround` gives each wheel the material the game found under it (`Vehicle.on`). Kerbs, grass and gravel also have a roughness that works the suspension.
 - `identity.ts` builds a sheet per catalogue car: engine by year, drive, gearbox and gears off fueleconomy.gov records (`identity.json`, from
-  `scripts/build-identity.ts`), size as drawn. **Weight and power are estimated** and marked so: weight misses by 10% on average and
-  22% at worst on the 28 cars that have one on file. Where the engine sits is a list by hand.
+  `scripts/build-identity.ts`), and **power, weight, axle, top gearing and road load off the EPA's test-car list** (`testcars.json`, from
+  `scripts/build_testcars.py`, which says where to download it): 970 of 1,072 engines matched, by make, model, size, driven wheels and gearbox.
+  Curb weight is the test weight less 300 lb, to the EPA's 125 or 250 lb steps. Estimates, and marked so: a car only its twin or its two-wheel-drive
+  version was tested as; a hybrid's power (the list rates its engine alone, so it is that times 1.23); Toyota's, Lexus's and Subaru's battery cars' power
+  (listed as what they hold for half an hour); and a car with no test at all, whose weight is its model's nearest tested year. Where the engine sits is a list by hand.
+- Checked against the game's own car table, which none of this read: 18 cars with the same engine and power. 0 to 60 misses by 9.6% (middle), with no lean
+  either way (-0.8% on average): slow automatics come out too quick, turbocharged BMWs too slow. The table's figures are rounded and partly other years.
 - Heat, fade and wear act in Pure only: no screen shows a tyre's temperature yet.
 - Results are stamped with the model and the aids they were driven under (`CORE_PRINT` in `switch.ts`, guarded by `print.test.ts`), so a run on
   the new model never replaces a classic best. The server pays it as before and keeps it out of its bests; the device keeps it.
 - `LabWorld({ core: car })` drives any event on it; `core/race.test.ts` does.
 
 **Known limits.** Rivals and drag opponents still drive the old model, on a portrait of the player's car (`params.ts`: its power, mass, gears and tyre
-grip). With the lab's test driver the new car came first or second in nine of nine races (three cars, three events). In a straight line it beats its portrait by 0.35 s over a
-quarter mile (middle of 63 cars; from 1 s behind to 2.6 s ahead, the heavy all-wheel-drive cars most). The Garage's stat panel and dyno still show the old
+grip). With the lab's test driver the new car came first or second in nine of nine races (three cars, three events). In a straight line it beats its portrait by 0.33 s over a
+quarter mile (middle of 63 cars; from 1 s behind to 2.9 s ahead, the heavy all-wheel-drive cars most). The Garage's stat panel and dyno still show the old
 model's figures. Server prize rules are untouched. The other branch's Garage bench and core rivals were written for the old race code and were left there.
 
 ## Against Pool's research (`physics-research.md`)
@@ -61,7 +66,7 @@ switch instead of into the old code.
 
 | Gap | Now |
 | --- | --- |
-| 1 Identity per car | Done but for power and weight, which are estimates. The EPA's test-car list has both, with axle ratio and road load |
+| 1 Identity per car | Done, on measured figures for 9 engines in 10. Tyres, brakes, torque curves and gear steps are still by class |
 | 2 In the game | Player's car done, behind the switch. Rivals and the Garage panel are not |
 | 3 Split-grip braking | Full stop from 60 mph, hands off: 4 to 12 degrees on all 16 cars (was 32 to 112); with a steering correction 5.3 at most |
 | 4 Surfaces | 14 named ones (`surfaces.ts`), with wet, loose and snow grip per tyre. The game uses four; it has no rain |
@@ -74,7 +79,7 @@ switch instead of into the old code.
 | 11 Contact and slipstream | In the package (`contact.ts`). The game keeps its own contact, which works on the new car; slipstream is not wired |
 | 12 Heat and wear | Done (`wear.ts`), Pure only. The parts exam's 12 misses stand (`EXAM.md`) |
 
-**Next, in order of worth:** rivals on the core (then slipstream, which needs both cars on it); power and weight from the EPA list; the Garage panel; a tyre
+**Next, in order of worth:** rivals on the core (then slipstream, which needs both cars on it); the Garage panel; a tyre
 temperature readout, then heat in every preset.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the
@@ -89,7 +94,7 @@ Not faults: more power barely helps a two-wheel-drive car off the line (traction
 pnpm --filter @micar/physics test                                              # about 30 s
 pnpm --filter @micar/physics typecheck
 pnpm --filter @micar/sim exec vitest run src/world/core                         # the wiring
-pnpm --filter @micar/sim exec tsx scripts/build-identity.ts                    # after a new catalogVoices.json
+pnpm --filter @micar/sim exec tsx scripts/build-identity.ts                    # after a new catalogVoices.json, then scripts/build_testcars.py
 node packages/physics/scripts/runtimes.mjs chromium                            # state hash and step cost
 pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/build-sheets.ts   # after editing data/research
 pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/validate.ts

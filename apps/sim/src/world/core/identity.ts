@@ -1,7 +1,8 @@
 // What a catalogue car is when nobody has its test figures: its own engine for its year (fueleconomy.gov, by way of
 // sound/catalogVoices.json), its drive and gearbox (the same record, identity.json) and its size as drawn (hulls.json).
-// Its weight and power are on no register this repository has, so they are estimated here, from its size and from its
-// engine, and the sheet marks them as estimates.
+// Its power, weight, gearing and road load are what the EPA measured on a car like it (testcars.json, by
+// scripts/build_testcars.py). Where it tested none, weight and power are estimated here, from the same model's other
+// years, else from its size and its engine, and the sheet marks them as estimates.
 import { sheetFromIdentity } from '@micar/physics';
 import type { BodyClass, Drivetrain, EngineLocation, PhysicsSheet, Powertrain, Source, TransmissionType } from '@micar/physics';
 import { modelIdOf } from '../../carModels';
@@ -9,9 +10,15 @@ import voices from '../../sound/catalogVoices.json';
 import type { BodyStyle } from '../data';
 import { hullFor } from '../hull';
 import table from './identity.json';
+import tests from './testcars.json';
 
 const VOICES = voices as unknown as Record<string, [number, [number, string, number][]] | undefined>;
 const RECORDS = table as unknown as Record<string, [Drivetrain, TransmissionType, number, Powertrain] | undefined>;
+const TESTS = tests as unknown as Record<string, [hp: number, testLb: number, axle: number, rpmPerMph: number, a: number, b: number, c: number, kin: number] | undefined>;
+/** A car is tested at its curb weight and 300 lb (40 CFR 1037.801, loaded vehicle weight), to the nearest step of the list's own scale: 125 lb for most, 250 for heavy ones. */
+const TEST_LOAD_LB = 300, LB = 0.45359237;
+/** The list rates a hybrid's engine alone; with its motor it makes about a quarter more (Prius 98 and 121, Camry 184 and 225, Maverick 162 and 191 hp). */
+export const HYBRID_TOTAL = 1.23;
 /** A car saved without a year is taken for this one, as world/vehicle.ts takes it. */
 const LATEST = 2024;
 
@@ -42,6 +49,13 @@ export function curbKgOf(lengthM: number, widthM: number, style: BodyStyle, elec
   return Math.exp(WEIGHT.c + WEIGHT.p * Math.log(lengthM * widthM) + (TALL.has(style) ? WEIGHT.tall : 0)) * (electric ? WEIGHT.battery : 1);
 }
 
+/** The test car of the same model nearest in years, when this engine of it was never tested: the best word on what it weighs. */
+function relative(id: string, from: number): readonly number[] | null {
+  let best: readonly number[] | null = null, gap = Infinity;
+  for (const [year, , record] of VOICES[id]?.[1] ?? []) { const t = TESTS[record], d = Math.abs(year - from); if (t && d < gap) { gap = d; best = t; } }
+  return best;
+}
+
 /** Specific output of a mid-engined sports car's engine, hp per litre, below what such cars make (110 to 125 unboosted, 160 to 190 boosted). The resolver's own figures (72 and 110) are a family car's. */
 export const SPORTS_HP_PER_LITRE = Object.freeze({ natural: 105, boosted: 150 });
 function sportsPower(engine: string): number | undefined {
@@ -55,10 +69,16 @@ export function identitySheet(car: { make: string; model: string; year?: number 
   const [drive, transmission, gears, powertrain] = r, id = modelIdOf(car.make, car.model), hull = hullFor({ ...car, bodyStyle: style }), electric = powertrain === 'electric';
   const where = engineLocationOf(id, car.year), source: Source = { kind: 'agency', name: 'US EPA, fueleconomy.gov', url: `https://www.fueleconomy.gov/feg/noframes/${e.record}.shtml`, note: `One trim of the ${e.from} model year, standing for the years its engine lasted.` };
   const lengthM = hull.hl * 2, widthM = hull.hw * 2;
+  const t = TESTS[e.record], near = t ?? relative(id, e.from), full = powertrain === 'hybrid' || powertrain === 'plug-in-hybrid' ? HYBRID_TOTAL : 1;
+  const guessed = electric ? electricHp : where === 'front' ? undefined : sportsPower(e.engine);
+  // Of another badge or other driven wheels (kin), or the engine of a hybrid: near the truth, and called an estimate.
+  const curbKg = near ? (near[1] - TEST_LOAD_LB) * LB : curbKgOf(lengthM, widthM, style, electric), hp = t && t[0] > 0 ? Math.round(t[0] * full) : guessed;
+  const measured = t && { ...(full === 1 ? { hp: t[0] } : {}), ...(t[7] ? {} : { curbLb: t[1] - TEST_LOAD_LB }), axle: t[2], rpmPerMph: t[3], ...(t[6] > 0 ? { roadLoad: [t[4], t[5], t[6]] as const } : {}),
+    source: { kind: 'agency', name: 'US EPA, test car list', url: 'https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy', note: 'Curb weight is the test weight less 300 lb, which the EPA rounds to 125 or 250 lb.' } as Source };
   return sheetFromIdentity({
     year: e.from, make: car.make, model: car.model, bodyClass, engine: e.engine, powertrain, drive, transmission, gears: gears > 0 ? gears : null,
-    wheelbaseM: e.wheelbaseM, lengthM, widthM, curbKg: curbKgOf(lengthM, widthM, style, electric),
-    ...(electric ? { hp: electricHp } : where === 'front' ? {} : { hp: sportsPower(e.engine) }), ...(electric ? {} : { engineLocation: where }),
+    wheelbaseM: e.wheelbaseM, lengthM, widthM, curbKg,
+    ...(hp === undefined ? {} : { hp }), ...(measured ? { measured } : {}), ...(electric ? {} : { engineLocation: where }),
     source, estimates: { kind: 'reference', name: 'MiCar estimate', note: 'Not a published figure: worked out from the size of the game\'s model and the kind of engine.' },
   });
 }

@@ -73,6 +73,8 @@ export type PhysicsSheet = {
   gearRatios: Sourced<number[]> | null;
   /** Forward gears of a stepped box whose ratios are not on file: the resolver spaces that many. Left out by a sheet that does not say. */
   gearCount?: Sourced<number>;
+  /** Engine rpm per mph of road speed in top gear, as measured on a test car (EPA's N/V ratio): used when no ratios are on file. */
+  topGearRpmPerMph?: Sourced<number>;
   finalDriveRatio: N;
   diffFront: Sourced<DiffKind> | null; diffRear: Sourced<DiffKind> | null;
 

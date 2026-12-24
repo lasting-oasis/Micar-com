@@ -883,6 +883,9 @@ export function resolveDriveline(sheet: PhysicsSheet, layout: SheetLayout, input
     } else {
       let top = ideal < row.topMin ? row.topMin : ideal > row.topMax ? row.topMax : ideal;
       if (top > ceiling) top = ceiling;
+      // Measured on the car itself: the engine's turns over the wheels' at the same road speed is the whole gearing.
+      const turns = sheet.topGearRpmPerMph !== undefined ? pos(sheet.topGearRpmPerMph) : null;
+      if (turns !== null) { top = turns * RPM / MPH * rDrive / finalDrive; gearBasis = 'derived'; }
       gears = [];
       const said = sheet.gearCount !== undefined ? sheet.gearCount.value : 0;
       const n = Number.isInteger(said) && said >= 3 && said <= 12 ? said : row.gearCount;
