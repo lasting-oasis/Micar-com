@@ -5,7 +5,7 @@ import { EngineSound } from '../../sound/engineSound';
 import type { SoundFacts } from '../../sound/facts';
 import { engineDrive } from '../audio';
 import { ChaseCamera } from '../cameras';
-import { STOCK_CFG } from '../data';
+import { EVENTS, STOCK_CFG } from '../data';
 import { STEP } from '../driver';
 import { carParams, copyState, makeVehicle, stepVehicle, type Params, type Vehicle } from '../physics';
 import { collideWalls, setWallZone } from '../strip/ai';
@@ -62,6 +62,12 @@ export function rerace(t: Trace): { world: LabWorld; difference: Difference } {
     did(Infinity);
   }
   return { world: w, difference: d };
+}
+
+/** Whether a recording comes out `same` here. A race that can be run again decides it: its controls alone (`controls`; none for a drag) leave the other cars out, so a drive that touched one differs from there on in every build. `why` it cannot be run again, else null. */
+export function replayed(t: Trace): { controls: Difference | null; race: ReturnType<typeof rerace> | null; why: string | null; same: boolean } {
+  const why = whyNot(t), controls = EVENTS.find(e => e.id === t.header.event)?.type === 'drag' ? null : redrive(t), race = why ? null : rerace(t);
+  return { controls, race, why, same: !(race ? race.difference : controls)?.first };
 }
 
 /** The car as it was after a recorded step, as far as the sound and the camera look at it. */

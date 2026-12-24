@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { adoptRuns, keepRun, keptRun, keptRuns, withDevice, type KeptRun, type Shelf } from './ghostStore';
+import { adoptRuns, keepRun, keptRun, keptRuns, runsOf, withDevice, type KeptRun, type Shelf } from './ghostStore';
 import { EVENTS, freshStrip } from './data';
 
 const gp = EVENTS.find(e => e.type === 'circuit')!, drift = EVENTS.find(e => e.type === 'drift')!;
@@ -16,6 +18,11 @@ describe('the runs a device keeps', () => {
     expect(keepRun('u3', gp, run('a', 90), null)).toBe(true); expect(keptRun('u3', gp.id, 'a', null)!.g).toBeDefined(); const none = shelf(0); expect(keepRun('u4', gp, run('a', 90), none)).toBe(true); expect(keptRun('u4', gp.id, 'a', none)!.t).toBe(90);
   });
   it('text that is not a list of runs is none', () => { const s = shelf(); s.m.set('micar.best.v1.guest.' + gp.id, '{"a":1'); expect(keptRuns(null, gp.id, s)).toEqual([]); s.m.set('micar.best.v1.guest.' + gp.id, '[1,{"t":3}]'); expect(keptRuns(null, gp.id, s)).toEqual([]); });
+  it("a tester's runs, in any car with any part, are kept apart: no guest here drives against them, and no account takes them along", () => {
+    const s = shelf(), tester = runsOf({ tester: true }), guest = runsOf({}); expect([guest, runsOf(undefined), runsOf({ accountId: 'u5' })]).toEqual([null, null, 'u5']);
+    keepRun(tester, gp, run('a', 60), s); expect(keptRun(tester, gp.id, 'a', s)?.t).toBe(60); expect(keptRun(guest, gp.id, 'a', s)).toBeNull(); adoptRuns(guest, 'u5', s); expect(keptRun('u5', gp.id, 'a', s)).toBeNull(); expect(keptRun(tester, gp.id, 'a', s)?.t).toBe(60);
+    for (const f of ['../VanillaThreeScene.tsx', './RaceMenuScreen.tsx', './GarageMenu.tsx']) { const src = readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8'); expect(src, f).toMatch(/runsOf\(/); expect(src, f).not.toMatch(/(?:withDevice|keptRun|keepRun)\([^;]*accountId/); }
+  });
   it('a guest who signs in brings the better runs along', () => { const s = shelf(); keepRun(null, gp, run('a', 80), s); keepRun('u5', gp, run('a', 85), s); keepRun(null, drift, { r: 'a', p: 100 }, s); keepRun('u5', drift, { r: 'a', p: 900 }, s); adoptRuns(null, 'u5', s); expect(keptRun('u5', gp.id, 'a', s)!.t).toBe(80); expect(keptRun('u5', drift.id, 'a', s)!.p).toBe(900);
     expect(keptRuns(null, gp.id, s)).toEqual([]); adoptRuns(null, 'u6', s); expect(keptRuns('u6', gp.id, s)).toEqual([]); // moved: the next one to sign in here did not drive them
   });

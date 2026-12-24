@@ -82,6 +82,8 @@ export type ActiveEvent = {
   still: number; stillN: number;
   /** the place on the road the race had got to before the car left it (R puts it there), and the race time until which the computer's cars pass through it after that */
   keptS: number; clear: number;
+  /** seconds the car has been on another piece of road than that place */
+  over: number;
   /** a challenge (the other cars are people), and its green light once the count has begun */
   net: NetField | null; go: number | null;
   /** a lap race's start lights: how many are on (null: a challenge still waiting for its green), seconds to the
@@ -117,11 +119,12 @@ const REACH = 45;
 const ACROSS = 200;
 /** Progress stops this far short of a gate that has not been crossed. */
 const HOLD = 1e-3;
-/** After R the car stands this long while the race runs, so that no reset is quicker than the brakes; and it is put this far short of the next gate (m), which it then drives through. */
-export const STILL_S = 3; const SHORT = 5;
+/** After R the car stands this long while the race runs, so that no reset is quicker than the brakes, those of a heavy car with every power part and nitrous neither; and it is put this far short of the next gate (m), which it then drives through. */
+export const STILL_S = 4; const SHORT = 5;
 /** R can put a car right in front of another: the computer's cars pass through one that stands after it, and for so long more (s), until it is under way again. */
 const UNDER_WAY = 3;
-/** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further off than this (m) at once is another piece of road, and counts from its tarmac. */
+/** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further off than this (m) at once is another piece of road, and counts once the
+ *  car has been there as long as R would hold it: hopped over the grass onto the far side of a hairpin, R would stop it for nothing. */
 const LEAP = 5;
 /** The bodies the computer's racers drive. */
 const RACER_STYLES = ['coupe', 'sports'];
@@ -165,7 +168,7 @@ export class EventRunner {
     if (this.active) this.cleanup();
     const route = routeFor(ev.id);
     const a: ActiveEvent = this.active = { ev, route, laps: ev.laps || 1, type: ev.type, state: 'count', t: 3.6, time: 0, racers: [], pS: 0, pMax: 0, pLap: 0, pCp: 1, wrong: 0, pFt: null, results: null, quick: !!opts.quick, retT: 0, fail: null, target: 0, outcome: null, why: null, gates: [], line: null,
-      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, keptS: 0, clear: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
+      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, keptS: 0, over: 0, clear: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
     const net = a.net, within = (slot: number, n: number) => clamp(Math.floor(slot) || 0, 0, n - 1), laneOf = (slot: number) => NET_LANES[within(slot, 4)];
     a.target = route.loop ? route.len * a.laps : route.len;
     a.timing = usesLights(ev.type) ? new RaceTiming(route.len, route.loop) : null;
@@ -273,7 +276,7 @@ export class EventRunner {
     const a = this.active, V = this.PV; if (!a || a.type === 'drag' || a.state !== 'race' || a.still) return false;
     let s = Math.min(a.keptS, this.gateS() - SHORT);
     if (s <= 0 && a.startX != null) resetVehicle(V, a.startX, a.startZ!, a.startH!); else s = snapToRoute(V, a.route, s, this.room([])); // (the computer's cars pass through it, and people's always do)
-    a.pS = a.pMax = a.keptS = this.sx = s; this.at.x = V.x; this.at.z = V.z; a.wrong = 0; a.wrongShown = false; // (it did not drive there)
+    a.pS = a.pMax = a.keptS = this.sx = s; a.over = 0; this.at.x = V.x; this.at.z = V.z; a.wrong = 0; a.wrongShown = false; // (it did not drive there)
     if (a.type === 'drift') this.loseChain();
     a.still = still && a.time + still; a.clear = a.time + still + UNDER_WAY; a.stillN = 0; this.fx.mark?.('putBack', still); if (still) this.countStill();
     return true;
@@ -367,15 +370,17 @@ export class EventRunner {
   private updateRace(dt: number, end: number | null): void {
     const a = this.active!, fx = this.fx;
     // progress never runs past a gate that has not been crossed: sectors, standings and R all stay behind it. A place read across a gap beyond one moves
-    // nothing. R goes back to where the road was left: over the grass to another piece of it is no way on until the car is on the tarmac there
+    // nothing. R goes back to where the road was left: over the grass to another piece of it is no way on until the car has been on that for a while
     const next = end != null ? a.target : this.gateS(), raw = this.along(dt), half = a.gates[0].half;
     if (raw <= next || raw - a.pS <= REACH) a.pS = Math.min(raw, next - HOLD);
-    if (raw <= next && this.off <= half && (Math.abs(raw - a.keptS) < LEAP || this.off <= half - GATE_OVER_M)) a.keptS = a.pS;
+    const near = Math.abs(raw - a.keptS) < LEAP; a.over = near || this.off > half ? 0 : a.over + dt;
+    if (raw <= next && this.off <= half && (near || a.over > STILL_S && this.off <= half - GATE_OVER_M)) a.keptS = a.pS;
     this.sx = raw;
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;
     this.callSplit();
-    const missed = raw - next > 14; a.wrong = missed || (a.pMax - a.pS > 14 && this.goingBack()) ? a.wrong + dt : 0; // past a gate it went round, or on the way back
+    // past a gate it went round, or on the way back (behind the line of a road that is no loop there is no progress to lose: there it is the way from its grid place)
+    const missed = raw - next > 14, behind = !a.route.loop && a.pS <= 0 && a.startX != null && Math.hypot(this.PV.x - a.startX, this.PV.z - a.startZ!) > 14; a.wrong = missed || ((a.pMax - a.pS > 14 || behind) && this.goingBack()) ? a.wrong + dt : 0;
     if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner(missed ? 'Checkpoint missed' : 'Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
     // racers: at their wheels, and moved apart as bodies are when one runs into another
     a.pack?.step(dt, { V: this.PV, s: a.pS }); if (a.pack) bump(a.racers);

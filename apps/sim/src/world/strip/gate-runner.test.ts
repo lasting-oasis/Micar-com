@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import { DRAG_LANES, EventRunner, raceCapS, type EventFx } from './events';
+import { gridPlace } from './grid';
 import { HOLD_MAX_S, soloCountLen } from './lights';
 import { buildRoute, routePoint, routeProgress, type Pt } from './routes';
 import { registerTrack, routeFor, TRACKS, type TrackData } from './district';
@@ -124,6 +125,14 @@ describe('gates in a race', () => {
     go(300, 40); expect(says()).not.toBe('Wrong way'); go(240, 30); expect(says()).toBe('Wrong way'); go(250, 15); expect(says()).toBe(''); expect(a.pMax - a.pS).toBeGreaterThan(14); // still 50 m short of where it had been
     r.PV.vz = 0; for (let i = 0; i < 240; i++) { r.postStep(STEP); r.update(STEP); } expect(says()).toBe('');                                                                 // stopped, facing the right way
     r.PV.h = Math.PI; for (let i = 0; i < 240; i++) { r.postStep(STEP); r.update(STEP); } expect(says()).toBe('Wrong way');                                                    // stopped, facing the wrong way
+  });
+  it('and from the grid of a road that is no loop too, where there is no progress to lose; the back of a grid driving up to the line is not told', () => {
+    for (const id of ['lagoons_sprint', 'ardennes_sprint', 'harbour_drift', 'mountain_drift']) {
+      const { r, log } = racing(ev(id)), V = r.PV, x0 = V.x, z0 = V.z, told = () => log.banners.includes('Wrong way'), go = (from: number, to: number, v: number) => { for (let d = from; Math.abs(d - from) < Math.abs(to - from); d += v * STEP) { put(r, x0 + Math.sin(h) * d, z0 + Math.cos(h) * d, Math.abs(v)); V.vx = Math.sin(h) * v; V.vz = Math.cos(h) * v; r.postStep(STEP); r.update(STEP); } }, h = V.h;
+      go(0, 6, 10); expect(told(), id).toBe(false); V.h = h + Math.PI; go(6, -40, -20); expect(told(), id).toBe(true); expect(log.banners).not.toContain('Checkpoint missed');
+    }
+    const { r, log } = racing(ev('lagoons_sprint')), V = r.PV, q = gridPlace('lagoons_sprint', 15); V.x = r.active!.startX = q.x; V.z = r.active!.startZ = q.z; V.h = q.h;
+    for (let d = 0; d < 40; d += .1) { put(r, q.x + Math.sin(q.h) * d, q.z + Math.cos(q.h) * d, 12); V.vx = Math.sin(q.h) * 12; V.vz = Math.cos(q.h) * 12; r.postStep(STEP); r.update(STEP); } expect(log.banners).not.toContain('Wrong way');
   });
   it('the back row crosses the start line without a lap', () => {
     vi.spyOn(Math, 'random').mockReturnValue(.99); // the fourth place: 8 m behind the line

@@ -9,7 +9,7 @@ import { soundFactsFor } from '../../sound/carSound';
 import { TRACKS } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { LabWorld } from './race';
-import { cameraOf, redrive, rerace, soundOf, whyNot } from './replay';
+import { cameraOf, redrive, replayed, rerace, soundOf, whyNot } from './replay';
 import { BLOCK_STEPS, COLUMNS, cell, csv, inputAt, readTrace } from './trace';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
@@ -77,6 +77,13 @@ describe('a recording put through the game again', () => {
     expect(again.difference.exact).toBe(true); expect(again.world.results.map(r => [r.pos, r.time, r.list.map(p => p.ft)])).toEqual(w.results.map(r => [r.pos, r.time, r.list.map(p => p.ft)]));
     expect(again.world.doneAt).toBe(w.doneAt);
   });
+  it('a race in which the car touched another comes out the same: the race decides, and not its controls with the other cars left out', () => {
+    const w = new LabWorld({ event: 'mountain_sprint', seed: 7 }), r = w.record('touch'), p = w.pilot(); let touched = 0; const drive = w.hands; w.hands = x => { const a = w.S.runner.active!, near = a.racers.find(R => Math.hypot(R.x - w.D.V.x, R.z - w.D.V.z) < 12), I = drive(x); if (w.D.V.hit > 0) touched++; return near && !touched ? { ...I, steer: Math.sign((near.x - w.D.V.x) * -Math.cos(w.D.V.h) + (near.z - w.D.V.z) * Math.sin(w.D.V.h)) * .2 } : I; }; void p;
+    w.play(25, 1 / 60); expect(touched).toBeGreaterThan(0); const t = readTrace(JSON.stringify(r.data())), again = replayed(t);
+    expect(again.controls!.first).not.toBeNull(); expect(again.race!.difference.exact).toBe(true); expect(again).toMatchObject({ why: null, same: true });
+    const alone = replayed({ ...readTrace(recorded('mountain_sprint', 20, { rivals: false }).json), dropped: 1 }); expect(alone).toMatchObject({ race: null, same: true }); expect(alone.controls!.exact).toBe(true);
+    t.header.perf = { ...t.header.perf, engine: 2 }; expect(replayed(t).same).toBe(false); expect(replayed({ ...t, dropped: 1 })).toMatchObject({ race: null, same: false }); // (another car: the race tells, and where it cannot be run again the controls do)
+  }, 30_000);
   it('says why a race cannot be run again', () => {
     const t = readTrace(recorded('royal_drag', 2).json); expect(whyNot(t)).toBeNull();
     expect(whyNot({ ...t, header: { ...t.header, people: 2 } })).toMatch(/people/); expect(whyNot({ ...t, dropped: 1 })).toMatch(/beginning/); expect(() => rerace({ ...t, header: { ...t.header, seed: null } })).toThrow(/seed/);

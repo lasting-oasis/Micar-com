@@ -4,7 +4,7 @@
 // Open with useGameStore.openGarage(carId) (one of the player's inventory cars); "Drive" closes it.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { quickBests } from './raceMenu';
-import { withDevice } from './ghostStore';
+import { runsOf, withDevice } from './ghostStore';
 import { useGameStore } from '../store';
 import { carColorHex, deriveStyle, setCarModels } from '../scene/carModel';
 import { carBodyId } from '../scene/car/carMeshes';
@@ -69,7 +69,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       toast: (text, bad) => setToast(p => ({ text, bad: !!bad, n: (p?.n ?? 0) + 1 })),
       sfx: (n) => audio.current?.sfx(n),
       switchCar: (id) => st().openGarage(id),
-      best: () => { const r = rec(), s = st(); return r ? quickBests(withDevice(r, s.playerId ? s.gameState?.players[s.playerId]?.accountId : null)) : {}; },
+      best: () => { const r = rec(), s = st(); return r ? quickBests(withDevice(r, runsOf(s.playerId ? s.gameState?.players[s.playerId] : null))) : {}; },
       // the options are saved (world/options.ts) and read by the driving: transmission, units, camera, sound
       getOpt: (k) => getOption(k),
       setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); },

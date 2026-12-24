@@ -23,15 +23,15 @@ function at(w: LabWorld, s: number, v: number): void {
 const onRoad = (route: Route, V: Vehicle, s: number) => { const p = routePoint(route, s); expect(Math.hypot(V.x - p.x, V.z - p.z)).toBeLessThan(.01); expect(Math.abs(wrap(V.h - Math.atan2(p.tx, p.tz)))).toBeLessThan(1e-6); };
 
 describe('R in a race', () => {
-  it('puts the car on the road where it had got to, and there it stands for three seconds of the race, whatever is pressed', () => {
+  it('puts the car on the road where it had got to, and there it stands for four seconds of the race, whatever is pressed', () => {
     const w = live('lagoons_gp'), r = w.S.runner, a = r.active!, V = w.D.V; at(w, 900, 40); w.hands = () => ({ ...NO_INPUT, fwd: 1, steer: .3 }); w.play(.5); const s = a.pS, t = a.time;
     expect(s).toBeGreaterThan(915); expect(r.putBack()).toBe(true); onRoad(a.route, V, s); expect(V.u).toBe(0);
     w.play(STILL_S - .05); onRoad(a.route, V, s); expect(V.u).toBe(0); expect(a.time - t).toBeCloseTo(STILL_S - .05, 6); expect(a.state).toBe('race');   // the clock runs
     w.play(1); expect(V.u).toBeGreaterThan(2);
-    expect(w.notes.map(n => n.text).filter(x => /^Back on the road/.test(x))).toEqual([3, 2, 1].map(n => `Back on the road · ${n}`));                     // and the driver is told why
+    expect(w.notes.map(n => n.text).filter(x => /^Back on the road/.test(x))).toEqual([4, 3, 2, 1].map(n => `Back on the road · ${n}`));                     // and the driver is told why
   });
   it('pressed again while it stands, it changes nothing', () => {
-    const w = live('lagoons_gp'), r = w.S.runner; at(w, 900, 30); r.putBack(); w.hands = () => ({ ...NO_INPUT, fwd: 1 }); w.play(2); expect(r.putBack()).toBe(false); w.play(1.5); expect(w.D.V.u).toBeGreaterThan(1);
+    const w = live('lagoons_gp'), r = w.S.runner; at(w, 900, 30); r.putBack(); w.hands = () => ({ ...NO_INPUT, fwd: 1 }); w.play(STILL_S - 1); expect(r.putBack()).toBe(false); w.play(1.5); expect(w.D.V.u).toBeGreaterThan(1);
   });
   it('is nothing in the count, in a drag and after the end', () => {
     const c = new LabWorld({ event: 'lagoons_gp', seed: 5, rivals: false }); const x = c.D.V.x; expect(c.S.runner.putBack()).toBe(false); expect(c.D.V.x).toBe(x);
@@ -65,10 +65,13 @@ describe('R in traffic', () => {
 });
 
 describe('R saves nobody time', () => {
-  it('from the grass inside a bend the car goes back to where it left the road, not to the piece of road beside it', () => {
-    const w = live('airfield_gp'), r = w.S.runner, a = r.active!, V = w.D.V, from = routePoint(a.route, 1640), to = routePoint(a.route, 1705); at(w, 1640, 20);
-    for (let k = 0; k <= .5; k += .005) { V.x = from.x + (to.x - from.x) * k; V.z = from.z + (to.z - from.z) * k; r.postStep(STEP); r.update(STEP); }
-    const near = routeProgress(a.route, V.x, V.z, 1660, 60); expect(near.d).toBeGreaterThan(a.gates[0].half); r.putBack(); expect(a.pS).toBeLessThan(1655); onRoad(a.route, V, a.pS);
+  it('over the grass inside a bend the car goes back to where it left the road, not to the piece of road beside it: from the grass, at the first touch of that road, and until it has been on it as long as R would hold it', () => {
+    for (const [way, on] of [[.5, 0], [1, 0], [1, STILL_S - 1], [1, STILL_S]] as const) { // (it comes near that road within the last second of the way)
+      const w = live('airfield_gp'), r = w.S.runner, a = r.active!, V = w.D.V, from = routePoint(a.route, 1640), to = routePoint(a.route, 1705); at(w, 1640, 20);
+      for (let k = 0; k <= way; k += .005) { V.x = from.x + (to.x - from.x) * k; V.z = from.z + (to.z - from.z) * k; r.postStep(STEP); r.update(STEP); }
+      const near = routeProgress(a.route, V.x, V.z, 1660, 60); if (way < 1) expect(near.d).toBeGreaterThan(a.gates[0].half); else { expect(near.d).toBeLessThan(.5); expect(a.pS).toBeGreaterThan(1700); }
+      resetVehicle(V, V.x, V.z, Math.atan2(to.tx, to.tz)); w.play(on); r.putBack(); if (on === STILL_S) expect(a.pS).toBeGreaterThan(1700); else expect(a.pS, `${way} of the way, ${on} s there`).toBeLessThan(1655); onRoad(a.route, V, a.pS);
+    }
   });
   it("Harbour's hairpin: straight over the grass to its far side, and R, puts the car back where it left the road", () => {
     const w = live('harbour_gp'), r = w.S.runner, a = r.active!, V = w.D.V, n = (at(w, 1884, 25), a.pCp), from = routePoint(a.route, 1884), to = routePoint(a.route, 2082), L = Math.hypot(to.x - from.x, to.z - from.z); expect(L).toBeLessThan(60);
@@ -87,6 +90,14 @@ describe('R saves nobody time', () => {
       const from = Math.max(20, s - 260), to = s + 160, driven = Math.min(...[.85, .95].map(effort => pass(event, from, to, { effort }))), reset = Math.min(...[0, 8, 26].map(k => pass(event, from, to, { effort: .95, r: { flat: from, press: s + k } })));
       expect(reset - driven, event).toBeGreaterThan(0);
     }
+  }, 30_000);
+  it("nor flat out over the grass inside the Airfield's hairpin, and R as the car comes onto the road behind it", () => {
+    const from = 1405, to = 1865; let hops = 0; for (const steer of [.1, .18]) {
+      const w = live('airfield_gp'), r = w.S.runner, a = r.active!, V = w.D.V; at(w, from, planSpeed(new Pilot(a.route, V, { effort: .85 }).plan, from)); const p = new Pilot(a.route, V, { effort: .95 }), t0 = a.time; p.s = from; let back = false;
+      w.hands = x => { const I = p.drive(x.D.V); return back ? I : p.s < 1525 ? { ...I, fwd: 1, back: 0 } : { ...NO_INPUT, fwd: 1, steer }; };
+      w.play(40, STEP, () => { if (!back && a.pS > 1685 && V.on.every(s => s === 'asphalt')) { back = true; hops++; r.putBack(); p.s = a.pS; } return a.pS >= to && back; }); expect(a.time - t0, `held at ${steer}`).toBeGreaterThan(pass('airfield_gp', from, to, { effort: .85 }));
+    }
+    expect(hops).toBe(2);
   }, 30_000);
 });
 

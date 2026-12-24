@@ -17,7 +17,7 @@ import { PHYSICS } from '../rules';
 import { TRACKS, routeFor } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { routeVersion } from '../strip/routes';
-import { redrive, rerace, soundOf, whyNot } from './replay';
+import { replayed, soundOf, type Difference } from './replay';
 import { toCsv, type Suite } from './suite';
 import { csv, readTrace } from './trace';
 
@@ -48,11 +48,11 @@ function replay(file: string): number {
   const t = readTrace(readFileSync(file, 'utf8')), h = t.header, steps = t.blocks.reduce((a, b) => a + b.n, 0);
   console.log(`${h.test}: ${h.car.name}, ${h.event ?? 'free driving'}, ${(steps / h.hz).toFixed(1)} s, build ${h.build || 'unknown'}, physics ${h.physics}${h.physics === PHYSICS ? '' : ` (this build: ${PHYSICS})`}`);
   if (h.event) { const now = routeVersion(routeFor(h.event)); if (h.route && h.route !== now) console.log(`  its route was ${h.route}; here it is ${now}`); }
-  const say = (what: string, d: ReturnType<typeof redrive>) => { console.log(d.first ? `  ${what}: differs from step ${d.first.tick} (${d.first.what} was ${d.first.was}, is ${d.first.now}); at most ${d.gap.toFixed(2)} m apart (step ${d.gapAt}), ${d.speed.toFixed(2)} m/s, ${d.turn.toFixed(3)} rad` : `  ${what}: the same on all ${d.steps} steps${d.exact ? '' : ', but for rounding (it was recorded in another JavaScript engine)'}`); return d.first ? 1 : 0; };
-  let bad = 0; const event = EVENTS.find(e => e.id === h.event), why = whyNot(t);
-  if (event?.type !== 'drag') bad |= say('the same controls', redrive(t));
-  if (why) console.log(`  not run again as a race: ${why}`); else { const r = rerace(t); bad |= say('the same race', r.difference); for (const x of r.world.results) console.log(`  result here: place ${x.pos}, ${x.failed ?? (x.time == null ? `score ${x.score}` : x.time.toFixed(3) + ' s')}`); }
-  return bad;
+  const say = (what: string, d: Difference) => { console.log(d.first ? `  ${what}: differs from step ${d.first.tick} (${d.first.what} was ${d.first.was}, is ${d.first.now}); at most ${d.gap.toFixed(2)} m apart (step ${d.gapAt}), ${d.speed.toFixed(2)} m/s, ${d.turn.toFixed(3)} rad` : `  ${what}: the same on all ${d.steps} steps${d.exact ? '' : ', but for rounding (it was recorded in another JavaScript engine)'}`); };
+  const { controls, race, why, same } = replayed(t);
+  if (controls) say('the same controls' + (race && controls.first ? ', the other cars left out' : ''), controls);
+  if (!race) console.log(`  not run again as a race: ${why}`); else { say('the same race', race.difference); for (const x of race.world.results) console.log(`  result here: place ${x.pos}, ${x.failed ?? (x.time == null ? `score ${x.score}` : x.time.toFixed(3) + ' s')}`); }
+  return same ? 0 : 1;
 }
 function wav(L: Float32Array, R: Float32Array, rate: number): Buffer {
   const n = L.length, b = Buffer.alloc(44 + n * 4); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);

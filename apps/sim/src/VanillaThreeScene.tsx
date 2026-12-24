@@ -53,7 +53,7 @@ import { cardOf, newsOf, raceLabel } from './strip/challengeCopy';
 import { getLang, t } from './i18n';
 import { bestsFor } from './world/bests';
 import { freshStrip } from './world/data';
-import { keepRun, keptRun, withDevice, type KeptRun } from './world/ghostStore';
+import { keepRun, keptRun, runsOf, withDevice, type KeptRun } from './world/ghostStore';
 import { raceFloor } from './world/payout';
 import { stampNow } from './world/rules';
 
@@ -809,7 +809,7 @@ export function VanillaThreeScene() {
             stage: stripStage, lang: getLang,
             styleRating: styleNow,
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
-            best: ev => { rival = keptRun(meNow()?.accountId, ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
+            best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
             ghost: () => getOptions().ghost,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
@@ -823,14 +823,14 @@ export function VanillaThreeScene() {
             onResults: (r, left = false) => {
                 resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId;
+                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId, mine = runsOf(meNow());
                 // before it is kept: the card sets the run against the best it was driven against
-                const was = bestsFor(withDevice(rec ?? freshStrip(), who, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
+                const was = bestsFor(withDevice(rec ?? freshStrip(), mine, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
                 const paid = !drivingPractice && entered;
                 if (paid) outbox.put({ key: runName, at: Date.now(), who, eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: r.outcome !== 'finished', outcome: r.outcome, ...(run ? { rules: stamp, sec: run.sec } : {}) });
                 const car = drivenCar();
                 // practice sets no best, here or on the server
-                if (run && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(who, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
+                if (run && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(mine, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
                 if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null, resultKey: paid ? runName : null, settling: paid || drivingPractice ? null : 'noEntry' });
                 if (paid) outbox.send();

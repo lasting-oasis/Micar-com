@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useDriveUi } from './driveUi';
 import { useGameStore } from '../store';
 import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
-import { withDevice } from './ghostStore';
+import { runsOf, withDevice } from './ghostStore';
 import { getOptions } from './options';
 import { menuNames, resolve } from './bindings';
 import { eventName, goalLine } from './words';
@@ -46,7 +46,7 @@ const EMPTY: CircuitMaps = { version: 1, circuits: {}, events: {} };
 function Menu() {
   const lang = useLang();
   const stored = useGameStore(s => s.strip);
-  const who = useGameStore(s => s.playerId ? s.gameState?.players[s.playerId]?.accountId ?? null : null);
+  const who = useGameStore(s => runsOf(s.playerId ? s.gameState?.players[s.playerId] : null));
   const rec = useMemo(() => withDevice(stored ?? freshStrip(), who), [stored, who]); // a guest's bests are on this device only
   const driving = useDriveUi(s => s.driving);
   const last = useDriveUi(s => s.lastEvent);

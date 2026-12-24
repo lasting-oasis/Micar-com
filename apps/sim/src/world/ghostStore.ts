@@ -13,7 +13,9 @@ const device = (): Shelf | null => { try { return typeof localStorage === 'undef
 const keyOf = (who: string | null | undefined, ev: string): string => HEAD + (who || GUEST) + '.' + ev;
 const read = (k: string, shelf: Shelf | null): string | null => { if (page.has(k)) return page.get(k)!; try { return shelf?.getItem(k) ?? null; } catch { return null; } };
 
-/** `who`: the account's id, null for a guest. */
+/** Whose runs a player's are, on this device: the account's, the guest's (null), or the tester's, whose cars and parts are lent: theirs are nobody's bests, and stay apart. */
+export const runsOf = (me: { accountId?: string | null; tester?: boolean } | null | undefined): string | null => me?.tester ? 'tester' : me?.accountId ?? null;
+/** `who`: whose they are (runsOf). */
 export function keptRuns(who: string | null | undefined, ev: string, shelf: Shelf | null = device()): KeptRun[] {
   try { const l = JSON.parse(read(keyOf(who, ev), shelf) ?? '[]'); return Array.isArray(l) ? l.filter(b => b && typeof b.r === 'string') : []; } catch { return []; }
 }

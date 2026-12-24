@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
-import { DRAG_LANES, EventRunner, countBegun, countProgress, sortStandings, type EventFx, type NetField, type Racer } from './events';
+import { DRAG_LANES, EventRunner, countBegun, countProgress, sortStandings, STILL_S, type EventFx, type NetField, type Racer } from './events';
 import { HOLD_MAX_S, soloCountLen } from './lights';
 import { bodyOf, makeAI, type AI } from './ai';
 import { cpPoint, nearestRoadPoint, routePoint } from './routes';
@@ -58,7 +58,7 @@ describe('strip events', () => {
   });
   it('put back in a race, the car stands on the route where it had got to, with a computer\'s car there too, facing the way the race runs, and is not told it goes the wrong way', () => {
     const r = runner(sprint), fx = r.fx as StubFx, V = r.PV; r.start(sprint); tick(r, PAST_COUNT); const a = r.active!; expect(a.state).toBe('race'); for (const R of a.racers) R.hold = true;
-    for (let s = 0; s <= 500; s += 20) { const p = routePoint(a.route, s); resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60); } expect(a.pS).toBeCloseTo(500, 3);
+    for (let s = 0; s <= 500; s += 4) { const p = routePoint(a.route, s); resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz)); r.update(1 / 60); } expect(a.pS).toBeCloseTo(500, 3);
     for (const s of [500, 494, 488, 482]) for (const lane of [0, 3, -3]) { const p = routePoint(a.route, s); r.ais.push(makeAI({ x: p.x - p.tz * lane, z: p.z + p.tx * lane, h: Math.atan2(p.tx, p.tz), hold: true })); }
     V.h += Math.PI; r.putBack(); const p = routePoint(a.route, a.pS); expect(a.pS).toBeCloseTo(500, 3); expect(Math.sin(V.h) * p.tx + Math.cos(V.h) * p.tz).toBeGreaterThan(.99); expect(Math.hypot(V.x - p.x, V.z - p.z)).toBeLessThan(.01);
     fx.banners.length = 0; tick(r, 1); expect(fx.banners).not.toContain('Wrong way'); expect(a.time).toBeGreaterThan(1); // the clock runs on
@@ -75,7 +75,7 @@ describe('strip events', () => {
           V.x = at.x; V.z = at.z; a.pS = at.pS; a.pMax = at.pMax; a.keptS = at.kept; a.still = 0; }
       }
       expect(cut, id).toBeGreaterThan(3);
-      to(over.x, over.z); expect(a.pS).toBeGreaterThan(1700); r.putBack(); expect(a.pS).toBeGreaterThan(1700); // on the road again, it goes on from there
+      to(over.x, over.z); expect(a.pS).toBeGreaterThan(1700); tick(r, STILL_S + .1); r.putBack(); expect(a.pS).toBeGreaterThan(1700); // on the road again for as long as R would hold it, it goes on from there
     }
   });
   it('along the edge of the road the place goes with the car; further out over the grass it stays where the road was left', () => {
@@ -86,7 +86,7 @@ describe('strip events', () => {
   });
   it('and so on every circuit: a car that comes straight off the road goes back to where it did, give or take the inside of the tightest bends', () => {
     let n = 0, wide = 0; for (const e of EVENTS) { if (e.type === 'drag') continue; const track = trackLoaded(trackOfEvent(e.id))!, r = runner(e), V = r.PV, roads = zoneRoads({ kind: 'track', track }), half = roads[0].width / 2, onRoad = () => { const q = nearestRoadPoint(V.x, V.z, roads); return Math.hypot(q.x - V.x, q.z - V.z) <= half; }; r.roads = () => roads; r.start(e); tick(r, PAST_COUNT); const a = r.active!; r.ais.length = a.racers.length = 0;
-      for (let s = 20; s < a.route.len - 30; s += 20) for (const side of [1, -1]) { const p = routePoint(a.route, s); V.x = p.x; V.z = p.z; r.update(1 / 120); expect(a.pS).toBeCloseTo(s, 3); let other = false;
+      for (let s = 20; s < a.route.len - 30; s += 20) for (const side of [1, -1]) { const p = routePoint(a.route, s); V.x = p.x; V.z = p.z; r.update(1 / 120); expect(a.pS).toBeCloseTo(s, 3); a.keptS = s; let other = false;
         for (let d = .5; d <= half + 8 && !other; d += .5) { V.x = p.x - p.tz * d * side; V.z = p.z + p.tx * d * side; r.update(1 / 120); other = d > half + .6 && onRoad(); }
         if (!other) { r.putBack(); n++; expect(Math.abs(a.pS - s), `${e.id} at ${s} m, ${side > 0 ? 'right' : 'left'}`).toBeLessThan(17); if (Math.abs(a.pS - s) > 5) wide++; a.still = 0; } a.pS = a.pMax = a.keptS = s; }
     } expect(n).toBeGreaterThan(5000); expect(wide).toBeLessThan(n / 100);
