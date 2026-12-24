@@ -76,6 +76,16 @@ The computer's cars in a race on a road are cars like the player's: the same phy
 - **Close racing** (Options): a rival far ahead of the player eases off and one far behind tries harder, within the same limits. It is off in the lab, where a race is the same whoever plays, unless the recording says it was on.
 - **Tests.** `strip/course.test.ts`, `strip/racer.test.ts`, and the lab's `rivals`: every race on a road, each stage, three seeds (`lab rivals --full`, about four minutes).
 
+## Sound
+
+`src/world/audio.ts` plays what the car does, `src/sound/` works out what that sounds like.
+
+- **At its moment, once.** A gear change, a blow-off, a push of nitrous and a hit are events of the physics step they happened on (`DriveEvent` in `src/world/driver.ts`), so none is missed or heard twice, whatever the screen does. The engine is a model fed with the torque that reaches the wheels (`src/sound/engineSound.ts`; `?sound=classic` has the older one), a motor is three notes (`src/sound/motor.ts`).
+- **Tires say what they are doing** (`tyreLevels` in `src/sound/mix.ts`): a front that runs wide, a rear that steps out, wheels that lock and wheels that spin each have a note, and words when the captions are on (`TireWords` in `src/world/carFeel.ts`).
+- **Other cars.** `src/world/strip/heard.ts` says whom the sound is told of: never the traffic. The two that matter most are played from their own side, as short loops of their own engine (`src/sound/rivalLoop.ts`), made at most 2 ms a frame.
+- **Levels.** Each camera has its mix (`CAMERA_MIX`); four volumes stand before the main one. `__micar.audioLevels()` and `__micar.audioVoices()` say what is playing.
+- **Tests.** `src/world/audio.test.ts`, the tests in `src/sound/`, and `e2e/sound.smoke.mjs` (`PART=mix`: levels and pitches of rendered sound; `PART=race`: a real race in Chromium). They measure. Whether it is good is for ears.
+
 ## Loading
 
 - **In stages.** The way to the counter is about 2.4 MB. A circuit is two files, asked for the first time it is needed: its road (it can be driven at once, on a plain ground) and its scenery. Choosing a race or coming near a circuit's gate starts both ahead of time.
