@@ -31,7 +31,7 @@ function drive(): { out: number[]; met: number } {
       const G = leg.on ? { at: () => leg.on!, edge: () => -1 } : null, s = Math.sin(V.h), c = Math.cos(V.h), by = V.P.hull.hw + .2, wall = (on: number): [number, number] => [V.x - c * by + s * on, V.z + s * by + c * on], A = leg.meets === 'car' ? makeAI({ x: V.x + s * 8, z: V.z + c * 8, h: V.h + .4, hold: true }) : null;
       setWallZone(leg.meets === 'wall' ? [[wall(-5), wall(200)]] : []); let hit = 0;
       for (let i = 0; i < Math.round(leg.t / STEP); i++) {
-        const I = { ...NO_INPUT, ...leg.I }, shift = i % 60 === 0; I.shiftUp &&= shift; I.shiftDn &&= shift; standOn(V, G, axlesOf(V.P)); stepVehicle(V, I, STEP, !!leg.drift); hit += collideWalls(V); if (A) { hit += collideCar(V, A); stepAI(A, STEP, null, 1); }
+        const I = { ...NO_INPUT, ...leg.I }, shift = i % 60 === 0; I.shiftUp &&= shift; I.shiftDn &&= shift; standOn(V, G, axlesOf(V.P)); stepVehicle(V, I, STEP, !!leg.drift); hit += collideWalls(V); if (A) { hit += collideCar(V, A); stepAI(A, STEP); }
         if (i % 30 === 29) out.push(V.x, V.z, V.h, V.u, V.v, V.w, V.rpm / 100, V.nos, V.boost);
       }
       if (hit > 0) met++;

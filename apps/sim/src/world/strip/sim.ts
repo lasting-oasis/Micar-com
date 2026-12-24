@@ -75,12 +75,12 @@ export class StripSim {
 
   /** One step of the traffic, the event and the outrun. `behind`: how long before now the step ended (s), which a race on the room's clock needs. */
   tick(dt: number, behind = 0): void {
-    const o = this.opts, run = this.runner, PV = run.PV, a = run.active, st = o.fx.stage(), hub = o.hub();
+    const o = this.opts, run = this.runner, PV = run.PV, a = run.active, hub = o.hub();
     // the hub's traffic stays parked on a circuit (back in the hub it is scattered anew)
     if (!hub) { if (!(a && a.type === 'drag')) for (const A of this.ais) if (A.kind !== 'racer' && !A.parked) { A.hold = true; parkAI(A); } }
     else {
       const lent = this.outrun?.A ?? null;
-      if (lent) { lent.cool = Math.max(0, lent.cool - dt); stepAI(lent, dt, null, st); for (const B of this.ais) if (B !== lent && B.kind !== 'racer' && touch(lent, B, 2.1)) { this.pair[0] = lent; this.pair[1] = B; separateAIs(this.pair); } }
+      if (lent) { lent.cool = Math.max(0, lent.cool - dt); stepAI(lent, dt); for (const B of this.ais) if (B !== lent && B.kind !== 'racer' && touch(lent, B, 2.1)) { this.pair[0] = lent; this.pair[1] = B; separateAIs(this.pair); } }
       this.traffic.step(dt, o.entered() ? PV : null, lent);
       if (!a && o.entered()) this.nearMiss(PV, dt);
     }

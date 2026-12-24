@@ -59,7 +59,7 @@ describe('an outrun', () => {
   });
   it('sets the rival a pace a car could hold, faster by the stage, and lets it go on afterwards from where it is', () => {
     let was = 0; for (let st = 1; st <= 5; st++) { const q = rivalReach(60, 5, 1.05, st); expect(q.lat / 9.81).toBeLessThan(1.05); expect(q.lat).toBeGreaterThan(was); was = q.lat; }
-    const A = rival(200), o = startOutrun(A, 60, 5, 5, undefined, { v: 40 }); expect(A.v).toBeGreaterThan(14); for (let i = 0; i < 300; i++) stepAI(A, DT, null, 5); expect(A.s).toBeGreaterThan(100); expect(o.state).toBe('run');
+    const A = rival(200), o = startOutrun(A, 60, 5, 5, undefined, { v: 40 }); expect(A.v).toBeGreaterThan(14); for (let i = 0; i < 300; i++) stepAI(A, DT); expect(A.s).toBeGreaterThan(100); expect(o.state).toBe('run');
     const { x, z, h } = A; const T = new Traffic([A]); A.vmax = 16; T.onward(A); expect([A.x, A.z, A.h]).toEqual([x, z, h]); T.step(DT, null); expect(Math.hypot(A.x - x, A.z - z)).toBeLessThan(A.v * DT * 1.5 + .05); for (let i = 0; i < 1200; i++) T.step(DT, null); const n = nearestRoadPoint(A.x, A.z, HUB.roads); expect(Math.hypot(n.x - A.x, n.z - A.z)).toBeLessThan(8);
   });
   it('banners say how it ended', () => {

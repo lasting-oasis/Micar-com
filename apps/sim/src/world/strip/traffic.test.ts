@@ -61,7 +61,7 @@ describe('a rival', () => {
   it('races between the lanes, past the traffic without touching it, and joins it again from where it is', () => {
     seedWorld(3); const ais = cars(), T = new Traffic(ais), R = ais[14], dt = 1 / 120, hit = () => ais.some(B => B !== R && !B.parked && touch(R, B, 2.1)); T.scatter(); while (!onLoop(R) || R.s < R.trip!.join + 30) T.step(dt, null);
     const o = startOutrun(R, 60, 5, 5, undefined, { v: 25 }); let touched = 0, off = 0; const passed = new Set<AI>();
-    for (let i = 0; R.s < o.finish; i++) { stepAI(R, dt, null, 5); T.step(dt, null, R); if (hit()) touched++; if (i > 3 / dt) off = Math.max(off, routeProgress(o.route, R.x, R.z, R.s, 20).d); for (const B of ais) if (B !== R && Math.hypot(B.x - R.x, B.z - R.z) < 6) passed.add(B); }
+    for (let i = 0; R.s < o.finish; i++) { stepAI(R, dt); T.step(dt, null, R); if (hit()) touched++; if (i > 3 / dt) off = Math.max(off, routeProgress(o.route, R.x, R.z, R.s, 20).d); for (const B of ais) if (B !== R && Math.hypot(B.x - R.x, B.z - R.z) < 6) passed.add(B); }
     expect(passed.size).toBeGreaterThan(4); expect(touched).toBe(0); expect(off).toBeLessThan(1.7); expect(R.v).toBeGreaterThan(20); // the lanes' middles are 3.2 m from the road's
     const { x, z, h } = R; Object.assign(R, { vmax: 16, acc: 6, brk: 8, pace: undefined }); T.onward(R); expect([R.x, R.z, R.h]).toEqual([x, z, h]); let jump = 0; let [px, pz] = [x, z];
     for (let i = 0; i < 30 / dt; i++) { T.step(dt, null); jump = Math.max(jump, Math.hypot(R.x - px, R.z - pz) / dt); px = R.x; pz = R.z; if (hit()) touched++; } expect(touched).toBe(0); expect(jump).toBeLessThan(60); expect(onLoop(R)).toBe(true); expect(R.v).toBeLessThan(16.5);

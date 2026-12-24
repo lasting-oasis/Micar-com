@@ -64,7 +64,7 @@ function wallsHold(A: AI): void {
 /** A car somebody else moves (traffic.ts): only the shove it has had, as far as a wall. */
 export function shove(A: AI, dt: number): void { if (!A.sx && !A.sz) return; slideCar(A, dt); wallsHold(A); }
 
-export function stepAI(A: AI, dt: number, playerS: number | null, _stage: number): void {
+export function stepAI(A: AI, dt: number): void {
   if (A.parked) return; slideCar(A, dt);
   if (A.hold || A.done || !A.route) return wallsHold(A);
   if (A.jam > HELD) { A.jam = -BACK_S; A.wide += WIDER; } else A.jam = A.jam > 0 ? Math.max(0, A.jam - dt) : Math.min(0, A.jam + dt); const back = A.jam < 0, round = A.round > 0;
@@ -81,7 +81,6 @@ export function stepAI(A: AI, dt: number, playerS: number | null, _stage: number
     if (turn > .12) { const vc = Math.sqrt(150 / turn) + 1.5; vT = Math.min(vT, Math.sqrt(vc * vc + 2 * A.brk * .85 * Math.max(0, d - 8))); }
   }
   if (Math.abs(dh) > .6) vT = Math.min(vT, 7); if (round) vT = Math.min(vT, CRAWL);
-  if (A.kind === 'racer' && playerS != null) { const gap = A.s - playerS; if (gap < -70) vT *= 1.22; else if (gap < -25) vT *= 1.08; else if (gap > 60) vT *= .86; }
   if (A.stun > 0) { A.stun -= dt; vT = Math.min(vT, A.v * .9); }
   if (back) A.v = Math.max(-BACK_V, A.v - A.brk * dt); else if (A.v < vT) A.v = Math.min(vT, A.v + A.acc * dt); else A.v = Math.max(vT, A.v - A.brk * dt);
   A.x += Math.sin(A.h) * A.v * dt; A.z += Math.cos(A.h) * A.v * dt; wallsHold(A);
@@ -98,7 +97,6 @@ export function separateAIs(list: AI[]): void {
       const d = Math.hypot(dx, dz);
       if (d < 3.8 && d > 1e-4) {
         const p = (3.8 - d) / 2; a.x += dx / d * p; a.z += dz / d * p; b.x -= dx / d * p; b.z -= dz / d * p;
-        if (a.kind === 'racer' && b.kind === 'racer') { if (a.s < b.s) a.v *= .97; else b.v *= .97; }
       }
     }
   }
