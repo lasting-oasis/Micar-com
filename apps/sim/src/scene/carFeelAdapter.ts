@@ -16,7 +16,8 @@ export class CarFeelAdapter {
   private smokeFor: THREE.Object3D | null = null;
   private smokeIdx: number[] = []; // the wheels the smoke comes from (RR, RL, and the fronts on a FWD car)
   private skids: Partial<Record<'town' | 'strip', SkidMarks>> = {};
-  private last: [number, number] | null = null;
+  private trail: { x: number; z: number; on: number }[] = []; // each wheel: where it was in the frame before, or where its last mark ends, and which one that is
+  private placed = -1;
 
   /** how much of the body's lean and dip shows: 1, or less in low motion */
   lean = 1;
@@ -41,26 +42,20 @@ export class CarFeelAdapter {
     }
     const off = puff(V); this.smoke!.update(simDt, off.level, off.dust);
     this.skids[district]?.fade(simDt);
-    const left = halt ? [] : rig.pivots.map((_p, i) => wheelMark(V, i));
-    if (left.some(Boolean)) {
-      const x = V.x, z = V.z;
-      if (!this.last || Math.hypot(x - this.last[0], z - this.last[1]) >= .4) {
-        this.last = [x, z];
-        const marks = (this.skids[district] ??= new SkidMarks(at));
-        const th = mesh.rotation.y, c = Math.cos(th), s = Math.sin(th);
-        left.forEach((m, i) => {
-          if (!m) return; const lx = rig.pivots[i].position.x, lz = rig.pivots[i].position.z;
-          marks.lay(mesh.position.x + lx * c + lz * s, mesh.position.z - lx * s + lz * c, th - Math.PI, m.alpha, m.tint);
-        });
-      }
-    } else this.last = null;
+    if (V.placed !== this.placed) { this.placed = V.placed; this.trail = []; }
+    const th = mesh.rotation.y, c = Math.cos(th), s = Math.sin(th);
+    rig.pivots.forEach((p, i) => {
+      const x = mesh.position.x + p.position.x * c + p.position.z * s, z = mesh.position.z - p.position.x * s + p.position.z * c, was = (this.trail[i] ??= { x, z, on: -1 }), m = halt ? null : wheelMark(V, i);
+      if (m) { if (Math.hypot(x - was.x, z - was.z) < .4 * W) return; was.on = (this.skids[district] ??= new SkidMarks(at)).lay(was.x, was.z, x, z, m.alpha, m.tint, was.on); } else was.on = -1;
+      was.x = x; was.z = z;
+    });
   }
 
   /** Live skid quads in a district (for scripted checks). */
   skidCount(district: 'town' | 'strip'): number { return this.skids[district]?.count ?? 0; }
 
   /** The marks of a district go when the car leaves it. */
-  clearSkids(district: 'town' | 'strip'): void { this.skids[district]?.dispose(); delete this.skids[district]; this.last = null; }
+  clearSkids(district: 'town' | 'strip'): void { this.skids[district]?.dispose(); delete this.skids[district]; this.trail = []; }
 
   /** The car's body changed (its own model, or the lofted one back): the tyre smoke moves to its new wheels. */
   resetSmoke(): void {
