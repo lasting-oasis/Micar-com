@@ -2151,6 +2151,7 @@ io.on('connection', (socket) => {
       const agents = gameState.activeWalkIns[player.id];
       const agent = agents?.find(a => a.id === agentId);
       if (!agent || !agent.activeProposal) return;
+      if (agent.state !== 'negotiating' || carId !== agent.activeProposal.carId) return; // an offer closes one sale, of the car it was made for
       
       const carIndex = player.inventory.findIndex(c => c.id === carId);
       if (carIndex === -1 || !dealerCar(player, carId)) return;
@@ -2606,14 +2607,16 @@ io.on('connection', (socket) => {
       broadcastState(io, gameState);
   });
 
-  // Market SELL — instant liquidity to the platform market-maker at fundamental - spread.
+  // Market SELL — instant liquidity to the platform market-maker at fundamental - spread, for the platform's own cars only.
+  // A player's car takes shares back into its issuer's treasury: if the platform paid for those, the issuer would get them
+  // for nothing and could sell them again. They go to other players (list_shares) or are paid out at liquidation.
   socket.on('sell_shares', ({ vehicleId, quantity }) => {
       const player = gameState.players[socket.id];
       if (!player || !player.shareHoldings) return;
       const v = gameState.fractionalMarket.find(f => f.id === vehicleId);
       const h = player.shareHoldings[vehicleId];
       const qty = Math.floor(Number(quantity));
-      if (!v || v.status !== 'trading' || !h || !Number.isFinite(qty) || qty <= 0 || qty > h.shares) return;
+      if (!v || v.issuerId !== 'platform' || v.status !== 'trading' || !h || !Number.isFinite(qty) || qty <= 0 || qty > h.shares) return;
       const fundamental = v.underlyingValue / v.totalShares;
       const mmBid = fundamental * (1 - MM_SPREAD);
       const proceeds = qty * mmBid;
