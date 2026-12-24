@@ -3,6 +3,7 @@ import { disposeCarAtlas, getCarAtlas, stepCarAtlas } from './car/carAtlas';
 import { disposeStyleGeometries, getStyleGeometry, isStyleBuilt, stepStyle } from './car/carStyles';
 import { HALO_HEAD, HALO_TAIL, type StyleGeometry } from './car/carGeometry';
 import { carMeshes, disposeMeshDarkMaterial, meshDarkMaterial, type MeshGeometry } from './car/carMeshes';
+import { whenCompiled } from './whenCompiled';
 
 // Car models and paint (colour names, rust, mud, smoke), lamps and the per-frame car
 // upkeep (far versions, contact shadows, headlight beam).
@@ -636,7 +637,7 @@ export const updateCars = (camPos: THREE.Vector3, high: boolean, driven: THREE.O
  * up joining: call once per frame from a second or two after the first frame. Builds the
  * shared atlas and the sedan in steps, then one hidden car with every variant shown (body,
  * trim, both glasses, wheels, far version, glow, smoke, beam, contact shadows), compiles
- * the scene with compileAsync (off the main thread where the GPU driver supports it), and
+ * the scene (whenCompiled: off the main thread where the GPU driver supports it), and
  * in a later frame draws it once into a single pixel: some drivers, and software
  * rendering, only finish a shader (and upload textures) on its first draw.
  */
@@ -647,7 +648,7 @@ const FAR_AWAY = 1e5; // the probe waits out of sight (and its contact shadow wi
 export const precompileCarsTick = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) => {
     if (pre.state === 'done') return;
     if (pre.state === 'compiling') {
-        // a slow compile is waited for however long it takes; a lost context never finishes it (compileAsync never settles)
+        // a slow compile is waited for however long it takes; a lost context never finishes it
         if (renderer.getContext?.()?.isContextLost?.()) giveUpPrecompile(new Error('the WebGL context was lost'));
         return;
     }
@@ -681,10 +682,10 @@ const precompileStep = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camer
         scene.add(g);
         ensureShadowMesh(1);
         pre.probe = g as THREE.Group; pre.broken = broken; pre.state = 'compiling';
-        const r = renderer as THREE.WebGLRenderer & { compileAsync?: (o: THREE.Object3D, c: THREE.Camera, t?: THREE.Scene) => Promise<unknown> };
-        const next = () => { if (pre.probe === g) { pre.state = 'draw'; pre.idleFrames = 0; } }; // (unless the world closed meanwhile)
-        if (r.compileAsync) r.compileAsync(scene, camera).then(next, err => { if (pre.probe === g) giveUpPrecompile(err); });
-        else { renderer.compile(scene, camera); next(); }
+        whenCompiled(renderer, scene, camera, err => {
+            if (pre.probe !== g) return; // the world closed meanwhile
+            if (err) giveUpPrecompile(err); else { pre.state = 'draw'; pre.idleFrames = 0; }
+        });
         return;
     }
     // 'draw': wait for a quiet frame (no car building this frame), then draw the probe once
