@@ -82,6 +82,12 @@ export function messageFoot(p: Page, c: Touch, dash = true): number {
   return Math.min(4 + Math.max(d, p.W >= WIDE ? 0 : Math.max(wheel, pedals)), Math.floor(p.H - road.y - road.h - 4 - MESSAGE_H));
 }
 
+/** The messages' box: up to 460 px across, between the thumbs on a phone on its side. */
+export function messageBox(p: Page, c: Touch, dash = true): Box {
+  const w = Math.min(p.W >= WIDE ? p.W - 2 * 176 : p.W - 24, 460);
+  return { x: p.W / 2 - w / 2, y: p.H - messageFoot(p, c, dash) - MESSAGE_H, w, h: MESSAGE_H };
+}
+
 /** What the race asks for, on its grid: the distance of its bottom edge from the bottom of the page. A lap race counts with
  *  its lights, so the line has the messages' own place; a drag or a drift counts 3, 2, 1 there, so it goes in a row over
  *  them. null where that would be on the road ahead or over the dash (short upright phones): the menu has said it already. */
@@ -122,8 +128,9 @@ export function radar(p: Page, c: Touch, event: boolean): { cx: number; cy: numb
  *  panel, when it shows (page pixels). */
 export function phoneRaceIn(p: Page, c: Touch, s: { rows: number; laps: boolean; lapDone: boolean; panel?: { bottom: number; left: number; right: number } | null }): RaceLayoutIn {
   const up = p.top ?? HUD_TOP, H = p.H - up, { wheel, pedals } = touchReach(p, c), d = dashBox(p, c), q = s.panel, road = centreRegion(p);
-  // the tower (208 px across) ends over the road ahead where it would reach into it: it drops rows, never the player's
-  const floor = Math.min(H - wheel, road.x < 208 ? road.y - up + 6 : Infinity);
+  // the tower (208 px across) ends over the road ahead, and over the messages, where it would reach into them: it drops
+  // rows, never the player's
+  const m = messageBox(p, c), floor = Math.min(H - wheel, road.x < 208 ? road.y - up + 6 : Infinity, m.x < 208 ? m.y - up : Infinity);
   return { W: p.W, H, insT: p.insT ?? 0, insB: p.insB ?? 0, inset: q ? Math.max(0, q.bottom - up) : 0, small: true, rows: s.rows, laps: s.laps, lapDone: s.lapDone, cx: d.x + d.w / 2, cy: d.y + d.h / 2 - up, leftTop: floor, rightTop: H - pedals, colL: TC.col, colR: TC.col, roadTop: road.y - up, ...(q ? { panelL: q.left, panelR: q.right } : {}) };
 }
 
@@ -150,8 +157,7 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
   add('brand', { x: 16, y: 16, w: 60, h: 38 }); // the top bar and the messages are the same in either hand
   for (let i = 0; i < (live ? 2 : 4); i++) add('top' + i, { x: p.W - 64 - i * 60, y: 16 + iT, w: 48, h: 48 });
   if (!live) add('fuel', { x: p.W / 2 - 76, y: 76, w: 152, h: 25 }); else if ((s.fuel ?? 100) <= FUEL_LOW) add('fuel', fuelChip(p));
-  const mw = Math.min(p.W >= WIDE ? p.W - 2 * 176 : p.W - 24, 460);
-  if (s.banner || s.prompt) add(s.banner ? 'banner' : 'prompt', { x: p.W / 2 - mw / 2, y: p.H - messageFoot(p, c, s.event !== 'drag') - MESSAGE_H, w: mw, h: MESSAGE_H });
-  const goal = s.goal && s.event !== 'free' ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { x: p.W / 2 - mw / 2, y: p.H - goal - GOAL_H, w: mw, h: GOAL_H });
+  const msg = messageBox(p, c, s.event !== 'drag'); if (s.banner || s.prompt) add(s.banner ? 'banner' : 'prompt', msg);
+  const goal = s.goal && s.event !== 'free' ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
   return out;
 }

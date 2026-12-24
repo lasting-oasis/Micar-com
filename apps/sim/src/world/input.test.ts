@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InputMap } from './input';
 import { DRIFT_KICK_STEPS, releaseSticks, setSteerStick, touchSticks } from './sticks';
 import { afterEach } from 'vitest';
@@ -151,5 +151,40 @@ describe('InputMap', () => {
       expect(step(im)).toMatchObject({ steer: 0, fwd: 0, hb: false });
       expect(im.driftHeld()).toBe(false);
     });
+  });
+});
+
+describe('a pad in a menu', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /** an InputMap on a page of its own, a pad, and the keys the page was sent */
+  const page = () => {
+    const pad = { id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }, sent: string[] = [];
+    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    vi.stubGlobal('KeyboardEvent', class { constructor(type: string, o: object) { Object.assign(this, { type, target: null, preventDefault() {} }, o); } });
+    const on: Record<string, ((e: unknown) => void)[]> = {}, body = { dispatchEvent: (e: { type: string; key: string; repeat: boolean }) => { sent.push((e.type === 'keyup' ? '-' : e.repeat ? '~' : '+') + e.key); (on[e.type] ?? []).forEach(f => f(e)); return true; } };
+    const win = { document: { activeElement: null, body }, addEventListener: (n: string, f: (e: unknown) => void) => { (on[n] ??= []).push(f); }, removeEventListener() {} };
+    const im = new InputMap({ manual: () => false, hydraulics: () => false }); im.attach({ ownerDocument: { defaultView: win }, querySelectorAll: () => [] } as unknown as HTMLElement);
+    const btn = (i: number, down: boolean) => { pad.buttons[i].pressed = down; pad.buttons[i].value = down ? 1 : 0; };
+    return { im, pad, btn, sent };
+  };
+  it('sends the menu\'s keys, each press once: A is Enter, B and Menu are Escape, the d-pad and the stick are the arrows, and only an arrow repeats', () => {
+    const { im, pad, btn, sent } = page();
+    for (const i of [0, 1, 9, 12]) { btn(i, true); im.pollMenu(0); im.pollMenu(.1); btn(i, false); im.pollMenu(.2); }
+    expect(sent).toEqual(['+Enter', '-Enter', '+Escape', '-Escape', '+Escape', '-Escape', '+ArrowUp', '-ArrowUp']);
+    sent.length = 0; pad.axes[1] = 1; btn(0, true); for (let i = 0; i <= 20; i++) im.pollMenu(1 + i * .05); // both held for a second
+    expect(sent.filter(k => k === '~ArrowDown').length).toBeGreaterThan(2); expect(sent).not.toContain('~Enter');
+  });
+  it('a direction still pushed as the map closes comes up: the car does not drive on by itself, and steers again once the stick was let go', () => {
+    const { im, pad } = page(), I = () => { im.poll(); const { fwd, steer } = im.build(); return [fwd, steer]; };
+    im.pollMenu(0); pad.axes[0] = pad.axes[1] = -1; im.pollMenu(.05); expect(im.edge.up).toBe(true); // the map reads it
+    expect(I()).toEqual([0, 0]); pad.axes[0] = pad.axes[1] = 0; expect(I()).toEqual([0, 0]); pad.axes[0] = -1; expect(I()).toEqual([0, -1]);
+  });
+  it('and so does one held as the pad goes away', () => {
+    const { im, pad } = page(); im.pollMenu(0); pad.axes[1] = -1; im.pollMenu(.05); expect(im.keys.fwd).toBe(true);
+    pad.connected = false; im.pollMenu(.1); expect(im.keys.fwd).toBe(false);
+  });
+  it('B that closed a card is not nitrous until it was let go', () => {
+    const { im, btn } = page(), nos = () => { im.poll(); return im.build().nos; };
+    btn(1, true); im.pollMenu(0); expect(nos()).toBe(false); btn(1, false); expect(nos()).toBe(false); btn(1, true); expect(nos()).toBe(true);
   });
 });

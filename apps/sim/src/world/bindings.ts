@@ -31,8 +31,8 @@ export const DEFAULTS: Readonly<Record<Device, Readonly<Binds>>> = {
 };
 
 /** Keys that stay the browser's or the menus': Escape always pauses and goes back, Tab always moves through a menu,
- *  Backspace is a menu's back and puts the car back in the town. */
-const FIXED = /^(Escape|Tab|Backspace|Meta(Left|Right)|OS(Left|Right)|ContextMenu|PrintScreen|F\d{1,2}|Unidentified|)$/;
+ *  Backspace is a menu's back and puts the car back in the town, and E gets out of the car there. */
+const FIXED = /^(Escape|Tab|Backspace|KeyE|Meta(Left|Right)|OS(Left|Right)|ContextMenu|PrintScreen|F\d{1,2}|Unidentified|)$/;
 const CODE = /^[A-Z][A-Za-z0-9]{0,23}$/, TOKEN = /^(b([0-9]|1[0-6])|[af][0-9][+-])$/;
 export const bindable = (dev: Device, code: string): boolean => dev === 'keys' ? CODE.test(code) && !FIXED.test(code) : TOKEN.test(code) && code !== 'b9' && code !== 'b16';
 

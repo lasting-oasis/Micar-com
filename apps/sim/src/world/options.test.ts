@@ -50,9 +50,9 @@ describe('drive options', () => {
   });
   it('an option that is a list or a map can be set, is stored, and tells whoever listens', () => {
     const s = memStore(); g.localStorage = s; let n = 0; const off = onOptions(() => n++);
-    setOption('keys', { nos: ['KeyE'] }); setOption('holds', ['handbrake', 'drift']); expect(n).toBe(2);
+    setOption('keys', { nos: ['KeyQ'] }); setOption('holds', ['handbrake', 'drift']); expect(n).toBe(2);
     setOption('holds', ['drift', 'drift']); setOption('nope', 1); expect(n).toBe(2); off(); setOption('mute', true); expect(n).toBe(2);
-    resetOptionsCache(); expect(getOption('keys')).toEqual({ nos: ['KeyE'] }); expect(getOptions().holds).toEqual(['handbrake', 'drift']);
+    resetOptionsCache(); expect(getOption('keys')).toEqual({ nos: ['KeyQ'] }); expect(getOptions().holds).toEqual(['handbrake', 'drift']);
   });
   it('a reset puts back the named options only', () => {
     g.localStorage = memStore(); setOption('volUi', .2); setOption('mono', true); setOption('units', 'kmh'); resetOptions(['volUi', 'mono']);

@@ -224,7 +224,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {/* starts under the top bar (the MiCar link, the menu buttons) */}
           <canvas ref={canvasRef} className="absolute left-0 right-0 bottom-0 top-16 w-full h-[calc(100%-4rem)]" />
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
-          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && !touch && driving && !paused && !results ? 1 : 0 }}>{helpTxt}</div>
+          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && device !== 'touch' && driving && !paused && !results ? 1 : 0 }}>{helpTxt}</div>
           <StagingLine />
           {caption && !words && !prompt && !results && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
           {words && (

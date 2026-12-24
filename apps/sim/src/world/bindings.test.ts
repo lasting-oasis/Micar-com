@@ -23,14 +23,14 @@ describe('the default bindings', () => {
 });
 
 describe('binding', () => {
-  it('a free key goes in the slot, the other slot stays', () => { const r = bind('keys', DEFAULTS.keys, 'gas', 0, 'KeyE'); expect(r.binds.gas).toEqual(['KeyE', 'ArrowUp']); expect(r.from).toBeUndefined(); expect(r.refused).toBeUndefined(); });
+  it('a free key goes in the slot, the other slot stays', () => { const r = bind('keys', DEFAULTS.keys, 'gas', 0, 'KeyQ'); expect(r.binds.gas).toEqual(['KeyQ', 'ArrowUp']); expect(r.from).toBeUndefined(); expect(r.refused).toBeUndefined(); });
   it('a taken key is swapped: the other action gets this slot\'s old key', () => { const r = bind('keys', DEFAULTS.keys, 'horn', 0, 'KeyW'); expect(r.binds.horn).toEqual(['KeyW']); expect(r.binds.gas).toEqual(['KeyN', 'ArrowUp']); expect(r.from).toEqual({ act: 'gas', now: ['KeyN', 'ArrowUp'] }); });
   it('into an empty slot a taken key moves, unless a required action would be left with nothing', () => {
     const r = bind('keys', DEFAULTS.keys, 'horn', 1, 'KeyC'); expect(r.binds.horn).toEqual(['KeyN', 'KeyC']); expect(r.binds.camera).toEqual([]);
     const last = bind('keys', DEFAULTS.keys, 'horn', 1, 'Enter'); expect(last.refused).toBe('last'); expect(last.binds).toBe(DEFAULTS.keys);
   });
   it('the same action\'s other key changes places', () => { expect(bind('keys', DEFAULTS.keys, 'gas', 0, 'ArrowUp').binds.gas).toEqual(['ArrowUp', 'KeyW']); });
-  it('Escape, Tab, the F keys and the pad\'s Menu button cannot be bound', () => { for (const c of ['Escape', 'Tab', 'F5', 'MetaLeft', '']) expect(bind('keys', DEFAULTS.keys, 'horn', 0, c).refused).toBe('fixed'); for (const c of ['b9', 'b16', 'b17', 'a0', 'x']) expect(bindable('pad', c), c).toBe(false); });
+  it('Escape, Tab, E (it gets out of the car in the town), the F keys and the pad\'s Menu button cannot be bound', () => { for (const c of ['Escape', 'Tab', 'KeyE', 'F5', 'MetaLeft', '']) expect(bind('keys', DEFAULTS.keys, 'horn', 0, c).refused).toBe('fixed'); for (const c of ['b9', 'b16', 'b17', 'a0', 'x']) expect(bindable('pad', c), c).toBe(false); });
   it('never two actions on one code nor a required one without any, over 4,000 random changes', () => {
     let seed = 7; const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
     for (const d of DEV) { let b: Binds = DEFAULTS[d]; const all = d === 'keys' ? ['KeyA', 'KeyB', 'KeyC', 'KeyD', 'KeyW', 'KeyS', 'Space', 'Enter', 'ArrowUp', 'KeyQ', 'KeyZ', 'Digit1', 'Escape'] : ['b0', 'b1', 'b2', 'b3', 'b6', 'b7', 'b9', 'a0-', 'a0+', 'a2+', 'f5-'];
@@ -40,7 +40,7 @@ describe('binding', () => {
 
 describe('stored bindings', () => {
   it('nothing stored, or nonsense, is the defaults', () => { for (const v of [undefined, null, 3, 'x', [], {}, { gas: 'KeyW' }, { nope: ['KeyW'] }]) expect(resolve('keys', parseOverrides('keys', v))).toEqual(DEFAULTS.keys); });
-  it('only what differs is stored', () => { expect(overridesOf('keys', DEFAULTS.keys)).toEqual({}); expect(overridesOf('keys', bind('keys', DEFAULTS.keys, 'nos', 0, 'KeyE').binds)).toEqual({ nos: ['KeyE', 'AltRight'] }); });
+  it('only what differs is stored', () => { expect(overridesOf('keys', DEFAULTS.keys)).toEqual({}); expect(overridesOf('keys', bind('keys', DEFAULTS.keys, 'nos', 0, 'KeyQ').binds)).toEqual({ nos: ['KeyQ', 'AltRight'] }); });
   it('an override takes its key from a default added later', () => { const b = resolve('keys', parseOverrides('keys', { horn: ['KeyT'] })); expect(b.horn).toEqual(['KeyT']); expect(b.races).toEqual([]); expect(once(b)).toBe(true); });
   it('storage that leaves a required action with nothing gives the defaults', () => { expect(resolve('keys', { gas: [], brake: [] })).toEqual(DEFAULTS.keys); expect(resolve('keys', { horn: ['Enter'] })).toEqual(DEFAULTS.keys); });
 });

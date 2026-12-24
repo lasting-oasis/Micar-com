@@ -46,6 +46,11 @@ try {
   await p.keyboard.down('KeyW'); await p.waitForTimeout(3000); await p.keyboard.up('KeyW');
   const b = await pose();
   ok(Math.hypot(b.x - a.x, b.z - a.z) > 0.5, `W moved the car (${Math.hypot(b.x - a.x, b.z - a.z).toFixed(1)} units)`);
+  // E gets out of the car and in again: the town reads E and R itself, beside the driving keys (which are the driver's to change)
+  const tapE = async () => { await p.keyboard.down('KeyE'); await p.waitForTimeout(600); await p.keyboard.up('KeyE'); };
+  await tapE(); await p.waitForFunction(() => !window.__micar.pose().driving, null, { timeout: 20000 });
+  await tapE(); await p.waitForFunction(() => window.__micar.pose().driving, null, { timeout: 20000 });
+  ok(true, 'E got out of the car, and in again');
 
   // 4. the gate, then the Strip
   ok(await M(() => window.__micar.place(0, 1715, Math.PI)), 'placed the car on the gate ring');
@@ -211,6 +216,15 @@ try {
     await m.getByRole('button', { name: /Race as guest/i }).click();
     const counter = m.locator('[aria-label="Rental counter"]');
     await counter.waitFor({ timeout: 90000 });
+    // a tap beside the Options card closes it, and is not a tap on the car to rent that is under it (844 x 390: the counter is wider than the card)
+    const size = m.viewportSize(); await m.setViewportSize({ width: 844, height: 390 });
+    await counter.getByRole('button', { name: /^Options$/i }).click();
+    const card = m.getByRole('dialog', { name: 'Options' }), row = counter.getByRole('button', { name: /Ronin GT/i }); await card.waitFor(); await row.evaluate(e => e.scrollIntoView({ block: 'center' }));
+    const car = await row.boundingBox(), side = await card.boundingBox(), had = await m.evaluate(() => window.__micar.money()), x = (side.x + side.width + car.x + car.width) / 2, y = car.y + car.height / 2;
+    ok(x > side.x + side.width + 4 && x < car.x + car.width && y > 0 && y < 390, `a car to rent shows beside the Options card (${Math.round(x)}, ${Math.round(y)})`);
+    await m.touchscreen.tap(x, y); await card.waitFor({ state: 'hidden' }); await m.waitForTimeout(3000);
+    ok(await m.evaluate(() => window.__micar.money()) === had && !(await m.evaluate(() => window.__micar.pose().driving)), 'a tap there closes the card and rents nothing');
+    await m.setViewportSize(size);
     await counter.getByRole('button', { name: /Ronin GT/i }).click(); // by name: the counter's first row is "Challenge a friend"
     await m.waitForFunction(() => window.__micar.pose().driving === true, null, { timeout: 120000 });
     ok(await m.getByRole('slider', { name: 'Steering' }).isVisible() && await m.getByRole('slider', { name: 'Gas and brake' }).isVisible(), 'a phone drives with the steering and gas sticks');

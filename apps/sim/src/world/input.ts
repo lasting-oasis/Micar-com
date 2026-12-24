@@ -249,28 +249,35 @@ export class InputMap {
   /** Read the gamepad's one-shot buttons once per frame while driving, each as bound (bindings.ts). A button bound to
    *  steering is also a lane change. */
   poll(): void {
+    this.menuUp();
     const gp = pad(); if (!gp) return;
     const E = this.edge, B = this.binds.pad, { fresh, down } = this.look(gp), btn = (l: readonly string[]) => l.filter(c => c[0] === 'b');
     if (fresh(B.shiftUp)) this.actions.shift(1); if (fresh(B.shiftDn)) this.actions.shift(-1); if (fresh(B.hop) && this.opts.hydraulics()) this.actions.hop();
     for (const k of PAD_EDGES) if (fresh(B[k])) E[k] = true;
     if (fresh(btn(B.left))) E.laneL = true;
     if (fresh(btn(B.right))) E.laneR = true;
-    this.padLook = B.lookBack.some(c => down.has(c)); this.padHeld.clear();
+    this.padLook = B.lookBack.some(c => down.has(c));
   }
   /** The same while a menu shows: the pad sends the menu's keys (a held direction repeats), so it goes wherever the
    *  keyboard goes: the cards (useMenuKeys.ts), the race menu, the Garage, the map. `now` in seconds. */
   private padHeld = new Map<string, { at: number; was: number }>();
   pollMenu(now: number): void {
-    const gp = pad(); if (!gp || !this.win) return;
-    const { fresh, down } = this.look(gp), doc = this.win.document, send = (type: string, key: string, code: string, repeat = false) => (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { key, code, repeat, bubbles: true, cancelable: true }));
+    const gp = pad(); if (!gp || !this.win) { this.menuUp(); return; }
+    const { fresh, down } = this.look(gp);
     this.padLook = false; this.padMute = new Set(down);
     for (const [key, code, tokens] of PAD_MENU) {
       const h = this.padHeld.get(key), on = tokens.some(c => down.has(c));
-      if (!on) { if (h) { this.padHeld.delete(key); send('keyup', key, code); } continue; }
-      if (!h) { if (fresh(tokens)) { this.padHeld.set(key, { at: now, was: 0 }); send('keydown', key, code); } continue; }
-      const t = now - h.at; if (key.startsWith('Arrow') && repeats(t, h.was)) send('keydown', key, code, true); h.was = t;
+      if (!on) { if (h) { this.padHeld.delete(key); this.send('keyup', key, code); } continue; }
+      if (!h) { if (fresh(tokens)) { this.padHeld.set(key, { at: now, was: 0 }); this.send('keydown', key, code); } continue; }
+      const t = now - h.at; if (key.startsWith('Arrow') && repeats(t, h.was)) this.send('keydown', key, code, true); h.was = t;
     }
   }
+  private send(type: string, key: string, code: string, repeat = false): void {
+    const doc = this.win?.document; (doc?.activeElement ?? doc?.body)?.dispatchEvent(new KeyboardEvent(type, { key, code, repeat, bubbles: true, cancelable: true }));
+  }
+  /** What the pad still holds as a menu closes (or as the pad goes away) comes up: the map and the Garage let the arrows
+   *  through to the driving keys, and without its key-up the car would drive on by itself. */
+  private menuUp(): void { for (const [key, code] of PAD_MENU) if (this.padHeld.delete(key)) this.send('keyup', key, code); }
   /** looking back: the key, the pad's button, or a hold button set to it */
   lookBack(): boolean { return !!this.keys.look || this.padLook || touchSticks.look; }
 

@@ -32,6 +32,13 @@ function onKey(e: KeyboardEvent): void {
   l[to]?.focus(); l[to]?.scrollIntoView?.({ block: 'nearest' });
 }
 const onKeyUp = (e: KeyboardEvent): void => { pressed.delete(e.code); if (e.key === ' ' && at && at === topMenu() && !/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) e.preventDefault(); }; // Firefox clicks on Space's way up
+// A tap counts on the card it began on. A finger that goes down beside a card closes it, and one on the gear button may meet
+// the results coming up: the click that follows lands on whatever is there by then, and would rent a car or skip the results.
+let downIn: Element | null | undefined;
+const cardOf = (e: Event): Element | null => (e.target as Element | null)?.closest?.('[data-menu]') ?? null;
+const onDown = (e: Event): void => { downIn = cardOf(e); };
+const onClick = (e: MouseEvent): void => { const card = cardOf(e); if (e.detail > 0 && card && downIn !== undefined && card !== downIn) { e.stopPropagation(); e.preventDefault(); } };
+const ON = [['keydown', onKey], ['keyup', onKeyUp], ['pointerdown', onDown], ['click', onClick]] as [string, EventListener][];
 export function useMenuKeys(): void {
-  useEffect(() => { window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKeyUp, true); return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKeyUp, true); }; }, []);
+  useEffect(() => { for (const [n, f] of ON) window.addEventListener(n, f, true); return () => { for (const [n, f] of ON) window.removeEventListener(n, f, true); }; }, []);
 }

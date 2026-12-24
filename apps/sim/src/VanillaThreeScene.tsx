@@ -544,15 +544,16 @@ export function VanillaThreeScene() {
             const el = document.activeElement as HTMLElement | null;
             const tag = (el?.tagName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
-            if (e.key === 'Backspace' && localDrivingCarId) { e.preventDefault(); backspaceTap = true; } // reset the car (in the town)
-            if (localDrivingCarId) return; // in a car the InputMap reads the keys, as they are bound; these letters are for walking
             const key = e.key.toLowerCase();
+            if (e.key === 'Backspace' && localDrivingCarId) { e.preventDefault(); backspaceTap = true; } // reset the car (in the town)
+            // the town's own two, on foot and from the seat: E gets in and out of a car, R parks it, opens a bay and fills up
+            if (key === 'e') keys.e = true;
+            if (key === 'r') keys.r = true;
+            if (localDrivingCarId) return; // the car's own keys are read by the InputMap, as they are bound; these are for walking
             if (key === 'w' || e.key === 'ArrowUp') keys.w = true;
             if (key === 'a' || e.key === 'ArrowLeft') keys.a = true;
             if (key === 's' || e.key === 'ArrowDown') keys.s = true;
             if (key === 'd' || e.key === 'ArrowRight') keys.d = true;
-            if (key === 'e') keys.e = true;
-            if (key === 'r') keys.r = true;
         };
         const handleKeyUp = (e: KeyboardEvent) => {
             const key = e.key.toLowerCase();
@@ -589,6 +590,9 @@ export function VanillaThreeScene() {
         };
         window.addEventListener('blur', releaseAllKeys);
         document.addEventListener('visibilitychange', handleVisibility);
+        // Ctrl (gear down) with W (gas) held closes the tab on Windows and Linux, and no page can refuse that: in a race the browser asks first.
+        const askToLeave = (e: BeforeUnloadEvent) => { const a = localDrivingCarId ? strip?.runner.active : null; if (a && a.state !== 'done') { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', askToLeave);
 
         // --- Game Loop ---
         const clock = new THREE.Clock();
@@ -2129,7 +2133,7 @@ export function VanillaThreeScene() {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
             window.removeEventListener('blur', releaseAllKeys);
-            document.removeEventListener('visibilitychange', handleVisibility); window.clearTimeout(awayTimer);
+            document.removeEventListener('visibilitychange', handleVisibility); window.clearTimeout(awayTimer); window.removeEventListener('beforeunload', askToLeave);
             unsubscribeGraphics();
             for (const e of WAKE_EVENTS) window.removeEventListener(e, resumeAudio, true);
             if (audioDebug) { window.clearInterval(audioDebugTimer); audioDebug.remove(); }

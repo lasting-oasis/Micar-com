@@ -173,7 +173,7 @@ export class GarageModel {
       return this.ctx.cars().map(r => ({ id: r.id, label: r.name, tag: r.drive, status: r.id === me ? { text: 'Current', tone: 'eq' } : { text: 'Owned', tone: 'owned' } }));
     }
     if (k === 'options') {
-const o = this.optNow(), l = getLang(); return rowsFor(true).map(r => ({ id: r.id, label: word(l, 'opt.' + r.id), status: { text: word(l, r.lab[at(r, o)]), tone: 'muted' }, chevron: true }));
+      const o = this.optNow(), l = getLang(); return rowsFor(true).map(r => ({ id: r.id, label: word(l, 'opt.' + r.id), status: { text: word(l, r.lab[at(r, o)]), tone: 'muted' }, chevron: true }));
     }
     if (k === 'quick') {
       return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
