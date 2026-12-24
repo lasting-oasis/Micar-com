@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, NO_CAPS, raceHandlers } from './store';
+import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, deniedText, NO_CAPS, raceHandlers, refundText } from './store';
 import type { RoomView } from './world/race';
 import { remotes } from './world/raceNet';
 import type { GameState } from './types';
@@ -77,6 +77,15 @@ describe('an unanswered order', () => {
     vi.advanceTimersByTime(5000); // t = 15s
     expect(useGameStore.getState().orderPending).toBe(false);
   });
+});
+
+describe('what the server refuses or pays back, in the visitor\'s words', () => {
+  it('a refusal is said by its code; one without, or with a code this page does not know, by its sentence, and a sentence it does not know as the server put it', () => {
+    const d = { reason: 'That part does not fit an electric car.', code: 'part.notElectric' }; expect(deniedText(d, 'en')).toBe('Does not fit an electric car'); expect(deniedText(d, 'es')).toBe('No es compatible con un auto eléctrico');
+    expect(deniedText({ reason: 'Not enough money' }, 'es')).toBe('No le alcanza el dinero'); expect(deniedText({ reason: 'New rule.', code: 'part.notHereYet' }, 'es')).toBe('New rule.');
+    for (const junk of [undefined, null, {}, { reason: 5, code: 7 }, { code: 'part.notHereYet' }]) expect(deniedText(junk as never, 'en')).toBe('The Strip refused that.');
+  });
+  it('parts paid back are named with the amount', () => { expect(refundText(8800, 'en')).toBe('We refunded $8,800 for parts that do not fit an electric car.'); expect(refundText(8800, 'es')).toContain('$8,800'); for (const junk of [undefined, 0, -5, NaN, 'x']) expect(refundText(junk, 'en')).toBeNull(); });
 });
 
 describe('accountChanged', () => {

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, runOf, scoreCap, ENTRY_TTL_MS } from './payout';
+import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, refundUnfit, runOf, scoreCap, ENTRY_TTL_MS } from './payout';
 import { applyRecord, saveRecord } from './accounts';
 import { bestsFor } from './bests';
 import { rulesStamp } from './rules';
@@ -8,7 +8,7 @@ import { EVENTS, freshStrip, carState, withV } from './data';
 import { routeFor, TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
 import { raceCapS, readFinish } from './raceResult';
-import type { Player } from '../types';
+import type { Car, Player } from '../types';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
 
@@ -212,4 +212,16 @@ describe('a run and its rules', () => {
   });
   it('an old page\'s drift time is no best any more', () => { const p = player(); applyPayout(p, drift, 1, false, { time: 52.4 }); expect(p.strip!.best).toEqual({}); });
   it('a save with junk under bests loads without it', () => { const p = player({ strip: { ...freshStrip(), bests: { [gp.id]: [{ r: 'a', t: 3 }, null], ci1: [{ r: 'a', t: 1 }], x: 4 } as never } }); ensureStrip(p); expect(p.strip!.bests).toEqual({ [gp.id]: [{ r: 'a', t: 3 }] }); });
+});
+
+describe('parts an electric car cannot use', () => {
+  const ev = { id: 'ev', make: 'Tezla', model: 'Modell 3', year: 2024, bodyStyle: 'sedan' } as Car, price = (key: string, v: number): number => { const q = partPrice(key, v, 5); return q.ok ? q.price : NaN; };
+  /** a player whose car owns two turbos, a gearbox, tyres and a wing, and wears the best of each */
+  const owner = (car: Car): Player => { const p = player({ money: 100, inventory: [car] }), c = carState(p.strip!, car.id); for (const [k, v] of [['perf.turbo', 1], ['perf.turbo', 2], ['perf.trans', 1], ['perf.tires', 1], ['spoiler', 3]] as const) { c.cfg = withV(c.cfg, k, v); c.owned.push(`${k}=${v}`); } return p; };
+  it('are taken off and paid back at the catalogue price, once; the rest stays on', () => {
+    const p = owner(ev), back = price('perf.turbo', 1) + price('perf.turbo', 2) + price('perf.trans', 1); expect(refundUnfit(p, ev)).toBe(back); expect(p.money).toBe(100 + back); expect(p.balanceSheet, 'and it is in the books').toMatchObject({ totalIncome: back, lastTickIncome: back });
+    const c = p.strip!.cars.ev; expect(c.owned).toEqual(['perf.tires=1', 'spoiler=3']); expect(c.cfg.perf).toMatchObject({ turbo: 0, trans: 0, nos: 0, tires: 1 }); expect(c.cfg.spoiler).toBe(3); const settled = JSON.stringify(p); expect(refundUnfit(p, ev)).toBe(0); expect(JSON.stringify(p)).toBe(settled);
+  });
+  it('a part that is on the car but missing from its list of owned ones counts as bought', () => { const p = owner(ev); p.strip!.cars.ev.owned = []; expect(refundUnfit(p, ev)).toBe(price('perf.turbo', 2) + price('perf.trans', 1)); expect(p.strip!.cars.ev.owned).toEqual([]); });
+  it('leaves a car with an engine, and a car that was never in the Garage, as they are', () => { const civic = { ...ev, make: 'Honda', model: 'Civic' } as Car, p = owner(civic), before = JSON.stringify(p); expect(refundUnfit(p, civic)).toBe(0); expect(JSON.stringify(p)).toBe(before); const none = player({ inventory: [ev] }); expect(refundUnfit(none, ev)).toBe(0); expect(none.strip!.cars).toEqual({}); });
 });

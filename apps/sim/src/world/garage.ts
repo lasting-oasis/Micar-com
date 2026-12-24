@@ -4,11 +4,17 @@
    Changes from Night Tuner: "Car lot" is `cars`, the player's inventory (no buying: the Dealership
    sells cars), "Reset progress" is gone, "Free roam" is "Drive" (it closes the garage), money, stage,
    buying, equipping and tuning go through the ctx callbacks. The dyno sliders move a preview and the
-   tune is saved once on leaving the dyno (Night Tuner saved on every tick). */
+   tune is saved once on leaving the dyno (Night Tuner saved on every tick). What the car does comes from
+   predict.ts, the road's own physics: its power and top speed at once, its times a little a frame (predictor).
+   An electric car's rows say which parts do not fit it, and it has no sliders for what it has not got. */
 import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
-import { carParams, clamp, dynoCurve, simStats, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
+import { carParams, clamp, dynoCurve, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
+import { MPH, peaks, predict, predicted, topSpeed, type Prediction, type Predictor } from './predict';
+import { partFits, tuneFits, type Power } from './vehicle';
+import { t as tr, type Lang } from '../i18n';
 import { routeFor, trackLoaded, TRACKS } from './strip/district';
 import { OPTION_DEFAULTS, type DriveOptions } from './options';
+import { fmtTime } from './fmtTime';
 import { at, rowsFor, stepped } from './optionRows';
 import { getLang, t as word } from '../i18n';
 import { awardFor } from './prizes';
@@ -20,7 +26,8 @@ export type CarStateLite = { cfg: CarCfg; tune: Tune; owned: string[] };
 export type GarageCtx = {
   money: () => number;
   stage: () => number;
-  car: () => { id: string; spec: VehicleSpec; state: CarStateLite };
+  /** `driverKg`: how much of the specification's weight is not the car's. */
+  car: () => { id: string; spec: VehicleSpec; driverKg?: number; state: CarStateLite };
   cars: () => { id: string; name: string; drive?: string }[];
   /** Pay `price` for part `key`=`v`, add it to the car's owned parts and fit it. */
   buy: (key: string, v: unknown, price: number) => void;
@@ -36,6 +43,8 @@ export type GarageCtx = {
   /** Options storage; without it the options live in the model. */
   getOpt?: (k: string) => unknown;
   setOpt?: (k: string, v: unknown) => void;
+  /** The visitor's language; English without it. */
+  lang?: () => Lang;
 };
 
 export type MenuKind = 'menu' | 'cat' | 'dyno' | 'cars' | 'options' | 'quick';
@@ -57,7 +66,10 @@ export type Row = {
   slider?: number;
   chevron?: boolean;
 };
-export type StatRow = { n: string; v: number; txt: string };
+/** `v`: how much of its bar is lit, 0..1; null while that is still being worked out. */
+export type StatRow = { n: string; v: number | null; txt: string };
+/** A line of the slip, its words t(k). A time is '…' while it is being worked out and null when the car never gets there. */
+export type SlipRow = { k: string; /** one of the three a phone shows */ main: boolean; now: string | null; /** with the part or the tuning being looked at; undefined when there is none */ next?: string | null; /** 1: the part makes it better; -1: worse */ better: -1 | 0 | 1 };
 
 export const MENU: Record<string, MenuDef> = {
   root: { n: 'Garage', items: [
@@ -89,37 +101,47 @@ export const lenOf = (ev: EventDef): number => {
   }
   return l;
 };
-const fmtT = (s: number): string => { const m = Math.floor(s / 60), r = s - m * 60; return m ? m + ':' + r.toFixed(2).padStart(5, '0') : r.toFixed(2); };
 
-/** The stats rows are a straight-line simulation (simStats): cached per Params object. */
-const statCache = new WeakMap<Params, { s: ReturnType<typeof simStats>; rows: Omit<StatRow, 'txt'>[]; top: number; t100: number | null; nos: number }>();
+/** What a set-up is worth without driving it: its most power, its top speed and its grip. Cached per Params object. */
+const statCache = new WeakMap<Params, { hp: number; hpRpm: number; top: number; bars: { top: number; handling: number; braking: number; nitrous: number } }>();
 function statsOf(P: Params) {
   let c = statCache.get(P);
   if (!c) {
-    const s = simStats(P), cl = (v: number) => clamp(v, 0, 1);
-    c = { s, top: s.top, t100: s.t100, nos: P.nos.cap, rows: [
-      { n: 'Top speed', v: cl((s.top - 180) / (340 - 180)) },
-      { n: 'Acceleration', v: cl((9.5 - (s.t100 || 12)) / (9.5 - 2.5)) },
-      { n: 'Handling', v: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)) },
-      { n: 'Braking', v: cl((P.brakeMu - 1) / .2 + .2) },
-      { n: 'Nitrous', v: cl(P.nos.cap * P.nos.pow / 5) },
-    ] };
+    const { hp, hpRpm } = peaks(P), top = topSpeed(P) * 3.6, cl = (v: number) => clamp(v, 0, 1);
+    c = { hp: Math.round(hp), hpRpm: Math.round(hpRpm / 100) * 100, top, bars: { top: cl((top - 180) / (340 - 180)), handling: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)), braking: cl((P.brakeMu - 1) / .2 + .2), nitrous: cl(P.nos.cap * P.nos.pow / 5) } };
     statCache.set(P, c);
   }
   return c;
 }
+/** The lines of a slip in the chosen units: which figure it is, how it is written, and whether less of it is better. */
+type Line = { k: string; main?: boolean; of: (p: Prediction) => number | null; txt: (v: number) => string; more?: boolean };
+const secs = (v: number): string => v.toFixed(2) + ' s';
+const SLIP_STRIP: Line[] = [
+  { k: 'slip.sixty', of: p => p.slip && p.slip.sixty, txt: secs }, { k: 'slip.eighth', of: p => p.slip && p.slip.eighth, txt: secs }, { k: 'slip.quarter', main: true, of: p => p.slip && p.slip.quarter, txt: secs },
+];
+const SLIP: Record<'mph' | 'kmh', Line[]> = {
+  mph: [{ k: 'slip.z60', main: true, of: p => p.t60, txt: secs }, ...SLIP_STRIP, { k: 'slip.trap', of: p => p.slip && p.slip.trapMph, txt: v => Math.round(v) + ' mph', more: true }, { k: 'slip.roll5070', of: p => p.roll5070, txt: secs }, { k: 'slip.stop60', main: true, of: p => p.stop60Ft, txt: v => Math.round(v) + ' ft' }],
+  kmh: [{ k: 'slip.z100', main: true, of: p => p.t100, txt: secs }, ...SLIP_STRIP, { k: 'slip.trap', of: p => p.slip && p.slip.trapMph * MPH * 3.6, txt: v => Math.round(v) + ' km/h', more: true }, { k: 'slip.roll80120', of: p => p.roll80120, txt: secs }, { k: 'slip.stop100', main: true, of: p => p.stop100M, txt: v => Math.round(v) + ' m' }],
+};
 
 export class GarageModel {
   state: MenuState = { stack: [{ id: 'root', sel: 0 }], preview: null };
   private camName = 'orbit';
   private opts: Record<string, unknown> = { ...OPT_DEF };
   private pCache: { key: string; P: Params }[] = [];
+  /** With one, the times are worked out by whoever pumps it, a little each frame, and are '…' until they are there; without one, at once. */
+  predictor: Predictor | null = null;
 
   constructor(private ctx: GarageCtx) {}
 
   private top() { return this.state.stack[this.state.stack.length - 1]; }
   private cur() { return this.ctx.car().state; }
   private optNow(): DriveOptions { return Object.fromEntries(Object.keys(OPTION_DEFAULTS).map(k => [k, this.opt(k)])) as DriveOptions; }
+  private power(): Power { return this.ctx.car().spec.motor ? 'electric' : 'combustion'; }
+  /** The sliders that turn something on this car. */
+  private tunes() { const power = this.power(); return TUNES.filter(r => tuneFits(power, r.k)); }
+  private say(k: string): string { return tr(this.ctx.lang?.() ?? 'en', k); }
+  private catName(k: string): string { return this.power() !== 'electric' ? CATS[k].n : k === 'perf.engine' ? this.say('part.motor') : k === 'perf.ecu' ? this.say('part.software') : CATS[k].n; }
   private opt(k: string): unknown { const v = this.ctx.getOpt?.(k); return v === undefined ? this.opts[k] : v; }
 
   kind(): MenuKind { const t = this.top(); return t.cat ? 'cat' : (MENU[t.id!].kind || 'menu'); }
@@ -133,14 +155,14 @@ export class GarageModel {
   /** The stat panel is the dyno (chart shown) in the dyno and the performance parts. */
   dynoPanel(): boolean { const t = this.top(), k = this.kind(); return k === 'dyno' || (k === 'cat' && t.cat!.startsWith('perf.')); }
 
-  title(): string { const t = this.top(); return t.cat ? CATS[t.cat].n : MENU[t.id!].n; }
-  crumb(): string { return ['Garage', ...this.state.stack.slice(1, -1).map(s => s.cat ? CATS[s.cat].n : MENU[s.id!].n)].join('  ›  '); }
+  title(): string { const t = this.top(); return t.cat ? this.catName(t.cat) : MENU[t.id!].n; }
+  crumb(): string { return ['Garage', ...this.state.stack.slice(1, -1).map(s => s.cat ? this.catName(s.cat) : MENU[s.id!].n)].join('  ›  '); }
 
   private catLabel(k: string): string { const v = getV(this.cur().cfg, k); const it = CATS[k].items.find(i => i.v === v); return it ? it.n : ''; }
   private rawCount(): number {
     const t = this.top(), k = this.kind();
     if (k === 'cat') return CATS[t.cat!].items.length;
-    if (k === 'dyno') return TUNES.length;
+    if (k === 'dyno') return this.tunes().length;
     if (k === 'cars') return this.ctx.cars().length;
     if (k === 'options') return rowsFor(true).length;
     if (k === 'quick') return EVENTS.length;
@@ -150,7 +172,7 @@ export class GarageModel {
   rowIds(): string[] { return this.rows().map(r => r.id); }
 
   rows(): Row[] {
-    const t = this.top(), k = this.kind(), c = this.cur(), stage = this.ctx.stage(), cash = this.ctx.money();
+    const t = this.top(), k = this.kind(), c = this.cur(), stage = this.ctx.stage(), cash = this.ctx.money(), power = this.power();
     if (k === 'cat') {
       const key = t.cat!;
       return CATS[key].items.map(r => {
@@ -160,13 +182,13 @@ export class GarageModel {
         if (key === 'color' || key === 'vinylColor' || (key === 'neon' && r.v !== 'none') || (key === 'rimColor' && sv.startsWith('#'))) swatch = sv;
         if (key === 'rimColor' && r.v === 'body') swatch = c.cfg.color;
         if (key === 'rimColor' && r.v === 'chrome') swatch = 'linear-gradient(135deg,#fff,#7d8796,#fff)';
-        const status: Row['status'] = eq ? { text: 'Equipped', tone: 'eq' } : locked ? { text: 'Stage ' + r.stage, tone: 'lock' } : own ? { text: 'Owned', tone: 'owned' } : { text: money(r.p), tone: cash < r.p ? 'poor' : 'price' };
+        const status: Row['status'] = !partFits(power, key, r.v) ? { text: this.say('part.notElectric'), tone: 'lock' } : eq ? { text: 'Equipped', tone: 'eq' } : locked ? { text: 'Stage ' + r.stage, tone: 'lock' } : own ? { text: 'Owned', tone: 'owned' } : { text: money(r.p), tone: cash < r.p ? 'poor' : 'price' };
         return { id: sv, label: r.n, status, swatch };
       });
     }
     if (k === 'dyno') {
       const tune = this.shown().tune;
-      return TUNES.map(r => { const v = tune[r.k]; return { id: r.k, label: r.n, slider: v, status: { text: (v > 0 ? '+' : '') + Math.round(v * 10), tone: 'muted' } }; });
+      return this.tunes().map(r => { const v = tune[r.k]; return { id: r.k, label: r.n, slider: v, status: { text: (v > 0 ? '+' : '') + Math.round(v * 10), tone: 'muted' } }; });
     }
     if (k === 'cars') {
       const me = this.ctx.car().id;
@@ -179,30 +201,30 @@ export class GarageModel {
       return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
     }
     return MENU[t.id!].items!.map(r => ({
-      id: r.to ?? r.cat ?? r.act ?? '', label: r.cat ? CATS[r.cat].n : r.n!,
-      status: r.cat ? { text: this.catLabel(r.cat), tone: 'muted' } : undefined,
+      id: r.to ?? r.cat ?? r.act ?? '', label: r.cat ? this.catName(r.cat) : r.n!,
+      status: r.cat ? { text: partFits(power, r.cat, 1) ? this.catLabel(r.cat) : this.say('part.notElectric'), tone: 'muted' } : undefined,
       chevron: !!(r.to || r.cat),
     }));
   }
 
   desc(): string {
     const t = this.top(), k = this.kind(), i = t.sel;
-    if (k === 'cat') return CATS[t.cat!].items[i]?.d || '';
-    if (k === 'dyno') return TUNES[i].d;
+    if (k === 'cat') return t.cat === 'perf.ecu' && i && this.power() === 'electric' ? this.say('part.softwareNote') : CATS[t.cat!].items[i]?.d || '';
+    if (k === 'dyno') return this.tunes()[i].d;
     if (k === 'cars') return '';
     if (k === 'options') { const r = rowsFor(true)[i]; return r.note ? word(getLang(), 'opt.' + r.id + '.d') : ''; }
     if (k === 'quick') {
       const r = EVENTS[i], best = this.ctx.best?.()[r.id];
-      return (r.loop ? r.laps + ' laps · ' : '') + Math.round(lenOf(r) * (r.laps || 1)) + ' m' + (best != null ? ' · best ' + (r.type === 'drift' ? best.toLocaleString('en-US') + ' pts' : fmtT(best)) : '');
+      return (r.loop ? r.laps + ' laps · ' : '') + Math.round(lenOf(r) * (r.laps || 1)) + ' m' + (best != null ? ' · best ' + (r.type === 'drift' ? best.toLocaleString('en-US') + ' pts' : fmtTime(best)) : '');
     }
     return MENU[t.id!].items![i]?.d || '';
   }
 
-  /** Night Tuner's onSel: move the selection and preview the part under it. */
+  /** Night Tuner's onSel: move the selection and preview the part under it (one that does not fit changes nothing). */
   select(i: number): void {
     const n = this.rawCount(); if (!n) return;
     const t = this.top(); t.sel = ((i % n) + n) % n;
-    if (this.kind() === 'cat') { const it = CATS[t.cat!].items[t.sel], c = this.cur(); this.state.preview = { cfg: withV(c.cfg, t.cat!, it.v), tune: c.tune }; }
+    if (this.kind() === 'cat') { const it = CATS[t.cat!].items[t.sel], c = this.cur(); this.state.preview = partFits(this.power(), t.cat!, it.v) ? { cfg: withV(c.cfg, t.cat!, it.v), tune: c.tune } : null; }
     this.ctx.sfx('tick');
   }
   move(dir: -1 | 1): void { this.select(this.top().sel + dir); }
@@ -236,7 +258,7 @@ export class GarageModel {
 
   adjust(dir: -1 | 1): void {
     const t = this.top(); if (this.kind() !== 'dyno' || !this.state.preview) return;
-    const r = TUNES[t.sel], tune = this.state.preview.tune;
+    const r = this.tunes()[t.sel], tune = this.state.preview.tune;
     tune[r.k] = clamp(Math.round((tune[r.k] + dir * .1) * 10) / 10, -1, 1);
     this.ctx.sfx('tick');
   }
@@ -245,6 +267,7 @@ export class GarageModel {
     const t = this.top(), k = this.kind(), ctx = this.ctx;
     if (k === 'cat') {
       const key = t.cat!, it = CATS[key].items[t.sel], c = this.cur();
+      if (!partFits(this.power(), key, it.v)) { ctx.toast(this.say('part.notElectric'), true); ctx.sfx('no'); return; }
       if (getV(c.cfg, key) === it.v) { ctx.toast('Already equipped'); return; }
       if (it.stage && it.stage > ctx.stage()) { ctx.toast('Unlocks at stage ' + it.stage + '. Win races for REP.', true); ctx.sfx('no'); return; }
       if (isOwned(c.cfg, c.owned, key, it.v)) { ctx.equip(key, it.v); ctx.toast('Equipped: ' + it.n); ctx.sfx('ok'); return; }
@@ -275,25 +298,44 @@ export class GarageModel {
   // ------------------------------------------------------------------------- stats
   private params(cfg: CarCfg, tune: Tune): Params {
     const spec = this.ctx.car().spec, key = spec.id + '|' + spec.name + '|' + JSON.stringify(cfg.perf) + JSON.stringify(tune);
-    let e = this.pCache.find(p => p.key === key && p.P.spec === spec);
-    if (!e) { e = { key, P: carParams(spec, cfg.perf as PerfCfg, tune) }; this.pCache.unshift(e); this.pCache.length = Math.min(this.pCache.length, 8); }
-    return e.P;
+    // (the one used last stays longest: the car as it is, asked for at every draw, outlasts any number of settings tried on it)
+    const i = this.pCache.findIndex(p => p.key === key && p.P.spec === spec), e = i < 0 ? { key, P: carParams(spec, cfg.perf as PerfCfg, tune) } : this.pCache.splice(i, 1)[0];
+    this.pCache.unshift(e); this.pCache.length = Math.min(this.pCache.length, 8); return e.P;
   }
   currentParams(): Params { const c = this.cur(); return this.params(c.cfg, c.tune); }
   previewParams(): Params { const s = this.shown(); return this.params(s.cfg, s.tune); }
-  private speedStr(kmh: number): string { return this.opt('units') === 'mph' ? Math.round(kmh * .6214) + ' mph' : Math.round(kmh) + ' km/h'; }
+  private units(): 'mph' | 'kmh' { return this.opt('units') === 'mph' ? 'mph' : 'kmh'; }
+  /** The times of a set-up; null while they are being worked out. */
+  private times(P: Params): Prediction | null { return this.predictor ? this.predictor.ask(P) : predict(P); }
+  /** Whether something on the screen is still being worked out: pump the predictor and draw again. */
+  busy(): boolean { return !!this.predictor && [this.currentParams(), this.previewParams()].some(P => !predicted(P)); }
   statRows(P: Params): StatRow[] {
-    const c = statsOf(P);
-    const txt = [this.speedStr(c.top), (c.t100 ? c.t100.toFixed(1) : '--') + ' s 0-100', '', '', c.nos ? c.nos.toFixed(1) + ' s' : 'none'];
-    return c.rows.map((r, i) => ({ ...r, txt: txt[i] }));
+    const { top, bars } = statsOf(P), T = this.times(P), mph = this.units() === 'mph', time = T && (mph ? T.t60 : T.t100);
+    return [
+      { n: this.say('stat.top'), v: bars.top, txt: mph ? Math.round(top / 3.6 / MPH) + ' mph' : Math.round(top) + ' km/h' },
+      { n: this.say('stat.acceleration'), v: T && clamp((9.5 - (T.t100 ?? 12)) / (9.5 - 2.5), 0, 1), txt: (T ? time?.toFixed(1) ?? '--' : '…') + (mph ? ' s 0–60 mph' : ' s 0–100 km/h') },
+      { n: this.say('stat.handling'), v: bars.handling, txt: '' }, { n: this.say('stat.braking'), v: bars.braking, txt: '' }, { n: this.say('stat.nitrous'), v: bars.nitrous, txt: P.nos.cap ? P.nos.cap.toFixed(1) + ' s' : this.say('stat.none') },
+    ];
+  }
+  /** The times of the car as it is, and with the part or the tuning being looked at (`changed`). One that is still being worked out is null: never the last one's. */
+  slip(): { now: Prediction | null; next: Prediction | null; changed: boolean } {
+    const Pn = this.currentParams(), Pp = this.previewParams(), changed = Pn !== Pp, now = this.times(Pn); return { now, next: changed ? this.times(Pp) : null, changed };
+  }
+  /** The slip line by line, in the chosen units. */
+  slipRows(): SlipRow[] {
+    const { now, next, changed } = this.slip(), cell = (l: Line, p: Prediction | null): string | null => { if (!p) return '…'; const v = l.of(p); return v === null ? null : l.txt(v); };
+    return SLIP[this.units()].map(l => {
+      const row: SlipRow = { k: l.k, main: !!l.main, now: cell(l, now), better: 0 }; if (!changed) return row; row.next = cell(l, next);
+      if (now && next && row.now !== row.next) { const worst = l.more ? -Infinity : Infinity, a = l.of(now) ?? worst, b = l.of(next) ?? worst; row.better = (b < a) === !l.more ? 1 : -1; } return row;
+    });
   }
   /** Night Tuner's renderStats as data: header, hp line, and per bar the 12 segments of now vs preview. */
   stats(): { title: string; changed: boolean; hp: number; hpRpm: number; mass: number; drive: string; bars: { n: string; txt: string; segs: ('on' | 'up' | 'down' | '')[] }[]; Pn: Params; Pp: Params } {
-    const Pn = this.currentParams(), Pp = this.previewParams(), now = this.statRows(Pn), pv = this.statRows(Pp), s = statsOf(Pp).s;
+    const Pn = this.currentParams(), Pp = this.previewParams(), now = this.statRows(Pn), pv = this.statRows(Pp), s = statsOf(Pp);
     return {
-      title: this.dynoPanel() ? 'Dyno' : 'Performance', changed: Pn !== Pp, hp: s.hp, hpRpm: s.hpRpm, mass: Math.round(Pp.mass), drive: Pp.drive, Pn, Pp,
+      title: this.say(this.dynoPanel() ? 'stat.dyno' : 'stat.title'), changed: Pn !== Pp, hp: s.hp, hpRpm: s.hpRpm, mass: Math.round(Pp.mass - (this.ctx.car().driverKg ?? 0)), drive: Pp.drive, Pn, Pp,
       bars: now.map((b, i) => {
-        const a = Math.round(b.v * 12), c = Math.round(pv[i].v * 12), segs: ('on' | 'up' | 'down' | '')[] = [];
+        const n = b.v ?? pv[i].v ?? 0, a = Math.round(n * 12), c = Math.round((pv[i].v ?? n) * 12), segs: ('on' | 'up' | 'down' | '')[] = []; // (no gain and no loss before both are known)
         for (let q = 0; q < 12; q++) segs.push(q < Math.min(a, c) ? 'on' : q < c ? 'up' : q < a ? 'down' : '');
         return { n: b.n, txt: pv[i].txt, segs };
       }),
@@ -303,7 +345,7 @@ export class GarageModel {
 
 /** Night Tuner's dyno chart: now (faint) and preview curves, hp and Nm, redline mark. MiCar colours. */
 export function drawDyno(c: HTMLCanvasElement, Pn: Params, Pp: Params): void {
-  const d = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1), W = c.clientWidth || 264, H = 150;
+  const d = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1), W = c.clientWidth || 264, H = c.clientHeight || 150;
   c.width = W * d; c.height = H * d;
   const g = c.getContext('2d'); if (!g) return;
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);

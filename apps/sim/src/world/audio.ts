@@ -23,6 +23,14 @@ export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; th
   return { rpm: V.rpm, throttle: V.thr, load: V.thr > 0 ? V.thr : -0.3 * V.rpm / V.P.redline, boost, cut };
 }
 
+/** What an electric car's motor is heard as: its pitch from its own revs, whatever the road does (a wheel that spins hurries it), and its
+ *  loudness from its work. Pulling is the loudest, giving power back to the battery is heard too, with an edge of its own, and coasting is
+ *  the quietest. `third`: the third oscillator's step above the first. */
+export function motorSound(V: Vehicle): { f: number; third: number; cutoff: number; gain: number } {
+  const pull = Math.max(0, V.mot), regen = Math.max(0, -V.mot), f = 52 + .035 * V.rpm * (1 + .35 * Math.max(V.spinF, V.spinR));
+  return { f, third: 3 + .5 * regen, cutoff: f * (2 + Math.abs(V.mot)), gain: Math.min(1, V.rpm / 1500) * (.018 + .055 * pull + .035 * regen) };
+}
+
 type Ctx = AudioContext;
 type Nodes = {
   master: GainNode; noise: AudioBuffer;
@@ -197,7 +205,7 @@ export class Audio {
       case 'horn': this.blip(392, .3, 'square', .06); this.blip(494, .3, 'square', .05); break;
       case 'shift': if (!this.electric) this.burst(.05, 3000, .06, 'highpass', after); break;
       case 'bov': if (!this.electric) this.burst(.25, 2500, .09, 'highpass', after); break;
-      case 'nosfire': this.burst(.3, 900, .08, 'bandpass', after); break;
+      case 'nosfire': if (!this.electric) this.burst(.3, 900, .08, 'bandpass', after); break;
     }
   }
 
@@ -218,11 +226,12 @@ export class Audio {
     // While the worklet loads (or on browsers without one), keep the firing pitch of this engine.
     // Explicit classic mode keeps the original three-oscillator patch.
     const engine = this.mode === 'model' ? this.facts?.engine : null;
-    const f = this.electric ? 52 + Math.min(100, Math.abs(sp)) * 9
+    const motor = this.electric ? motorSound(V) : null;
+    const f = motor ? motor.f
       : engine ? Math.max(16, V.rpm * engine.cylinders / (engine.layout === 'rotary' ? 60 : 120)) : 28 + V.rpm / 60 * 1.6;
-    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * (this.electric ? 2 : .5), t, .02); A.e3.frequency.setTargetAtTime(f * (this.electric ? 3 : 1.51), t, .02);
-    A.ef.frequency.setTargetAtTime(this.electric ? f * (2 + V.thr) : 300 + V.thr * 1800 + V.rpm * .25, t, .04);
-    const driveGain = this.electric ? Math.min(1, Math.abs(sp) / 4) * (.018 + .055 * V.thr)
+    A.e1.frequency.setTargetAtTime(f, t, .02); A.e2.frequency.setTargetAtTime(f * (motor ? 2 : .5), t, .02); A.e3.frequency.setTargetAtTime(f * (motor ? motor.third : 1.51), t, .02);
+    A.ef.frequency.setTargetAtTime(motor ? motor.cutoff : 300 + V.thr * 1800 + V.rpm * .25, t, .04);
+    const driveGain = motor ? motor.gain
       : (.07 + V.thr * .09) * (V.shift > 0 ? .45 : 1) * (V.blown ? .2 : 1);
     A.eg.gain.setTargetAtTime(model || this.muted ? 0 : driveGain, t, .03);
     const tb = V.P.turbo;

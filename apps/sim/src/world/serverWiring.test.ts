@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io as connect, type Socket } from 'socket.io-client';
 import { signMagic, signSession } from './accounts';
-import { EVENTS, freshStrip, stageOf } from './data';
+import { EVENTS, STOCK_CFG, TUNE_DEF, freshStrip, stageOf, withV } from './data';
 import { partPrice } from './payout';
 import { rulesStamp } from './rules';
 import { TRACKS, routeFor } from './strip/district';
@@ -28,6 +28,8 @@ const BAY = 'acct-bay';
 const JUNK = 'acct-junk';
 const CASH = 'acct-cash';
 const BEST = 'acct-best';
+const EV = 'acct-ev';
+const EV_LINK = 'acct-ev-link';
 const TESTER = 'wiring-tester-key'; // a throwaway tester key for this child process, not a real secret
 let child: ChildProcess;
 let dir: string;
@@ -58,6 +60,9 @@ beforeAll(async () => {
   const bay = { name: 'Bay', money: 5000, octane: 0, stamps: [], strip: freshStrip(), inventory: [bayCar, hailCar] };
   const junk = { name: 'Junk', money: 100, octane: 0, stamps: [], strip: freshStrip(), inventory: [null, 'x', { ...hailCar, id: 'car-junk-ok' }] };
   const cash = { name: 'Cash', money: 900, octane: 0, stamps: [], strip: freshStrip(), inventory: [{ ...bayCar, id: 'car-cash', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] };
+  // Accounts with an electric car that was sold a turbo and nitrous when it still drove with an engine, and a wing.
+  const evCfg = [['perf.turbo', 2], ['perf.nos', 1], ['spoiler', 1]].reduce((c, [k, v]) => withV(c, k as string, v), STOCK_CFG);
+  const ev = (id: string) => ({ name: 'Volt', money: 9000, octane: 0, stamps: [], strip: { ...freshStrip(), rep: 5000, cars: { [id]: { cfg: evCfg, tune: TUNE_DEF, owned: ['perf.turbo=1', 'perf.turbo=2', 'perf.nos=1', 'spoiler=1'] } } }, inventory: [{ ...bayCar, id, make: 'Tezla', model: 'Modell 3', year: 2024, condition: 100, mechanicCondition: 100, activeRepairs: [] }] });
   // The auction's one car, saved so the dealer test does not depend on the random market: two faults on two different parts.
   const auctionCar = { ...bayCar, id: 'car-auction', condition: 90, bodyCondition: 100, mechanicCondition: 80, buyPrice: 3000, activeRepairs: [
     { id: 'a1', name: 'Worn Brake Pads', partName: 'Brake Pad Set', type: 'mechanic', cost: 250, conditionImpact: 10 },
@@ -66,6 +71,8 @@ beforeAll(async () => {
     [JUNK]: { id: JUNK, identities: [{ kind: 'email', email: 'junk@example.com' }], player: junk, createdAt: 1 },
     [CASH]: { id: CASH, identities: [{ kind: 'email', email: 'cash@example.com' }], player: cash, createdAt: 1 },
     [BEST]: { id: BEST, identities: [{ kind: 'email', email: 'best@example.com' }], player: { ...cash, name: 'Best', strip: { ...freshStrip(), best: { harbour_drift: 52.4 } }, inventory: [{ ...bayCar, id: 'car-best', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] }, createdAt: 1 },
+    [EV]: { id: EV, identities: [{ kind: 'email', email: 'ev@example.com' }], player: ev('car-ev'), createdAt: 1 },
+    [EV_LINK]: { id: EV_LINK, identities: [{ kind: 'email', email: 'ev-link@example.com' }], player: ev('car-ev-link'), createdAt: 1 },
     [ACCOUNT]: { id: ACCOUNT, identities: [{ kind: 'email', email: 'saved@example.com' }], player: saved, createdAt: 1 },
     [BAY]: { id: BAY, identities: [{ kind: 'email', email: 'bay@example.com' }], player: bay, createdAt: 1 },
   } }));
@@ -500,6 +507,26 @@ describe('server wiring', () => {
     expect(p.partsInventory[first.partName]).toBe(0);
     expect(p.inventory.find((c: any) => c.id === 'car-auction').activeRepairs).toEqual([]);
     await close(d);
+  }, 30_000);
+  const cost = (key: string, v: number): number => { const q = partPrice(key, v, 5); return q.ok ? q.price : NaN; }, back = cost('perf.turbo', 1) + cost('perf.turbo', 2) + cost('perf.nos', 1); // what the two electric cars were sold
+  it('an electric car is paid back once for the parts that do nothing for it, and sold none of them again', async () => {
+    const session = signSession(EV, Date.now(), SECRET);
+    const s = client(), told = next<any>(s, 'parts_refunded'), si = await join(s, { mode: 'session', session }), id = si.id, me = si.state.players[id]; expect((await told).amount).toBe(back);
+    expect(me.money).toBe(9000 + back); expect(me.strip.cars['car-ev'].cfg.perf).toMatchObject({ turbo: 0, nos: 0 }); expect(me.strip.cars['car-ev'].cfg.spoiler).toBe(1); expect(me.strip.cars['car-ev'].owned).toEqual(['spoiler=1']);
+    const refused = async (event: string, msg: object) => { const d = next<any>(s, 'strip_denied'), u = mineAfter(s, id); s.emit(event, msg); expect(await d, event).toEqual({ reason: 'That part does not fit an electric car.', code: 'part.notElectric' }); const p = await u; expect(p.money, event).toBe(9000 + back); expect(p.strip.cars['car-ev'].cfg.perf, event).toMatchObject({ turbo: 0, trans: 0, nos: 0 }); expect(p.strip.cars['car-ev'].owned, event).toEqual(['spoiler=1']); };
+    await refused('strip_buy_part', { carId: 'car-ev', key: 'perf.turbo', v: 1, price: cost('perf.turbo', 1) }); await refused('strip_equip', { carId: 'car-ev', key: 'perf.trans', v: 1 });
+    await refused('bay_order', { carId: 'car-ev', door: 'garage', lines: [{ kind: 'install', key: 'perf.nos', v: 1 }, { kind: 'install', key: 'perf.tires', v: 1 }], quote: cost('perf.nos', 1) + cost('perf.tires', 1) });
+    const bought = mineAfter(s, id, p => p.strip.cars['car-ev'].cfg.perf.tires === 1); s.emit('strip_buy_part', { carId: 'car-ev', key: 'perf.tires', v: 1, price: cost('perf.tires', 1) }); expect((await bought).money).toBe(9000 + back - cost('perf.tires', 1)); await close(s);
+    const again = client(); let twice = false; again.on('parts_refunded', () => { twice = true; }); const ai = await join(again, { mode: 'session', session }); await new Promise(r => setTimeout(r, 200)); expect(twice).toBe(false); expect(ai.state.players[ai.id].money).toBe(9000 + back - cost('perf.tires', 1)); await close(again);
+  }, 30_000);
+  it('a guest who signs in to such an account is paid back as well, once, and the tab that is signed in is told', async () => {
+    const g = client(), gi = await join(g, { mode: 'guest', name: 'VoltGame' }), sent = next(g, 'link_sent'); g.emit('request_link', { email: 'ev-link@example.com' }); await sent;
+    const mailTab = client(); await join(mailTab, { mode: 'guest', name: 'VoltMail' }); const heard: string[] = []; g.onAny((event: string) => { heard.push(event); });
+    const linked = next<any>(g, 'account_linked'), told = next<any>(g, 'parts_refunded'), shown = mineAfter(g, gi.id, p => p.accountId === EV_LINK), other = quiet(mailTab, 'parts_refunded', 1500);
+    mailTab.emit('link_account', { magic: linkFor('ev-link@example.com'), target: 'requester' });
+    expect((await told).amount).toBe(back); expect(await other).toBe(true); expect(heard.indexOf('account_linked')).toBeLessThan(heard.indexOf('parts_refunded')); const me = await shown, session = (await linked).session;
+    expect(me.money).toBe(9000 + back); expect(me.strip.cars['car-ev-link'].cfg.perf).toMatchObject({ turbo: 0, nos: 0 }); expect(me.strip.cars['car-ev-link'].owned).toEqual(['spoiler=1']); await close(g, mailTab);
+    const again = client(), twice = quiet(again, 'parts_refunded', 1500), ai = await join(again, { mode: 'session', session }); expect(await twice).toBe(true); expect(ai.state.players[ai.id].money).toBe(9000 + back); await close(again);
   }, 30_000);
   it('a rental takes no order', async () => {
     const g = client(), gi = await join(g, { mode: 'guest', name: 'BayGuest' }), rental = await rentOne(g, gi.id);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GarageModel, lenOf } from './garage';
-import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
+import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, specFor, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
 import { awardFor } from './prizes';
-import type { Tune } from './physics';
+import type { Tune, VehicleSpec } from './physics';
+import { MPH, Predictor, predict, predicted } from './predict';
 
 // Array#at is ES2022 (the app targets ES2020); Node runs it, the brief's tests use it.
 declare global { interface Array<T> { at(index: number): T | undefined } }
@@ -10,11 +11,11 @@ declare global { interface Array<T> { at(index: number): T | undefined } }
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
 /** A GarageModel over an in-memory car, recording what it buys, tunes and toasts. */
-function model({ money = 5000, stage = 1 }: { money?: number; stage?: number }) {
+function model({ money = 5000, stage = 1, spec = ARCHETYPES.sedan, driverKg, opts = {}, lang = 'en' }: { money?: number; stage?: number; spec?: VehicleSpec; driverKg?: number; opts?: Record<string, unknown>; lang?: 'en' | 'es' }) {
   let cash = money;
   const state = { cfg: clone(STOCK_CFG) as CarCfg, tune: clone(TUNE_DEF) as Tune, owned: [] as string[] };
   const bought: [string, unknown, number][] = [], tuned: Tune[] = [], toasts: { text: string; bad: boolean }[] = [];
-  const car = () => ({ id: 'c1', spec: ARCHETYPES.sedan, state });
+  const car = () => ({ id: 'c1', spec, driverKg, state });
   const g = new GarageModel({
     money: () => cash, stage: () => stage, car,
     cars: () => [{ id: 'c1', name: 'Test car' }],
@@ -22,7 +23,7 @@ function model({ money = 5000, stage = 1 }: { money?: number; stage?: number }) 
     equip: (key, v) => { state.cfg = withV(state.cfg, key, v as PartValue); },
     tune: (t) => { tuned.push(clone(t)); state.tune = clone(t); },
     toast: (text, bad) => { toasts.push({ text, bad: !!bad }); },
-    sfx: () => {},
+    sfx: () => {}, getOpt: (k) => opts[k], lang: () => lang,
   });
   /** Walk the menus by id: a row whose `to` or `cat` is the id, from the current menu. */
   const enterPath = (ids: string[]) => {
@@ -96,4 +97,76 @@ describe('the quick races', () => {
     const ids = g.rowIds(), rows = g.rows();
     for (const e of EVENTS.filter(x => x.stage <= 2)) expect(JSON.stringify(rows[ids.indexOf(e.id)]), e.id).toContain('$' + awardFor(e, 1, 2, style).cash.toLocaleString('en-US') + '"');
   });
+});
+
+describe('what the Garage says a car does', () => {
+  const mustang = specFor({ make: 'Ford', model: 'Mustang', bodyStyle: 'sports', year: 2024 }), bar = (g: ReturnType<typeof model>, n: string) => g.stats().bars.find(b => b.n === n)!;
+  /** Works the times out as the page does, a slice at a time, on a clock that counts the looks at it. */
+  const paced = (g: ReturnType<typeof model>) => { const P = g.predictor = new Predictor(); let clock = 0; const now = (): number => clock++; return { P, now, finish: (): void => { let n = 0; while (g.busy() && n++ < 500) P.pump(2, now); expect(g.busy()).toBe(false); } }; };
+  it('is what the road does, and the time names its speed in the chosen units', () => {
+    const opts: Record<string, unknown> = { units: 'mph' }, g = model({ spec: mustang, opts }), p = predict(g.currentParams());
+    expect(bar(g, 'Acceleration').txt).toBe(p.t60!.toFixed(1) + ' s 0–60 mph'); expect(bar(g, 'Top speed').txt).toBe(Math.round(p.topMs / MPH) + ' mph'); expect(g.stats()).toMatchObject({ hp: Math.round(p.hp), drive: 'RWD', mass: Math.round(mustang.mass) }); expect(g.stats().hpRpm % 100).toBe(0);
+    const mph = bar(g, 'Acceleration').segs; opts.units = 'kmh'; expect(bar(g, 'Acceleration').txt).toBe(p.t100!.toFixed(1) + ' s 0–100 km/h'); expect(bar(g, 'Top speed').txt).toBe(Math.round(p.topMs * 3.6) + ' km/h'); expect(bar(g, 'Acceleration').segs).toEqual(mph);
+    expect(g.stats().bars.map(b => b.n)).toEqual(['Top speed', 'Acceleration', 'Handling', 'Braking', 'Nitrous']);
+  });
+  it('weighs the car and not the driver the road puts in it', () => { expect(model({ spec: mustang, driverKg: 75 }).stats().mass).toBe(Math.round(3866 * .45359237)); expect(model({ spec: mustang }).stats().mass).toBe(Math.round(mustang.mass)); });
+  it('says it in Spanish too', () => {
+    const g = model({ spec: { ...mustang }, stage: 3, lang: 'es' }); expect(g.stats().title).toBe('Rendimiento'); expect(g.stats().bars.map(b => b.n)).toEqual(['Vel. máxima', 'Aceleración', 'Manejo', 'Frenado', 'Nitro']); expect(bar(g, 'Nitro').txt).toBe('no tiene');
+    g.enterPath(['perf', 'dyno']); expect(g.stats().title).toBe('Dinamómetro');
+  });
+  it('says so when a car never gets to that speed', () => { const g = model({ spec: { ...mustang, vmax: 20 } }); expect(bar(g, 'Acceleration').txt).toBe('-- s 0–60 mph'); expect(g.slipRows().find(r => r.k === 'slip.quarter')!.now).toMatch(/s$/); expect(g.slipRows().find(r => r.k === 'slip.z60')!.now).toBeNull();
+    const slow = model({ spec: { ...mustang, vmax: 5 }, stage: 3 }); slow.enterPath(['perf', 'perf.ecu']); slow.select(1); for (const r of slow.slipRows().filter(x => !x.k.includes('stop'))) expect(r, r.k).toMatchObject({ now: null, better: 1 }); // (the ECU lifts the limiter)
+  });
+  it('shows a slip for the car as it is and one with the part being looked at', () => {
+    const g = model({ spec: mustang, stage: 3 }); g.enterPath(['perf', 'perf.turbo']); expect(g.slip()).toMatchObject({ next: null, changed: false }); g.select(3); const s = g.slip(); expect(s.changed).toBe(true);
+    expect(s.now).toEqual(predict(g.currentParams())); expect(s.next!.slip!.quarter).toBeLessThan(s.now!.slip!.quarter - .2); expect(s.next!.slip!.trapMph).toBeGreaterThan(s.now!.slip!.trapMph + 3);
+    const rows = g.slipRows(), row = (k: string) => rows.find(r => r.k === k)!; expect(rows.map(r => r.k)).toEqual(['slip.z60', 'slip.sixty', 'slip.eighth', 'slip.quarter', 'slip.trap', 'slip.roll5070', 'slip.stop60']); expect(rows.filter(r => r.main).map(r => r.k)).toEqual(['slip.z60', 'slip.quarter', 'slip.stop60']);
+    expect(row('slip.quarter')).toMatchObject({ now: s.now!.slip!.quarter.toFixed(2) + ' s', next: s.next!.slip!.quarter.toFixed(2) + ' s', better: 1 }); expect(row('slip.trap')).toMatchObject({ now: Math.round(s.now!.slip!.trapMph) + ' mph', better: 1 }); expect(row('slip.stop60')).toMatchObject({ now: Math.round(s.now!.stop60Ft) + ' ft', better: 0 });
+    g.back(); expect(g.slip()).toMatchObject({ next: null, changed: false }); expect(g.slipRows().every(r => r.next === undefined && r.better === 0)).toBe(true);
+  });
+  it('gives the slip in km/h and metres to those who drive in them', () => {
+    const g = model({ spec: mustang, opts: { units: 'kmh' } }), p = predict(g.currentParams()), rows = g.slipRows(); expect(rows.map(r => r.k)).toEqual(['slip.z100', 'slip.sixty', 'slip.eighth', 'slip.quarter', 'slip.trap', 'slip.roll80120', 'slip.stop100']);
+    expect(rows.map(r => r.now)).toEqual([p.t100!.toFixed(2) + ' s', p.slip!.sixty.toFixed(2) + ' s', p.slip!.eighth.toFixed(2) + ' s', p.slip!.quarter.toFixed(2) + ' s', Math.round(p.slip!.trapMph * MPH * 3.6) + ' km/h', p.roll80120!.toFixed(2) + ' s', Math.round(p.stop100M) + ' m']);
+  });
+  it('is worked out a little at a time, and an older answer is never shown for a newer question', () => {
+    const g = model({ spec: { ...mustang }, stage: 3 }), { P, now, finish } = paced(g);
+    expect(bar(g, 'Acceleration').txt).toBe('… s 0–60 mph'); expect(bar(g, 'Top speed').txt).toMatch(/^\d+ mph$/); expect(g.stats().hp).toBe(480); expect(g.busy()).toBe(true); expect(g.slipRows().every(r => r.now === '…' && r.next === undefined)).toBe(true); expect(P.pump(2, now)).toBe(true); finish();
+    const own = predict(g.currentParams()); expect(bar(g, 'Acceleration').txt).toBe(own.t60!.toFixed(1) + ' s 0–60 mph'); const lit = bar(g, 'Acceleration').segs;
+    g.enterPath(['perf', 'perf.engine']); g.select(3); g.stats(); g.slip(); finish(); const one = g.slip().next!; expect(one).toEqual(predict(g.previewParams()));
+    g.select(2); expect(predicted(g.previewParams())).toBeNull(); expect(g.slip()).toMatchObject({ changed: true, next: null }); expect(g.slip().now).toEqual(own); expect(bar(g, 'Acceleration').txt).toBe('… s 0–60 mph'); expect(bar(g, 'Acceleration').segs).toEqual(lit); // the car as it is, and nothing of the part before
+    for (const r of g.slipRows()) { expect(r.next, r.k).toBe('…'); expect(r.now, r.k).toBeTruthy(); expect(r.better, r.k).toBe(0); }
+    g.select(1); g.stats(); g.slip(); g.select(2); g.stats(); g.slip(); finish(); expect(g.slip().next).toEqual(predict(g.previewParams())); expect(g.slip().next).not.toEqual(one);
+  });
+  it('keeps the times of the car as it is, however many settings are tried on it', () => {
+    const g = model({ spec: { ...mustang }, stage: 3 }), { finish } = paced(g); g.stats(); g.slip(); finish(); const own = g.slipRows().map(r => r.now), lit = bar(g, 'Acceleration').segs;
+    g.enterPath(['perf', 'dyno']); g.select(g.rowIds().indexOf('steer'));
+    for (let n = 1; n <= 30; n++) { g.adjust(n % 20 < 10 ? 1 : -1); expect(g.slipRows().map(r => r.now), 'setting ' + n).toEqual(own); expect(bar(g, 'Acceleration').segs, 'setting ' + n).toEqual(lit); finish(); }
+  });
+  it('shows no gain and no loss before it knows both sides', () => {
+    const g = model({ spec: { ...mustang }, stage: 3 }), { P, now, finish } = paced(g); g.enterPath(['perf', 'perf.tires']); g.select(3); g.stats(); g.slip();
+    let n = 0; while (!predicted(g.previewParams()) && n++ < 500) P.pump(2, now); expect(predicted(g.currentParams()), 'the part being looked at is worked out first').toBeNull();
+    const early = bar(g, 'Acceleration').segs; expect(early).toContain('on'); expect(early).not.toContain('up'); expect(early).not.toContain('down');
+    finish(); const both = bar(g, 'Acceleration').segs; expect(both).toContain('up'); expect(both.filter(x => x).length).toBe(early.filter(x => x).length);
+  });
+});
+
+describe('the Garage and an electric car', () => {
+  const ev = specFor({ make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 });
+  it('says which parts do not fit it, and sells none of them', () => {
+    const g = model({ spec: ev, money: 1e6, stage: 5 });
+    for (const part of ['turbo', 'trans', 'nos']) {
+      g.enterPath(['perf', 'perf.' + part]); expect(g.rows().map(r => r.status!.text)).toEqual(['Equipped', ...Array(3).fill('Does not fit an electric car')]); expect(g.rows()[1].status!.tone).toBe('lock');
+      for (const tier of [1, 2, 3]) { g.select(tier); expect(g.stats().changed, 'nothing to preview').toBe(false); expect(g.slip().changed).toBe(false); g.activate(); expect(g.toasts.at(-1)).toEqual({ text: 'Does not fit an electric car', bad: true }); } g.back(); g.back();
+    }
+    expect(g.bought).toEqual([]); g.enterPath(['perf', 'perf.tires']); g.select(2); g.activate(); expect(g.bought).toHaveLength(1);
+  });
+  it('says so in Spanish too', () => { const g = model({ spec: ev, lang: 'es' }); g.enterPath(['perf', 'perf.turbo']); expect(g.rows()[2].status!.text).toBe('No es compatible con un auto eléctrico'); });
+  it('calls its engine a motor and its ECU software, and does not offer the tuning that turns nothing', () => {
+    const g = model({ spec: ev, stage: 3 }), petrol = model({ stage: 3 }); g.enterPath(['perf']); petrol.enterPath(['perf']);
+    const label = (m: typeof g, id: string) => m.rows()[m.rowIds().indexOf(id)]; expect(label(g, 'perf.engine').label).toBe('Motor and inverter'); expect(label(g, 'perf.ecu').label).toBe('Power software'); expect(label(petrol, 'perf.engine').label).toBe('Engine'); expect(label(g, 'perf.nos').status!.text).toBe('Does not fit an electric car'); expect(label(petrol, 'perf.nos').status!.text).toBe('Stock');
+    g.enterPath(['perf.ecu']); expect(g.title()).toBe('Power software'); g.select(1); expect(g.desc()).toBe('More torque from the same motor, and no speed limiter.'); g.back();
+    g.enterPath(['dyno']); petrol.enterPath(['dyno']); expect(g.rowIds()).toEqual(['aero', 'bias', 'ride', 'stiff', 'steer']); expect(petrol.rowIds()).toHaveLength(8);
+    g.select(1); expect(g.desc()).toMatch(/Rear bias/); g.adjust(1); g.adjust(1); expect(g.previewTune()).toMatchObject({ bias: .2, turbo: 0, nitrous: 0, aero: 0 }); g.move(-1); g.move(-1); expect(g.rowIds()[g.sel()]).toBe('steer');
+  });
+  it('makes it quicker with a better motor', () => { const g = model({ spec: ev, stage: 3 }); g.enterPath(['perf', 'perf.engine']); g.select(3); const s = g.slip(); expect(s.next!.t60!).toBeLessThan(s.now!.t60!); expect(g.stats().hp).toBeGreaterThan(430); });
 });

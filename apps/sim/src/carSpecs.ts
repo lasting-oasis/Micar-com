@@ -88,5 +88,7 @@ export function modelKey(car: { make?: string; model?: string }): string | null 
 }
 export const hasModelSpec = (car: { make?: string; model?: string }): boolean => modelKey(car) !== null;
 
-/** "2.5L I4 · 203 hp · 0–60 7.6s" */
-export const specLine = (s: CarSpec) => `${s.engine} · ${s.hp} hp · 0–60 ${s.zeroToSixty.toFixed(1)}s`;
+/** "0–60 mph 7.6 s": a time to a speed means nothing without its unit. */
+export const sixtyText = (s: CarSpec) => `0–60 mph ${s.zeroToSixty.toFixed(1)} s`;
+/** "2.5L I4 · 203 hp · 0–60 mph 7.6 s" */
+export const specLine = (s: CarSpec) => `${s.engine} · ${s.hp} hp · ${sixtyText(s)}`;

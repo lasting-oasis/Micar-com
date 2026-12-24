@@ -30,6 +30,8 @@ const TabLoading = () => (
 );
 import { LIBRARY_BOOKS } from './libraryData';
 import { getCarSpec, specLine } from './carSpecs';
+import { panelSpecOf } from './world/vehicle';
+import { panelLine } from './world/vehicleWords';
 import { CardStats } from './world/CardStatsPanel';
 
 
@@ -1853,20 +1855,23 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
   // The driven car as a primitive key, so state broadcasts don't re-render the HUD
   const drivingKey = useGameStore(s => {
     const c = s.drivingCarId && s.playerId ? s.gameState?.players?.[s.playerId]?.inventory.find(x => x.id === s.drivingCarId) : null;
-    return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}` : '';
+    return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}|${c.rental ? 1 : ''}|${c.testCar ? 1 : ''}` : '';
   });
   const driveNotice = useGameStore(s => s.driveNotice);
+  const goodNotice = useGameStore(s => s.goodNotice);
   const inStrip = useDriveUi(s => s.district === 'strip');
-  const { refuel, clearDriveNotice } = useGameStore.getState();
+  const inLobby = useDriveUi(s => s.lobby);
+  const { refuel, clearDriveNotice, clearGoodNotice } = useGameStore.getState();
 
   useEffect(() => { if (driveNotice) { const t = setTimeout(() => clearDriveNotice(), 3200); return () => clearTimeout(t); } }, [driveNotice, clearDriveNotice]);
+  useEffect(() => { if (goodNotice) { const t = setTimeout(() => clearGoodNotice(), 9000); return () => clearTimeout(t); } }, [goodNotice, clearGoodNotice]); // it comes while the world is still loading
 
   // the car panel starts as a small fuel pill; a tap opens the full card (name, specs, speed) and another closes it
   const [carOpen, setCarOpen] = useState(() => { try { return localStorage.getItem('micar.carPanel') === 'open'; } catch { return false; } });
   const toggleCar = () => setCarOpen(o => { try { localStorage.setItem('micar.carPanel', o ? 'closed' : 'open'); } catch { /* storage blocked */ } return !o; });
   const fuel = drivingFuel ?? 100;
-  const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle] = drivingKey.split('|'); return { year, make, model, bodyStyle }; })() : null;
-  const drivingSpec = drivingCar ? getCarSpec(drivingCar) : null;
+  const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle, rental, testCar] = drivingKey.split('|'); return { year: Number(year), make, model, bodyStyle, rental: !!rental, testCar: !!testCar }; })() : null;
+  const drivingSpec = drivingCar ? panelSpecOf(drivingCar) : null; // what it drives as, not what a dealer's list says
   const fuelColor = fuel > 50 ? '#22c55e' : fuel > 20 ? '#eab308' : '#ef4444';
   const stranded = drivingCarId && fuel <= 2;
   // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
@@ -1890,7 +1895,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
                 <div className="flex items-end justify-between gap-2 mb-1.5">
                   <div className="min-w-0">
                     <div className="text-[11px] font-bold text-white truncate">{drivingCar.year} {drivingCar.make} {drivingCar.model}</div>
-                    <div className="text-[9px] text-gray-400 truncate">{specLine(drivingSpec!)}</div>
+                    <div className="text-[9px] leading-tight text-gray-400">{panelLine(drivingSpec!, lang)}</div>
                   </div>
                   <div className="text-right shrink-0 leading-none">
                     <span className="text-xl font-black font-mono tabular-nums text-white">{drivingSpeed}</span>
@@ -1928,6 +1933,15 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
       {driveNotice && (
         <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[980] pointer-events-none">
           <div className="bg-red-600/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-2xl">{driveNotice}</div>
+        </div>
+      )}
+      {/* Good news, said once: over the lobby's cards and the account panel, which open just as it comes. At the foot of a phone, however it is held;
+          left of the counter (340 px, 80 from the right edge) wherever that stands at the side */}
+      {goodNotice && (
+        <div role="status" className={`fixed z-[1050] pointer-events-none w-max -translate-x-1/2 ${inLobby
+          ? 'left-1/2 bottom-4 max-w-[calc(100vw-32px)] md:bottom-auto md:top-36 md:left-[calc(50vw-210px)] md:max-w-[calc(100vw-452px)] [@media(max-height:480px)]:top-auto [@media(max-height:480px)]:bottom-4 [@media(max-height:480px)]:left-[max(88px,calc(50vw-210px))] [@media(max-height:480px)]:max-w-[max(160px,calc(100vw-452px))]'
+          : 'left-1/2 top-36 max-w-[calc(100vw-32px)]'}`}>
+          <div className="bg-emerald-600/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-2xl">{goodNotice}</div>
         </div>
       )}
     </>

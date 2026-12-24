@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Hud, REFUSED_MS, gpsReached, fmtT, nearPolyline, nosColour, type HudState } from './hud';
 import { carParams, makeVehicle, resetVehicle } from './physics';
-import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF } from './data';
+import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { makeAI } from './strip/ai';
 import { buildRoute } from './strip/routes';
 import { Splits, cutsOf } from './strip/splits';
@@ -85,6 +85,24 @@ describe('Hud', () => {
     }
   });
 
+  describe('an electric car, which has one gear', () => {
+    const spec = specFor({ make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 }), motor = () => { const V = makeVehicle(carParams(spec, STOCK_CFG.perf, TUNE_DEF)); V.u = 0; V.rpm = V.P.redline * .95; return V; }, GREEN = 'rgba(140,255,90,.35)';
+    it('says D on all three gauges, and R going backwards', () => {
+      for (const event of [null, lapRace(), dragRace()]) { const V = motor(), said = (gear: number) => { V.gear = gear; return [...inks({ PV: V, event }).text.keys()]; }; expect(said(1)).toContain('D'); expect(said(1)).not.toContain('R'); expect(said(-1)).toContain('R'); expect(said(-1)).not.toContain('D'); }
+    });
+    it('is never told to shift; on a drag strip it is still told how to change lane, in the visitor\'s language', () => {
+      for (const event of [null, lapRace(), dragRace()]) expect([...inks({ PV: motor(), event }).text.keys()].filter(t => /shift/i.test(t))).toEqual([]);
+      const says = (PV: HudState['PV'], lang: 'en' | 'es') => { const s = inks({ PV, event: dragRace(), lang }); return { line: [...s.text.keys()].find(t => t.includes('← →')), green: s.colours.includes(GREEN) }; }, engine = state().PV;
+      expect(says(motor(), 'en')).toEqual({ line: '← → CHANGE LANE', green: false }); expect(says(motor(), 'es')).toEqual({ line: '← → OTRO CARRIL', green: false });
+      expect(says(engine, 'en')).toEqual({ line: 'SHIFT IN THE GREEN · ← → CHANGE LANE', green: true }); expect(says(engine, 'es')).toEqual({ line: 'CAMBIE EN LO VERDE · ← → OTRO CARRIL', green: true });
+    });
+    it('its gauges have room for the numbers of a motor that turns three times as fast', () => {
+      for (const event of [null, dragRace()]) {
+        const numbers = (PV: HudState['PV']) => { PV.u = 200; return [...inks({ PV, event }).text.keys()].filter(t => /^\d{1,2}$/.test(t) && +t !== PV.gear).map(Number); }, ev = numbers(motor()); // (the speed has three digits here)
+        expect(Math.max(...ev)).toBeGreaterThanOrEqual(18); expect(ev.length).toBeLessThanOrEqual(11); expect(numbers(state().PV)).toEqual(expect.arrayContaining([0, 2, 3, 4, 5, 6, 7]));
+      }
+    });
+  });
   it('a lap race draws the tower and timer, not the cash', () => {
     const { canvas, texts } = stubCanvas(), hud = new Hud(canvas);
     const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true);

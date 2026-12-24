@@ -1,7 +1,7 @@
 import { adoptRuns } from './world/ghostStore';
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
-import { getLang } from './i18n';
+import { getLang, t, type Lang } from './i18n';
 import { GameState, ChatMessage } from './types.js';
 import { carState, freshStrip, okey, withV, type PartValue, type StripRecord } from './world/data';
 import type { Tune } from './world/physics';
@@ -31,6 +31,13 @@ export type Caps = { google: boolean; googleClientId: string | null; magic: bool
 export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX, runs: false, practice: false };
 /** Whether an init is for another account than the one the store had (by id; no account on both sides is the same). */
 export const accountChanged = (before?: { id?: string } | null, after?: { id?: string } | null): boolean => (before?.id ?? null) !== (after?.id ?? null);
+/** Why the server refused something, in the visitor's language: by the code it sent when this page has words for it, else by its sentence (strings/server.ts). */
+export const deniedText = (d: { reason?: unknown; code?: unknown } | null | undefined, lang: Lang): string => {
+  const said = typeof d?.code === 'string' ? t(lang, d.code) : ''; // (t gives a key it has no words for back as it is)
+  return said && said !== d?.code ? said : heard(lang, typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.');
+};
+/** What to say about parts the server took back and paid for; null when it paid nothing. */
+export const refundText = (amount: unknown, lang: Lang): string | null => typeof amount === 'number' && amount > 0 ? t(lang, 'part.refunded').replace('{amount}', '$' + Math.round(amount).toLocaleString('en-US')) : null;
 export type LinkPayload = { google?: string; magic?: string; confirmReplace?: boolean; target?: 'requester' | 'here' };
 
 // The signed-in session token lives in localStorage; every access is in a try/catch (blocked storage = guest only).
@@ -150,6 +157,9 @@ interface StoreState {
   // A short notice over the driving HUD (e.g. a refuel the bank refused)
   driveNotice: string | null;
   clearDriveNotice: () => void;
+  // Good news beside it: money paid back for parts that no longer fit a car
+  goodNotice: string | null;
+  clearGoodNotice: () => void;
   activeInspectionCarId: string | null;
   activeInspectionShopType: 'mechanic' | 'body' | null;
   openInspectionModal: (carId: string, shopType: 'mechanic' | 'body') => void;
@@ -386,6 +396,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
   driveNotice: null,
   clearDriveNotice: () => set({ driveNotice: null }),
+  goodNotice: null,
+  clearGoodNotice: () => set({ goodNotice: null }),
   activeInspectionCarId: null,
   activeInspectionShopType: null,
   openInspectionModal: (carId, shopType) => set({ activeInspectionCarId: carId, activeInspectionShopType: shopType }),
@@ -505,7 +517,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     set({ socket: null, superseded: false, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
       // Per-session prompts and modal state: left set, they reappear in the next
       // session (the gate keypad at spawn).
-      myWorldPos: null, drivingFuel: null, drivingSpeed: 0, gatePrompt: false, activeInteraction: null, driveNotice: null,
+      myWorldPos: null, drivingFuel: null, drivingSpeed: 0, gatePrompt: false, activeInteraction: null, driveNotice: null, goodNotice: null,
       activeInspectionCarId: null, activeInspectionShopType: null, isBankModalOpen: false, isInsuranceModalOpen: false,
       strip: null, octane: 0, garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null });
     forgetRace();
@@ -608,10 +620,11 @@ export const useGameStore = create<StoreState>((set, get) => ({
     });
     socket.on('time_update', (timeOfDay) => set({ timeOfDay }));
     socket.on('refuel_denied', () => set({ driveNotice: heard(getLang(), 'Not enough cash to refuel.') }));
-    socket.on('strip_denied', (d: { reason?: string }) => {
+    socket.on('parts_refunded', (d: { amount?: number }) => set({ goodNotice: refundText(d?.amount, getLang()) }));
+    socket.on('strip_denied', (d: { reason?: string; code?: string }) => {
         const card = useDriveUi.getState().results; // a refused run pays nothing: its card stops saying what it would
         if (card?.pays && !card.practice) useDriveUi.setState({ results: { ...card, pays: 0 } });
-        set({ driveNotice: heard(getLang(), d?.reason || 'The Strip refused that.'), orderPending: false });
+        set({ driveNotice: deniedText(d, getLang()), orderPending: false });
     });
     socket.on('bay_result', (d: { order?: unknown }) => set(isWorkOrder(d?.order) ? { lastOrder: d.order, orderPending: false } : { orderPending: false }));
     // The server's answer to finish_event / finish_outrun (Task 11): what the run paid

@@ -8,7 +8,7 @@
 // raceLayout places them around the car panel and the touch controls.
 // raceView is the pure view model; drawRaceHud only paints it on the HUD canvas. No React, nothing kept between frames.
 import { clamp } from './physics';
-import { fmtT, justRefused, kmhOf, nosColour, spdNum, spdUnit, type HudState } from './hud';
+import { fmtT, gearText, justRefused, kmhOf, nosColour, spdNum, spdUnit, type HudState } from './hud';
 import { usesLights } from './strip/lights';
 import { SECTORS, type SectorMark } from './strip/timing';
 import { countBegun } from './strip/events';
@@ -24,7 +24,7 @@ export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
     shift: 'SHIFT', driftScore: 'DRIFT SCORE', pos: 'POS', to2nd: 'to 2nd', toLeader: 'to leader', outrun: 'OUTRUN', perfect: 'PERFECT SHIFT', green: 'SHIFT IN THE GREEN', laneKeys: '← → CHANGE LANE', laneTouch: 'WHEEL: LANES', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
   es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
     checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA',
-    shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → CAMBIA DE CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
+    shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → OTRO CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
 export type TowerRow = { pos: number; name: string; color: string; me: boolean; gap: string };
 export type RaceView = {
@@ -237,7 +237,7 @@ export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t:
   }
   hx.textBaseline = 'alphabetic';
   hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
-  hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), dx + dw / 2, dy + dh - (small ? 12 : 16));
+  hx.fillText(gearText(PV), dx + dw / 2, dy + dh - (small ? 12 : 16));
   hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
   hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
   if (withBars) drawBars(hx, s, t, dx + 12, dy + dh - 34, 62, 18);

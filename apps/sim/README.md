@@ -44,6 +44,21 @@ pnpm --filter @micar/sim lab csv drive.json out.csv     # the same drive as a ta
 - **A new suite.** Export `suite` (`lab/suite.ts`) from a file in `lab/suites/`: `about` is the question, `run(full)` returns rows and checks. `LabWorld` (`lab/race.ts`) is a race without a screen, `Pilot` (`lab/pilot.ts`) a driver who follows the route at a set share of the car's grip.
 - **Tests.** `lab/*.test.ts`, and `e2e/lab.smoke.mjs`: a race recorded in Chromium must be the same race when the lab runs it.
 
+## A car's figures
+
+A car is one car wherever it is asked for: on the road, on a panel, in the Garage and to the ear. `resolveVehicle` (`src/world/vehicle.ts`) gives the one answer, from the best that is known of it:
+
+1. a rental or a tester's fleet car: `FLEET_SPECS` (`src/world/data.ts`);
+2. a researched car, in its own model years: `src/world/vehicleRecords.ts`;
+3. one of the 36 models with a row of listed figures: `src/carSpecs.ts`;
+4. a researched car of another year, with every figure marked an estimate;
+5. its body style, with a motor when that model was electric that year. Its panel says "Typical sedan", not the model's name.
+
+- **Fitted, not typed.** A listing gives a 0-60, not what the tyres did for it. `src/world/fit.ts` finds that, and `pnpm --filter @micar/sim vehicles` writes it to `src/world/vehicles.json`. Run it after changing a figure (`--check` only says whether it is needed; `--all` makes every row again, after a change to the physics). A test fails until it has been run.
+- **A researched car.** Every figure stands beside the source it was seen in. What a figure may be called (measured, manufacturer, derived, estimated) follows from the kind of its source and cannot be typed in. `read` names the figures whose page somebody has opened and found them on. It is empty for all five cars: their figures were read in the excerpts a web search shows. After checking a page, add its figures to `read`.
+- **Two sets of numbers.** The Garage's panel says what the car does here, with whatever is fitted to it. The published figures stand under that in a line of their own (`src/world/vehicleWords.ts`), because a word such as "measured" is only true of them.
+- **The proof.** The 0-60, the stop and the skidpad of a researched car's test are fitted; its quarter mile is not, so it shows whether the rest is right. `pnpm --filter @micar/sim lab records` prints them side by side.
+
 ## Challenge a friend
 
 A race between people, started from a link. The design, and what was built differently, is in `docs/superpowers/specs/2026-11-12-challenge-a-friend-design.md`.

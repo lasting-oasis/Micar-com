@@ -1,6 +1,6 @@
 /* What a Strip run pays, and the checks the server makes before paying it.
    Pure (no I/O): the server calls these on its own player records; applyPayout mutates the Player it is given. */
-import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
+import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, getV, okey, pruneStrip, stageOf, visualRating, withV, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
 import { OUTRUN_ID, awardFor } from './prizes';
 import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
 import { rulesStamp } from './rules';
@@ -8,7 +8,8 @@ import { TOO_EARLY } from './settle';
 import { routeFor } from './strip/district';
 import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
-import type { Player } from '../types';
+import { NOT_ELECTRIC, partFits, resolveVehicle } from './vehicle';
+import type { Car, Player } from '../types';
 
 export type FinishMsg = { eventId: string; pos: number; time: number | null; score: number; failed: boolean };
 /** `key`: the page's own name for the run (settle.ts); `car`, `style`: its car's name and style rating as it entered. */
@@ -150,6 +151,21 @@ export function partPrice(key: string, v: PartValue, stage: number): { ok: true;
   if (!it) return { ok: false, reason: 'Unknown part.' };
   if ((it.stage ?? 1) > stage) return { ok: false, reason: `Needs stage ${it.stage}.` };
   return { ok: true, price: it.p };
+}
+
+/** Why this part cannot go on this car, or null when it can: `code` is what the page has words for in the visitor's language, `reason` what a page loaded before there was one shows. */
+export type Unfit = { reason: string; code: string };
+export const unfitFor = (car: Car, key: string, v: PartValue): Unfit | null => partFits(resolveVehicle(car).power, key, v) ? null : { reason: 'That part does not fit an electric car.', code: 'part.notElectric' };
+
+/** Takes the parts that do nothing for this car off it and pays their catalogue price back: electric cars used to drive with an engine, and were sold turbos, gearboxes and nitrous. Gives back what it paid; asked again, there is nothing left to pay for. */
+export function refundUnfit(player: Player, car: Car): number {
+  const c = player.strip?.cars?.[car.id]; if (!c?.cfg?.perf || !Array.isArray(c.owned)) return 0; let paid = 0;
+  for (const key of NOT_ELECTRIC) for (const { v, p } of CATS[key].items) {
+    if (!unfitFor(car, key, v)) continue; const fitted = getV(c.cfg, key) === v, owned = c.owned.includes(okey(key, v)); if (!fitted && !owned) continue;
+    paid += p; c.owned = c.owned.filter(o => o !== okey(key, v)); if (fitted) c.cfg = withV(c.cfg, key, 0);
+  }
+  player.money += paid; if (paid && player.balanceSheet) { player.balanceSheet.totalIncome += paid; player.balanceSheet.lastTickIncome += paid; }
+  return paid;
 }
 
 /** Each slider clamped to -1..1 in 0.1 steps; anything missing or not a number is 0. */

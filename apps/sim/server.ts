@@ -8,7 +8,7 @@ import path from 'node:path';
 import { GameState, Car, Player, FractionalVehicle, FUEL_PRICE_PER_UNIT } from './src/types.js';
 import { EVENTS, carState, freshStrip, getV, isOwned, okey, stageOf, visualRating, withV, type PartValue } from './src/world/data.js';
 import { raceCapS, readFinish } from './src/world/raceResult.js';
-import { applyPayout, runOf, clampTune, ensureStrip, eventDistance, outrunEvent, partPrice, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, type EventEntry } from './src/world/payout.js';
+import { applyPayout, runOf, clampTune, ensureStrip, eventDistance, outrunEvent, partPrice, refundUnfit, unfitFor, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, type EventEntry } from './src/world/payout.js';
 import { MECHANIC_LIB, BODY_LIB } from './src/constants.js';
 import { CAR_CATALOG } from './src/carCatalog.js';
 import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrder } from './src/bay/order.js';
@@ -1210,13 +1210,20 @@ io.on('connection', (socket) => {
         if (isVisitor(sender) && !VISITOR_EVENTS.has(event)) { socket.emit('strip_denied', { reason: VISITOR_DENIED }); return; }
         next();
     });
-    const deny = (reason: string) => socket.emit('strip_denied', { reason });
+    /** `code`: what the page has words for in the visitor's language (strings/garage.ts); `reason` is what a page without them shows. */
+    const deny = (reason: string, code?: string) => socket.emit('strip_denied', code ? { reason, code } : { reason });
     /** The player's car for a dealer action (sell, repair, inspect, borrow against, fractionalize, scrap...); a rental
      *  is refused (strip_denied) and comes back undefined, so the handler does nothing. */
     const dealerCar = (player: Player, carId: unknown): Car | undefined => {
         const car = player.inventory.find(c => c.id === carId);
         if (car && isRental(car)) { deny(RENTAL_DENIED); return undefined; }
         return car;
+    };
+    /** A saved player is back: parts bought for an electric car that do nothing for a motor are taken off and paid back, once, and the page is told. */
+    const settleParts = (player: Player, to: { emit: (event: string, msg: { amount: number }) => unknown }): number => {
+        const amount = player.inventory.reduce((n, car) => n + (car && typeof car === 'object' ? refundUnfit(player, car) : 0), 0); // (a saved inventory can hold junk)
+        if (amount) { persistAccount(player); setImmediate(() => to.emit('parts_refunded', { amount })); } // after the state it comes with
+        return amount;
     };
 
     /** A name as it was typed: every other page draws it, on the map, over a car and in the chat, so it is text and short, whoever sends it. */
@@ -1231,6 +1238,7 @@ io.on('connection', (socket) => {
           explainAll(p);
           p.accountId = account.id;
           p.guest = false;
+          settleParts(p, socket);
       } else if (back?.guest) { applyRecord(p, back.guest.rec); if (back.guest.tester) p.tester = true; }
       else if (tester) grantTester(p);
       gameState.players[socket.id] = p;
@@ -1583,10 +1591,12 @@ io.on('connection', (socket) => {
       const player = gameState.players[socket.id];
       if (!player) return;
       if (!ownsCar(player, carId) || typeof key !== 'string' || (typeof v !== 'string' && typeof v !== 'number')) { deny('That part is not for sale.'); broadcastState(io, gameState); return; }
-      if (!dealerCar(player, carId)) { broadcastState(io, gameState); return; } // a rental stays stock
+      const car = dealerCar(player, carId);
+      if (!car) { broadcastState(io, gameState); return; } // a rental stays stock
       const rec = stripOf(player), c = carState(rec, carId);
-      const q = partPrice(key, v as PartValue, stageOf(rec.rep));
+      const q = partPrice(key, v as PartValue, stageOf(rec.rep)), unfit = unfitFor(car, key, v);
       if (!q.ok) { deny(q.reason); broadcastState(io, gameState); return; }
+      if (unfit) { deny(unfit.reason, unfit.code); broadcastState(io, gameState); return; }
       if (!isOwned(c.cfg, c.owned, key, v)) { // owned already (bought, fitted or free): no charge, just fit it
           if (price !== q.price) { deny('The price changed. Try again.'); broadcastState(io, gameState); return; }
           if (player.money < q.price) { deny('Not enough cash for that part.'); broadcastState(io, gameState); return; }
@@ -1605,11 +1615,13 @@ io.on('connection', (socket) => {
       const player = gameState.players[socket.id];
       if (!player) return;
       if (!ownsCar(player, carId) || typeof key !== 'string' || (typeof v !== 'string' && typeof v !== 'number')) return;
-      if (!dealerCar(player, carId)) { broadcastState(io, gameState); return; } // a rental stays stock
+      const car = dealerCar(player, carId);
+      if (!car) { broadcastState(io, gameState); return; } // a rental stays stock
       const rec = stripOf(player), c = carState(rec, carId);
       // only a part the car owns, or a free one in the catalog (isOwned: free, fitted, or bought)
-      const q = partPrice(key, v, stageOf(rec.rep)); // the stage applies to free parts too
+      const q = partPrice(key, v, stageOf(rec.rep)), unfit = unfitFor(car, key, v); // the stage applies to free parts too
       if (!q.ok) { deny(q.reason); broadcastState(io, gameState); return; }
+      if (unfit) { deny(unfit.reason, unfit.code); broadcastState(io, gameState); return; }
       if (!isOwned(c.cfg, c.owned, key, v)) { deny('Buy that part first.'); broadcastState(io, gameState); return; }
       if (getV(c.cfg, key) === v) return;
       c.cfg = withV(c.cfg, key, v);
@@ -1640,7 +1652,7 @@ io.on('connection', (socket) => {
       const ctx: OrderCtx = { car, build: c, style: 'sedan', stage: stageOf(rec.rep), partsInventory: player.partsInventory, hasMechanic: !!player.employees?.mechanic };
       const q = quoteOrder(ctx, lines);
       const refused = q.lines.find(l => l.status !== 'ok');
-      if (refused) { deny(refused.reason ?? 'That order is not valid.'); broadcastState(io, gameState); return; }
+      if (refused) { deny(refused.reason ?? 'That order is not valid.', refused.code); broadcastState(io, gameState); return; }
       if (quote !== q.total) { deny('The price changed. Try again.'); broadcastState(io, gameState); return; }
       if (q.total > 0 && player.money < q.total) { deny('Not enough cash for this order.'); broadcastState(io, gameState); return; }
       // the label is built before anything changes: a trade-in's make comes from the client and may be anything
@@ -1967,6 +1979,7 @@ io.on('connection', (socket) => {
       player.guest = false;
       if (!replaced) { const runs = guestRuns.get(targetId), live = activeEvents.get(targetId); if (runs) account.runs = runs; if (live) holdRun(player, live); } // the guest's results, and the race they are in, are the account's now
       guestRuns.delete(targetId);
+      settleParts(player, target);
       if (identity.kind === 'email') linkRequests.delete(identity.email);
       persistAccount(player);
       console.log('account linked:', targetId, identity.kind, replaced ? 'existing' : 'new', elsewhere ? '(from another tab)' : '');

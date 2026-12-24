@@ -87,6 +87,11 @@ export function justRefused(s: Pick<HudState, 'now' | 'refusedAt'>): boolean {
 /** the nitrous bar's colour: bright while it pushes, dim once the bottle ran out, until it can fire again */
 export function nosColour(V: Vehicle): string { return V.nosDry ? DIM : V.nosOn ? ACCENT_HI : ACCENT; }
 
+/** what the gear reads: R going backwards, D in a car with one gear (an electric one), else its number */
+export const gearText = (V: Vehicle): string => V.gear === -1 ? 'R' : V.P.gears.length === 1 ? 'D' : String(V.gear);
+/** how far apart a rev counter's numbers stand: a motor turns so fast that one for every thousand would run together */
+const revStep = (maxR: number): number => maxR > 12000 ? 2000 : 1000;
+
 export const kmhOf = (V: Vehicle): number => Math.abs(V.u) * 3.6;
 export const spdNum = (kmh: number, units: 'kmh' | 'mph'): number => Math.round(units === 'mph' ? kmh * .6214 : kmh);
 export const spdUnit = (units: 'kmh' | 'mph'): string => units === 'mph' ? 'MPH' : 'KM/H';
@@ -171,7 +176,7 @@ export class Hud {
     const phone = small && !!s.touch; // a phone has the dash in every mode, not the dial
     const txt = HUD_TXT[s.lang ?? 'en'];
     const page: Page = { W: HW, H: HH + this.offT, top: this.offT, insT, insB }, ctl: Touch = { sticks: !!s.sticks, gears: !!s.gears, nos: s.holds ? !!s.holds[0] : P0.nos.cap > 0 && a?.type !== 'streetx', drift: s.holds ? !!s.holds[1] : a?.type !== 'drag', left: s.leftHanded }, hand = <T extends Box>(b: T): T => s.leftHanded ? { ...b, x: HW - b.x - b.w } : b; // the left-handed layout is the mirror image
-    const R = small ? 56 : 100, cx = HW - R - (small ? 20 : 40), cy = HH - R - (small ? 22 : 34) - insB, P = PV.P, red = P.redline, maxR = Math.ceil((red + 800) / 1000) * 1000;
+    const R = small ? 56 : 100, cx = HW - R - (small ? 20 : 40), cy = HH - R - (small ? 22 : 34) - insB, P = PV.P, red = P.redline, maxR = Math.ceil((red + 800) / 1000) * 1000, rev = revStep(maxR);
     if (phone && !rv && a?.type !== 'drag') { const d = hand(dashBox(page, ctl)); hx.save(); drawDash(hx, s, { ...d, y: d.y - this.offT }, txt, true); hx.restore(); }
     else if (!(a && a.type === 'drag') && !rv) {
       hx.save(); hx.translate(cx, cy);
@@ -181,8 +186,8 @@ export class Hud {
       if (P.nos.cap > 0) { hx.strokeStyle = nosColour(PV); hx.shadowColor = ACCENT; hx.shadowBlur = PV.nosOn ? 16 : PV.nosDry ? 0 : 6; hx.beginPath(); hx.arc(0, 0, R + 6, a0, a0 + (a1 - a0) * (PV.nos / P.nos.cap)); hx.stroke(); hx.shadowBlur = 0; }
       hx.lineWidth = R * .1; hx.strokeStyle = 'rgba(255,60,80,.7)'; hx.beginPath(); hx.arc(0, 0, R * .86, ang(red), ang(maxR)); hx.stroke();
       hx.font = Fo.tick; hx.textAlign = 'center'; hx.textBaseline = 'middle';
-      for (let v = 0; v <= maxR; v += 500) {
-        const an = ang(v), big = v % 1000 === 0; const r1 = R * (big ? .72 : .78);
+      for (let v = 0; v <= maxR; v += rev / 2) {
+        const an = ang(v), big = v % rev === 0; const r1 = R * (big ? .72 : .78);
         hx.strokeStyle = v >= red ? RED : INK; hx.lineWidth = big ? 3 : 1.5; hx.beginPath(); hx.moveTo(Math.cos(an) * r1, Math.sin(an) * r1); hx.lineTo(Math.cos(an) * R * .86, Math.sin(an) * R * .86); hx.stroke();
         if (big) { hx.fillStyle = v >= red ? RED : INK; hx.fillText(String(v / 1000), Math.cos(an) * R * .56, Math.sin(an) * R * .56); }
       }
@@ -190,7 +195,7 @@ export class Hud {
       hx.fillStyle = '#0e1217'; hx.beginPath(); hx.arc(0, 0, R * .1, 0, 7); hx.fill();
       hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.textBaseline = 'alphabetic'; hx.font = Fo.speed; hx.fillText(String(spdNum(kmh, units)), 0, R * .6);
       hx.font = Fo.unit; hx.fillStyle = DIM; hx.fillText(spdUnit(units), 0, R * .78);
-      hx.font = Fo.gear; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), 0, -R * .2);
+      hx.font = Fo.gear; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(gearText(PV), 0, -R * .2);
       if (P.turbo) { hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(-R * .4, R * .88, R * .8, 5); hx.fillStyle = BLUE; hx.fillRect(-R * .4, R * .88, R * .8 * PV.boost, 5); hx.fillStyle = DIM; hx.font = Fo.boost; hx.fillText(txt.boost, 0, R * .88 + 14); }
       hx.restore();
       if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = nosColour(PV); hx.textAlign = 'center'; hx.fillText(txt.nitrous, cx, cy - R - 24); }
@@ -266,17 +271,17 @@ export class Hud {
       panel(hx, x - 14, tb ? y - 28 : y - 54, w + 28, tb ? tb.h : 96); hx.textBaseline = 'alphabetic';
       const X = (r: number) => x + clamp(r / maxR, 0, 1) * w;
       hx.fillStyle = 'rgba(255,255,255,.1)'; hx.fillRect(x, y, w, 22);
-      hx.fillStyle = 'rgba(140,255,90,.35)'; hx.fillRect(X(red * .9), y, X(red + 150) - X(red * .9), 22);
+      const shifts = P.gears.length > 1; if (shifts) { hx.fillStyle = 'rgba(140,255,90,.35)'; hx.fillRect(X(red * .9), y, X(red + 150) - X(red * .9), 22); }
       hx.fillStyle = 'rgba(255,60,80,.45)'; hx.fillRect(X(red + 150), y, X(maxR) - X(red + 150), 22);
       const frac = PV.rpm / maxR; const grd = hx.createLinearGradient(x, 0, x + w, 0); grd.addColorStop(0, BLUE); grd.addColorStop(.7, ACCENT); grd.addColorStop(1, '#ff3b5c'); hx.fillStyle = grd; hx.fillRect(x, y + 4, w * clamp(frac, 0, 1), 14);
       hx.font = F_DRAG_T; hx.textAlign = 'center';
-      for (let r = 0; r <= maxR; r += 1000) { hx.fillStyle = INK; hx.fillRect(X(r), tb ? y : y - 6, 1.5, tb ? 24 : 34); hx.fillText(String(r / 1000), X(r), y + (tb ? 36 : 40)); }
-      const up = tb ? 6 : 14; hx.fillStyle = justRefused(s) ? RED : '#fff'; hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), x, y - up);
+      for (let r = 0; r <= maxR; r += rev) { hx.fillStyle = INK; hx.fillRect(X(r), tb ? y : y - 6, 1.5, tb ? 24 : 34); hx.fillText(String(r / 1000), X(r), y + (tb ? 36 : 40)); }
+      const up = tb ? 6 : 14; hx.fillStyle = justRefused(s) ? RED : '#fff'; hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(gearText(PV), x, y - up);
       hx.textAlign = 'right'; const u = tb ? spdUnit(units) : spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM'; hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(u, x + w, y - (tb ? up : 2));
       hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.fillStyle = '#fff'; hx.fillText(String(spdNum(kmh, units)), tb ? x + w - 30 : x + w, y - up);
       hx.textAlign = 'center'; hx.fillStyle = PV.perfectT > 0 ? '#8cff5a' : DIM; hx.font = F_DRAG_MSG; const rt = a.drag.slip.rt;
-      if (tb && lamps && rt == null) drawLamps(hx, lamps, HW / 2, y - 14, 8, 24); // a phone's tree, until the car leaves; then how late it left, and the two hints in turn
-      else hx.fillText(PV.perfectT > 0 ? txt.perfect : tb ? (rt != null && a.time - rt < 3 ? txt.reaction + ' ' + rt.toFixed(3) : rt != null && a.time - rt < 6 ? txt.laneTouch : txt.green) : txt.green + ' · ' + (s.byTouch ?? s.touch ? txt.laneTouch : txt.laneKeys), HW / 2, tb ? y - 9 : y - 20);
+      if (tb && lamps && rt == null) drawLamps(hx, lamps, HW / 2, y - 14, 8, 24); // a phone's tree, until the car leaves; then how late it left, and the two hints in turn (a car with one gear has nothing to shift)
+      else hx.fillText(PV.perfectT > 0 ? txt.perfect : tb ? (rt != null && a.time - rt < 3 ? txt.reaction + ' ' + rt.toFixed(3) : !shifts || rt != null && a.time - rt < 6 ? txt.laneTouch : txt.green) : (shifts ? txt.green + ' · ' : '') + (s.byTouch ?? s.touch ? txt.laneTouch : txt.laneKeys), HW / 2, tb ? y - 9 : y - 20);
       if (P.nos.cap > 0) { hx.fillStyle = 'rgba(255,210,63,.2)'; hx.fillRect(x, y + 30, w, 4); hx.fillStyle = nosColour(PV); hx.fillRect(x, y + 30, w * PV.nos / P.nos.cap, 4); }
       hx.textAlign = 'left';
     }

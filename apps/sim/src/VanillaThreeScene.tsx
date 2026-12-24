@@ -656,7 +656,7 @@ export function VanillaThreeScene() {
         // scene (world/strip/scene.ts) the car group is moved into.
         const W = WORLD_PER_M;
         let driver: Driver | null = null;
-        let driveSpec: { key: string; spec: VehicleSpec } | null = null; // specFor takes ~20 ms: once per car
+        let driveSpec: { key: string; spec: VehicleSpec } | null = null; // specFor gives a new copy each time: once per car
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
         const carFeel = new CarFeelAdapter(); // body lean/dip/lift, wheel overspin, tyre smoke, skid marks
@@ -726,7 +726,7 @@ export function VanillaThreeScene() {
         const specOf = (car: InvCar): VehicleSpec => {
             const key = `${car.id}|${car.make}|${car.model}|${car.year}|${styleOf(car)}|${!!car.rental}|${!!car.testCar}`;
             if (!driveSpec || driveSpec.key !== key) {
-                driveSpec = { key, spec: specFor({ make: car.make, model: car.model, bodyStyle: styleOf(car), rental: car.rental, testCar: car.testCar }) };
+                driveSpec = { key, spec: specFor(car) }; // the whole car: its year decides too
                 audio.setCar(drivingSoundFacts(car, styleOf(car), driveSpec.spec.redline));
             }
             return driveSpec.spec;
@@ -1333,7 +1333,7 @@ export function VanillaThreeScene() {
             if (prompt !== promptShown) { promptShown = prompt; useDriveUi.setState({ prompt }); }
             if (V.nosOn !== nosShown) { nosShown = V.nosOn; useDriveUi.setState({ nos: nosShown }); }
             const ui = useDriveUi.getState(), act = inStrip ? strip!.runner.active : null, live = !!act && act.state !== 'done', goal = act?.state === 'count' ? act.type : null; // over the line there is nothing left to restart or quit
-            const evType = act && !act.results ? act.type : null, gearsOn = manualNow(), mapOn = inStrip && strip!.mapOpen, hasNos = V.P.nos.cap > 0 && evType !== 'streetx'; // a Street X is run without nitrous
+            const evType = act && !act.results ? act.type : null, gearsOn = manualNow() && V.P.gears.length > 1, mapOn = inStrip && strip!.mapOpen, hasNos = V.P.nos.cap > 0 && evType !== 'streetx'; // a Street X is run without nitrous
             // a challenge: no restart in the pause menu; and on its grid before the count, the layer says who is ready
             const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act);
             const pausing = paused !== ui.paused, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses

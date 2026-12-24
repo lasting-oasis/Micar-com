@@ -4,8 +4,8 @@
 import type { PerfCfg, Tune, VehicleSpec } from './physics';
 import { fitCar, madeFrom, type VehicleRow } from './fit';
 import table from './vehicles.json';
-import { getCarSpec, hasModelSpec, modelKey, type CarSpec } from '../carSpecs';
-import { rowByGameName } from '../carModels';
+import { getCarSpec, modelKey, type CarSpec } from '../carSpecs';
+import { knownVehicles, resolveVehicle, type CarRef } from './vehicle';
 import type { TrackId } from './strip/district';
 import type { EventBest } from './bests';
 
@@ -192,8 +192,6 @@ export function visualRating(cfg: VisualCfg): number {
 }
 
 /* ---- specs from real cars ---- */
-const isStyle = (s: string | undefined): s is BodyStyle => !!s && s in ARCHETYPES;
-
 /** Per-body-style chassis: tire grip multiplier, and a taller centre of gravity for the tall bodies. */
 export const STYLE_CHASSIS: Record<BodyStyle, { gripMul: number; h?: number }> = {
   sports: { gripMul: 1.06 }, coupe: { gripMul: 1.02 }, sedan: { gripMul: 1.0 }, hatchback: { gripMul: 1.0 },
@@ -210,24 +208,8 @@ export function rowFor(car: { make?: string; model?: string }, style: BodyStyle,
   const name = modelKey(car), row = name ? ROWS[`${name}|${style}`] : undefined; return row && row.from === madeFrom(base, getCarSpec(car, style)) ? row : null;
 }
 
-const specCache = new Map<string, VehicleSpec>();
-/** Size of the specFor cache (tests). */
-export const specCacheSize = () => specCache.size;
+/** How many cars have been worked out (tests). */
+export const specCacheSize = (): number => knownVehicles();
 
-/** The body-style archetype with the style's grip and ride height, fitted to the real car's 0-60 and top speed when known (the fit runs on the chassis that drives). Fleet cars keep their authored specs. Cached per car type. */
-export function specFor(car: { make?: string; model?: string; bodyStyle?: string; rental?: boolean; testCar?: boolean }): VehicleSpec {
-  const fleet = car.rental || car.testCar ? FLEET_NAMES[`${car.make} ${car.model}`] : undefined; // a tester's fleet car is the fleet's car
-  if (fleet) return clone(FLEET_SPECS[fleet]);
-  const style: BodyStyle = isStyle(car.bodyStyle) ? car.bodyStyle : 'sedan';
-  const key = `${car.make}|${car.model}|${style}|${!!car.rental}`;
-  const hit = specCache.get(key);
-  if (hit) return clone(hit);
-  const base = chassisOf(style);
-  // (a finished model with no figures of its own (carModels.ts) drives on its style's, under its own name)
-  // Its row of the table; without one (its figures were changed and scripts/build-vehicles.ts not run) the same fit, now.
-  const row = rowFor(car, style, base), own = row ? { ...base, ...clone(row.spec) } : hasModelSpec(car) ? fitSpec(base, getCarSpec(car, style)) : null;
-  const out = own ? { ...own, name: `${car.make} ${car.model}` }
-    : rowByGameName(car.make, car.model) ? { ...base, name: `${car.make} ${car.model}` } : base;
-  specCache.set(key, out);
-  return clone(out);
-}
+/** The car a car drives as: vehicle.ts says which one that is, and this gives a copy of it to drive. The year tells a researched car from an older one of the same name. */
+export const specFor = (car: CarRef): VehicleSpec => clone(resolveVehicle(car).spec);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Audio, SFX_NAMES, STEP_SOUND, engineDrive, soundMode } from './audio';
+import { Audio, SFX_NAMES, STEP_SOUND, engineDrive, motorSound, soundMode, type SoundMode } from './audio';
 import { soundFactsFor } from '../sound/carSound';
 import type { SoundFacts } from '../sound/facts';
 import { carParams, makeVehicle, NO_INPUT } from './physics';
@@ -72,14 +72,14 @@ describe('engine sound model wiring', () => {
 
 describe('what a physics step did, heard at its own moment', () => {
   /** an output that keeps when each sound was started and how loud */
-  const listen = () => {
-    const started: number[] = [];
-    const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {}, exponentialRampToValueAtTime() {} });
+  const listen = (mode: SoundMode = 'classic') => {
+    const started: number[] = [], voices: { frequency: { value: number } }[] = [];
+    const param = () => ({ value: 0, setTargetAtTime(v: number) { this.value = v; }, setValueAtTime() {}, cancelScheduledValues() {}, exponentialRampToValueAtTime() {} });
     const mk = (extra: object = {}) => { const n = { connect: (d: unknown) => d, disconnect() {}, gain: param(), frequency: param(), Q: param(), type: '', ...extra }; return n; };
     const src = () => mk({ buffer: null, loop: false, start: (t?: number) => { if (t !== undefined) started.push(t); }, stop() {} });
-    class Ctx { state = 'running'; currentTime = 10; sampleRate = 48000; destination = {}; addEventListener() {} removeEventListener() {} resume() { return Promise.resolve(); } close() { return Promise.resolve(); } createBuffer() { return { getChannelData: () => new Float32Array(8) }; } createGain() { return mk(); } createBiquadFilter() { return mk(); } createOscillator() { return src(); } createBufferSource() { return src(); } }
+    class Ctx { state = 'running'; currentTime = 10; sampleRate = 48000; destination = {}; addEventListener() {} removeEventListener() {} resume() { return Promise.resolve(); } close() { return Promise.resolve(); } createBuffer() { return { getChannelData: () => new Float32Array(8) }; } createGain() { return mk(); } createBiquadFilter() { return mk(); } createOscillator() { const o = src(); voices.push(o); return o; } createBufferSource() { return src(); } }
     (globalThis as { AudioContext?: unknown }).AudioContext = Ctx;
-    const a = new Audio(); a.resume(); started.length = 0; return { a, started };
+    const a = new Audio(false, mode); a.resume(); started.length = 0; return { a, started, voices };
   };
   afterEach(() => { delete (globalThis as { AudioContext?: unknown }).AudioContext; });
   it('each kind of event has a sound the synth knows; a refused press has none', () => {
@@ -91,6 +91,16 @@ describe('what a physics step did, heard at its own moment', () => {
     try { for (const n of Object.values(STEP_SOUND)) { started.length = 0; a.sfx(n!, .01); a.sfx(n!, .06); expect(started, n).toEqual([10.01, 10.06]); } }
     finally { a.dispose(); }
   });
+  it('an electric car: its pitch is its motor\'s and its loudness what the motor does, slowing the car included', () => {
+    const V = makeVehicle(carParams(specFor({ make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 }), STOCK_CFG.perf, TUNE_DEF)), { a, voices } = listen('model'); a.setCar('electric');
+    const hear = (rpm: number, mot: number, sp = 20) => { V.rpm = rpm; V.mot = mot; a.engine(V, sp, true); return { pitch: voices[0].frequency.value, third: voices[2].frequency.value / voices[0].frequency.value, loud: a.levels()[0] }; };
+    try {
+      const slow = hear(4000, .5), fast = hear(8000, .5); expect(fast.pitch).toBeGreaterThan(slow.pitch * 1.5); expect(hear(8000, .5, 40).pitch).toBe(fast.pitch); expect(fast.pitch).toBe(motorSound(V).f);
+      const pull = hear(8000, 1), coast = hear(8000, 0), regen = hear(8000, -.5); expect(pull.loud).toBeGreaterThan(regen.loud * 1.3); expect(regen.loud).toBeGreaterThan(coast.loud * 1.5); expect(coast.loud).toBeGreaterThan(0); expect(regen.pitch).toBe(coast.pitch); expect(regen.third).toBeGreaterThan(coast.third + .1); expect(hear(0, 0).loud).toBe(0);
+      V.spinR = 1; expect(hear(8000, 1).pitch).toBeGreaterThan(pull.pitch * 1.2);
+    } finally { a.dispose(); }
+  });
+  it('an electric car makes no sound of an engine: no gear change, no turbo letting go, no nitrous', () => { const { a, started } = listen('model'); try { for (const n of ['shift', 'bov', 'nosfire']) { a.setCar('electric'); started.length = 0; a.sfx(n, .5); expect(started, n).toEqual([]); a.setCar(null); a.sfx(n, .5); expect(started, n).toEqual([10.5]); } } finally { a.dispose(); } });
 });
 
 // A stand-in for the browser's audio: nodes accept anything, and the context counts what matters here.

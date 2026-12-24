@@ -28,17 +28,7 @@ export const carColorHex = (c?: string) => {
     if (c === 'Rusted Scrap') return '#6e5446';
     return c || '#4b5563';
 };
-// Fallback body style for legacy/customer cars that have no bodyStyle set.
-export const deriveStyle = (model: string) => {
-    const m = (model || '').toLowerCase();
-    if (/f-150|silverado|tacoma|tundra|ranger|colorado|ridgeline|truck|pickup/.test(m)) return 'truck';
-    if (/rav4|cr-v|explorer|tahoe|x5|x3|pilot|equinox|escape|suv/.test(m)) return 'suv';
-    if (/mustang|camaro|corvette|supra|\bz4\b|sport/.test(m)) return 'sports';
-    if (/\bm4\b|4 series|coupe/.test(m)) return 'coupe';
-    if (/prius|\bfit\b|focus|hatch/.test(m)) return 'hatchback';
-    if (/sienna|odyssey|\bvan\b/.test(m)) return 'van';
-    return 'sedan';
-};
+export { deriveStyle } from '../world/vehicle';
 
 // ---------------------------------------------------------------------------------
 // Shared materials (one set for all cars)
