@@ -5,7 +5,7 @@ import { TRACKS, routeFor } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
-const DT = 1 / 120, V = 15, B = .4;
+const DT = 1 / 120, V = 18, B = .4;
 const at = (s: number, o: Partial<DriftSample> = {}): DriftSample => ({ s, u: V * Math.cos(B), vs: V, beta: B, hit: 0, moved: V * DT, ...o });
 /** a slide along the route from where the state is, `sec` seconds at V m/s */
 const slide = (D: ReturnType<typeof freshDrift>, sec: number, o: Partial<DriftSample> = {}, from = D.far) => { let s = from; for (let i = 0; i < Math.round(sec / DT); i++) { s += V * DT; stepDrift(D, at(s, o), DT); } return s; };
@@ -14,6 +14,13 @@ describe('drift points', () => {
   it('pay for ground gained along the route, by the angle and the chain', () => {
     const D = freshDrift(10); slide(D, 1); expect(D.cur).toBeCloseTo(12.24 * B * V, 6); expect(D.mult).toBe(1);
     slide(D, 1.6); expect(D.mult).toBe(2); expect(bankDrift(D)).toBe(Math.round(12.24 * B * V * 2.6) * 2); // 2.6 s: one more after 2.5
+  });
+  it('a metre pays in full from 58 km/h on, and less by the square of the speed below it: the slowest way round is never the best paid', () => {
+    const at1 = (v: number) => { const D = freshDrift(0); for (let s = v * DT; s < 60; s += v * DT) stepDrift(D, { s, u: v * Math.cos(B), vs: v, beta: B, hit: 0, moved: v * DT }, DT); return D.cur / D.far; };
+    expect(at1(30)).toBeCloseTo(12.24 * B, 6); expect(at1(16)).toBeCloseTo(12.24 * B, 6); expect(at1(8)).toBeCloseTo(12.24 * B / 4, 6);
+    // the same road, slid from end to end: a chain that grows by the second reaches its best in fewer metres when it is slow, and is still worth less
+    const whole = (v: number) => { const D = freshDrift(0); for (let s = v * DT; s < 900; s += v * DT) stepDrift(D, { s, u: v * Math.cos(B), vs: v, beta: B, hit: 0, moved: v * DT }, DT); bankDrift(D); return D.score; };
+    const by = [9, 11, 13, 16].map(whole); expect(by).toEqual([...by].sort((a, b) => a - b)); expect(whole(11) / whole(16)).toBeLessThan(.6);
   });
   it('the review\'s case: three seconds of slide on one spot is worth nothing, in either direction', () => {
     for (const u of [12, -12]) { const D = freshDrift(50); for (let i = 0; i < 360; i++) stepDrift(D, { s: 50, u, vs: 0, beta: .4, hit: 0, moved: Math.abs(u) * DT }, DT); expect([D.cur, D.score, D.mult]).toEqual([0, 0, 1]); } // 352.512 before

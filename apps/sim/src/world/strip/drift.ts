@@ -1,6 +1,6 @@
-/* The drift score (pure, metres). A slide earns by the ground it gains along the route, at its angle, times the chain's
-   multiplier; the same ground never pays twice, so neither a circle on the spot nor a way back is worth anything. The
-   player's car and the computer's are scored by the same function: a computer driver has a slide planned along the whole
+/* The drift score (pure, metres). A slide earns by the ground it gains along the route, at its angle and its speed, times
+   the chain's multiplier; the same ground never pays twice, so neither a circle on the spot nor a way back is worth
+   anything, and a crawl is worth less than a slide. The player's car and the computer's are scored by the same function: a computer driver has a slide planned along the whole
    route from the event, the stage and a seed, and gets what that slide is worth. */
 import { hashString, mulberry32 } from '@micar/engine';
 import { routePoint, type Route } from './routes';
@@ -16,8 +16,9 @@ export type DriftState = {
 /** One physics step of a slide: `s` metres along the route, `u` forward speed and `vs` speed along the route (m/s), `beta` the slip angle (rad), `hit` the hardest contact (m/s), `moved` metres driven. */
 export type DriftSample = { s: number; u: number; vs: number; beta: number; hit: number; moved: number };
 
-/** points for a metre gained at an angle of 1 rad; the least speed along the route (25 km/h) and the angles that count, rad */
-const RATE = 12.24, MIN_V = 25 / 3.6, MIN_ANG = .17, MAX_ANG = 1;
+/** points for a metre gained at an angle of 1 rad; the least speed along the route (25 km/h), the one from which a metre pays in full
+ *  (58 km/h; below it by the square of the speed: a chain grows by the second, so without that the slowest weave paid best), and the angles that count, rad */
+const RATE = 12.24, MIN_V = 25 / 3.6, FULL_V = 16, MIN_ANG = .17, MAX_ANG = 1;
 /** seconds without a slide after which a chain is banked, and its multiplier with it; seconds of sliding for one more on it, and the most */
 const HOLD = .7, GROW = 2.5, MAX_MULT = 6;
 /** contact (m/s) that earns nothing while it lasts, and that loses the chain; seconds without getting further after which the slide is over */
@@ -32,7 +33,7 @@ export function stepDrift(D: DriftState, p: DriftSample, dt: number): 'bank' | '
   D.stall = gain > 0 ? 0 : D.stall + dt;
   if (p.hit > CRASH) { const had = D.cur > 0; D.cur = 0; D.mult = 1; D.dT = 0; return had ? 'crash' : null; }
   const ang = Math.abs(p.beta);
-  if (p.u > 0 && p.vs > MIN_V && ang > MIN_ANG && p.hit <= TOUCH && D.stall < STALL) { D.cur += RATE * Math.min(ang, MAX_ANG) * gain; D.dT += dt; D.idle = 0; D.mult = 1 + Math.min(MAX_MULT - 1, Math.floor(D.dT / GROW)); return null; }
+  if (p.u > 0 && p.vs > MIN_V && ang > MIN_ANG && p.hit <= TOUCH && D.stall < STALL) { D.cur += RATE * Math.min(ang, MAX_ANG) * Math.min(1, (p.vs / FULL_V) ** 2) * gain; D.dT += dt; D.idle = 0; D.mult = 1 + Math.min(MAX_MULT - 1, Math.floor(D.dT / GROW)); return null; }
   D.idle += dt;
   return D.idle > HOLD && D.cur > 0 && bankDrift(D) >= 0 ? 'bank' : null;
 }
