@@ -37,6 +37,11 @@ jobs:
           BASE=http://localhost:3123/ node e2e/sound.smoke.mjs || status=$?
           # a challenge race: one link, two browsers, the same quarter mile at the same moment
           BASE=http://localhost:3123/ node e2e/challenge.smoke.mjs || status=$?
+          # a lap race's screen on a phone, held either way (upright in Spanish)
+          BASE=http://localhost:3123/ VIEW=phone node e2e/race.smoke.mjs || status=$?
+          BASE=http://localhost:3123/ VIEW=portrait node e2e/race.smoke.mjs || status=$?
+          # a whole visit by the keyboard, by a gamepad and by touch alone, without sound or shaking, in both languages (three of its six; all without ONLY)
+          BASE=http://localhost:3123/ ONLY=keys-en,pad-es,touch-es pnpm exec tsx e2e/session.smoke.ts || status=$?
           if [ "$status" != 0 ]; then echo "--- server log"; tail -50 "$RUNNER_TEMP/server.log"; fi
           exit $status
 
