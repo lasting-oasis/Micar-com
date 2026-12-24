@@ -463,7 +463,8 @@ export function nearEvent(PV: Vehicle, markers: { ev: EventDef; x: number; z: nu
   for (const m of markers) { if (m.ev.stage > stage) continue; if (Math.hypot(PV.x - m.x, PV.z - m.z) < 11) return m.ev; }
   return null;
 }
-export function nearRival(PV: Vehicle, ais: AI[]): AI | null {
-  for (const A of ais) { if (A.kind !== 'rival' || A.parked || A.cool > 0) continue; if (Math.hypot(PV.x - A.x, PV.z - A.z) < 32) return A; }
+/** The rival an outrun is offered with: within 32 m and going the player's way. One coming the other way is as far ahead as it takes to turn round. */
+export function nearRival(PV: { x: number; z: number; h: number }, ais: AI[]): AI | null {
+  for (const A of ais) { if (A.kind !== 'rival' || A.parked || A.cool > 0 || Math.cos(A.h - PV.h) <= 0) continue; if (Math.hypot(PV.x - A.x, PV.z - A.z) < 32) return A; }
   return null;
 }

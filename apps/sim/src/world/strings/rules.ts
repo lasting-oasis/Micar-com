@@ -3,9 +3,9 @@ import type { Entry } from './entry';
 /** How a race ends and what it shows: outcomes, results, drift points, outruns, drag slips, splits and ghosts. */
 export const RULES_STRINGS: Record<string, Entry> = {
   // the run against the driver's best (results.ts splitCard)
-  'split.title': { en: 'Against your best', es: 'Frente a su mejor marca' },
+  'split.title': { en: 'Against your best', es: 'Contra su mejor' },
   'split.sector': { en: 'Sector {n}', es: 'Sector {n}' },
-  'split.run': { en: 'Whole run', es: 'Carrera completa' },
+  'split.run': { en: 'Total', es: 'Total' },
   'split.now': { en: 'Now', es: 'Ahora' },
   'split.best': { en: 'Best', es: 'Mejor' },
   'split.diff': { en: 'Difference', es: 'Diferencia' },

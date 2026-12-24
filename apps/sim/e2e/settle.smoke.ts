@@ -39,6 +39,18 @@ try {
   const until = (js: string, ms = 90_000) => p.waitForFunction(js, undefined, { timeout: ms, polling: 50 });
   /** what this device keeps to send again */
   const held = () => p.evaluate(() => Object.keys(localStorage).filter(k => /run/i.test(k)).map(k => k + ' ' + localStorage.getItem(k)).join(' '));
+  /** The card as it stands, nothing scrolled: what it says of the run or the prize, and the way on, are on the screen, its title is not under the MiCar link. */
+  const card = async (says: string) => {
+    const r = await p.evaluate(t => { // (no function kept in a const here: tsx would wrap it in a helper the page does not have)
+      const menu = document.querySelector('[data-menu]')!, title = menu.querySelector('.text-market')!.getBoundingClientRect(), chip = [...document.querySelectorAll('a')].find(a => /^mi\s*car$/i.test(a.textContent!.trim()))?.getBoundingClientRect();
+      const [says, on] = [[...menu.querySelectorAll('[role=status], .text-market')].find(e => e.textContent!.includes(t)), menu.querySelector('[data-first]')].map(e => {
+        if (!e) return false; const b = e.getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight + .5 && !!at && (e.contains(at) || at.contains(e));
+      });
+      return { says, on, clear: !!chip && (title.left >= chip.right || title.top >= chip.bottom) };
+    }, says);
+    ok(r.says && r.on && r.clear, `all on the screen: what it says, the way on, and the title clear of the MiCar link ${JSON.stringify(r)}`);
+  };
   const shot = async (name: string) => { await p.screenshot({ path: `${OUT}settle-${name}-${LANG}.png` }); console.log('shot ' + name); };
 
   await p.goto(BASE + 'strip', { waitUntil: 'domcontentloaded' });
@@ -66,14 +78,14 @@ try {
   // 1. the server dies in the middle of the race
   await rent(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); await p.waitForTimeout(1500);
   const before = disk(); ok(before.open, 'the server knows of the run'); await server.kill();
-  await home(); await shows(said('res.held')); ok(true, `the card says: ${said('res.held')}`);
+  await home(); await shows(said('res.held')); ok(true, `the card says: ${said('res.held')}`); await card(said('res.held'));
   ok(/royal_drag/.test(await held()), 'the device keeps the result'); await shot('held');
 
   // 2. it comes back
   server = await up();
   await p.waitForFunction(t => !document.body.textContent?.includes(t) && /\+\$\d/.test(document.body.textContent ?? ''), said('res.held'), { timeout: 60_000 }); await p.waitForTimeout(1500);
   const paid = disk(); ok(paid.runs === 1 && !paid.open && paid.money > before.money, `the server is back and the run is paid: $${before.money} to $${paid.money}`);
-  ok(!/royal_drag/.test(await held()), 'the device has let go of it'); ok(await M<number>('money()') === paid.money, 'the page shows the same money'); await shot('paid');
+  ok(!/royal_drag/.test(await held()), 'the device has let go of it'); ok(await M<number>('money()') === paid.money, 'the page shows the same money'); await card('+$'); await shot('paid');
   await p.keyboard.press('Escape'); await until('!window.__micar.event()');
 
   // 3. a run started with no server
@@ -81,7 +93,7 @@ try {
   ok(await M<boolean>('startEvent("royal_drag")'), 'a run can be started with no server');
   await shows(said('res.noEntry')); ok(true, `and it says at once: ${said('res.noEntry')}`); await shot('start');
   await until("window.__micar.event()?.state === 'race'", 240_000); await home();
-  ok((await body()).includes(said('res.noEntry')), 'and again on the card'); await shot('noentry');
+  ok((await body()).includes(said('res.noEntry')), 'and again on the card'); await card(said('res.noEntry')); await shot('noentry');
   ok(!/royal_drag/.test(await held()), 'nothing is kept to be sent');
   server = await up(); await p.waitForTimeout(6000);
   const last = disk(); ok(last.runs === 1 && last.money === paid.money, `the server is back: still one run and $${last.money}`);

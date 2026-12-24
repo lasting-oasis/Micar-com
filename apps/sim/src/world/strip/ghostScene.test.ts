@@ -40,8 +40,10 @@ describe('the ghost in the scene', () => {
 describe('an outrun in the scene', () => {
   it('is offered beside a rival, marks its road and its finish, and leaves the rival on its way', () => {
     const { S, PV, won } = setup(), R = S.ais.find(A => A.kind === 'rival')!; for (let i = 0; i < 60; i++) S.update(1 / 60, true);
-    R.cool = 0; PV.x = R.x + Math.cos(R.h) * 4; PV.z = R.z - Math.sin(R.h) * 4; expect(S.promptText()).toBe('Enter · Outrun ' + R.name); expect(S.pressEnter()).toBe(true); const o = S.outrun!; expect(o.route.len).toBeGreaterThan(1500); expect(named(S, 'outrunRibbon')).toHaveLength(1); expect(S.hub!.cpMark.visible).toBe(true); expect(R.pace).toBeDefined();
-    let n = 0; while (S.outrun && n++ < 60 * 60) { PV.x += 1; PV.z += 1; PV.vx = PV.vz = 60; S.update(1 / 60, true); } // off across the open ground
-    expect(won).toEqual([false]); expect(S.outrun).toBeNull(); expect(named(S, 'outrunRibbon')).toEqual([]); expect(S.hub!.cpMark.visible).toBe(false); expect([R.vmax, R.acc, R.brk, R.pace, R.wander]).toEqual([16, 6, 8, undefined, true]); expect(R.cool).toBeGreaterThan(19); S.dispose();
+    for (const A of S.ais) A.cool = A === R ? 0 : 99; // (they start anywhere on the loop: only this one is asked)
+    PV.x = R.x + Math.cos(R.h) * 4; PV.z = R.z - Math.sin(R.h) * 4; PV.h = R.h + Math.PI; expect(S.promptText()).toBe(''); PV.h = R.h; expect(S.promptText()).toBe('Enter · Outrun ' + R.name); expect(S.pressEnter()).toBe(true); const o = S.outrun!; expect(o.route.len).toBeGreaterThan(1500); expect(named(S, 'outrunRibbon')).toHaveLength(1); expect(S.hub!.cpMark.visible).toBe(true); expect(R.pace).toBeDefined();
+    const d = Math.hypot(PV.x, PV.z), ux = PV.x / d, uz = PV.z / d; // straight out of the city: the agreed road goes round it, so the car never meets it again, wherever the rival was
+    let n = 0; while (S.outrun && n++ < 60 * 60) { PV.x += ux * 1.4; PV.z += uz * 1.4; PV.vx = ux * 84; PV.vz = uz * 84; S.update(1 / 60, true); }
+    expect([won, o.why]).toEqual([[false], 'route']); expect(S.outrun).toBeNull(); expect(named(S, 'outrunRibbon')).toEqual([]); expect(S.hub!.cpMark.visible).toBe(false); expect([R.vmax, R.acc, R.brk, R.pace, R.wander]).toEqual([16, 6, 8, undefined, true]); expect(R.cool).toBeGreaterThan(19); S.dispose();
   });
 });

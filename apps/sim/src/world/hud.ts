@@ -7,13 +7,13 @@
 import { clamp, type Vehicle } from './physics';
 import { EV_COL, type EventDef } from './data';
 import { cpPoint, routePoint, type Pt } from './strip/routes';
-import { backIn } from './strip/outrun';
+import { OUTRUN, backIn } from './strip/outrun';
 import { splitCue } from './strip/splits';
 import { t, type Lang } from '../i18n';
 import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
 import { HUD_TXT, drawDash, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
-import { cueY, dashBox, infoX, mirrored, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
+import { cueY, dashBox, infoX, mirrored, outrunBox, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
 import { bendCue, type BendCue } from './strip/bends';
 import { drawLabels, type Label } from './raceLabels';
 
@@ -126,6 +126,13 @@ export function nearPolyline(g: CanvasRenderingContext2D, pts: readonly (readonl
   else if (prevNear || near(pts[0])) { g.moveTo(pts[n - 1][0], pts[n - 1][1]); g.lineTo(pts[0][0], pts[0][1]); }
 }
 
+/** What leads the player in an outrun: a point 40 m on along the agreed road from where they are on it, and the metres left to its
+ *  finish; off the road (toGo null) the seconds left to get back. */
+const wayOf = (o: Outrun, lang: Lang = 'en'): { x: number; z: number; label: string; toGo: number | null } => {
+  const at = o.at ?? o.A.s, q = routePoint(o.route, Math.min(o.finish, at + 40)), back = backIn(o);
+  return { x: q.x, z: q.z, label: back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)), toGo: back === null ? Math.max(0, o.finish - at) : null };
+};
+
 export class Hud {
   private readonly hx: CanvasRenderingContext2D | null;
   private HW = 0; private HH = 0; private HD = 1;
@@ -215,12 +222,19 @@ export class Hud {
       }
       hx.textAlign = 'left';
     }
-    const barY = Math.max(ty + (small ? 4 : 10), (s.topInset ?? 0) + 14 - this.offT); // under the car panel
+    const barY = Math.max(ty + (small ? 4 : 10), s.topInset ? s.topInset + 22 - this.offT : 0); // 8 px under the car panel
     if (outrun) {
-      const g = clamp(outrun.gap / 300, -1, 1); const w = small ? 200 : 300, x = HW / 2 - w / 2, y = barY;
-      panel(hx, x - 8, y - 6, w + 16, 34); hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(x, y + 10, w, 8);
+      // the lead. On a phone the way is in the same panel, as a second row would lie over the road ahead: the arrow with the
+      // finish, or off the road, in red, how long is left to get back
+      const o = outrun, b = phone ? outrunBox(page, (s.topInset ?? 0) + 8) : null, W = b && o.state === 'run' ? wayOf(o, s.lang) : null, w = small ? 200 : 300, x = b ? b.x + (W ? 34 : 21) : HW / 2 - w / 2, y = b ? b.y + 8 - this.offT : barY, g = clamp(o.gap / OUTRUN.LEAD, -1, 1);
+      const lead = o.A.name.toUpperCase() + '  ' + (o.gap >= 0 ? '+' : '') + distStr(o.gap, units);
+      if (b) panel(hx, b.x, b.y - this.offT, b.w, b.h); else panel(hx, x - 8, y - 6, w + 16, 34); hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(x, y + 10, w, 8);
       hx.fillStyle = g >= 0 ? '#8cff5a' : '#ff4d5e'; hx.fillRect(x + w / 2, y + 10, g * w / 2, 8);
-      hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText(txt.outrun + ' ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
+      if (W) { hx.save(); hx.translate(x - 17, y + 7); hx.rotate(PV.h - Math.atan2(W.x - PV.x, W.z - PV.z)); hx.scale(.75, .75); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore(); }
+      hx.font = F_OUT; hx.fillStyle = W && W.toGo === null ? '#ff4d5e' : '#fff';
+      if (W && W.toGo !== null) { hx.fillText(lead, x, y - 4); const far = distStr(W.toGo, units), all = W.label + '  ' + far; hx.textAlign = 'right'; hx.fillText(hx.measureText(lead).width + hx.measureText(all).width + 10 > w ? far : all, x + w, y - 4); } // beside a long name the metres alone
+      else { hx.textAlign = 'center'; hx.fillText(W ? W.label : txt.outrun + ' ' + lead, x + w / 2, y - 4); }
+      hx.textAlign = 'left';
     }
     /* checkpoint / gps arrow */
     let tx = 0, tz = 0, label = '', has = false, toGo: number | null = null, turn: BendCue | null = null;
@@ -230,10 +244,7 @@ export class Hud {
       turn = a.type === 'sprint' && !a.wrongShown ? bendCue(a.route, a.pS) : null; // a sprint is one unknown road: the arrow reads the next bend, and after the last one the flag (to a car gone wrong, the way back to its gate)
       label = turn ? txt.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? txt.finishLine : txt.checkpoint; if (turn) toGo = turn.d;
     }
-    else if (!a && outrun && outrun.state === 'run') { // along the agreed road, whatever way the player is off it
-      const at = outrun.at ?? outrun.A.s, q = routePoint(outrun.route, Math.min(outrun.finish, at + 40)), back = backIn(outrun), lang: Lang = s.lang ?? 'en'; tx = q.x; tz = q.z; has = true;
-      label = back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)); if (back === null) toGo = Math.max(0, outrun.finish - at);
-    }
+    else if (!a && outrun && outrun.state === 'run') { if (!phone) { const q = wayOf(outrun, s.lang); tx = q.x; tz = q.z; label = q.label; toGo = q.toGo; has = true; } } // (on a phone it is in the lead's panel)
     else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gpsLabel || s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;

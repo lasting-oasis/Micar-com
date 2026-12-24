@@ -9,7 +9,7 @@ type Scene = Seen & { laps?: boolean; lapDone?: boolean; rows?: number };
 const all = (p: Page, c: Touch, s: Scene) => phoneHud(p, c, s, s.event === 'lap' ? raceLayout(phoneRaceIn(p, c, { rows: s.rows ?? 4, laps: !!s.laps, lapDone: !!s.lapDone })) : undefined);
 
 const scenes: [string, Scene][] = [
-  ['free roam', { event: 'free', prompt: true }], ['free roam, a banner', { event: 'free', banner: true }],
+  ['free roam', { event: 'free', prompt: true }], ['free roam, a banner', { event: 'free', banner: true }], ['an outrun', { event: 'free', outrun: true, banner: true }],
   ['the lights', { event: 'lap', laps: true, count: true, goal: true }], ['a drift on its line', { event: 'drift', count: true, goal: true, banner: true }], ['a drag on its line', { event: 'drag', count: true, goal: true, banner: true }], ['the first lap', { event: 'lap', laps: true, banner: true }],
   ['a lap done, low fuel', { event: 'lap', laps: true, lapDone: true, fuel: 12, banner: true }], ['sixteen cars', { event: 'lap', laps: true, lapDone: true, rows: 16, banner: true }], ['sixteen cars on the grid', { event: 'lap', laps: true, count: true, rows: 16, goal: true }], ['a sprint', { event: 'lap', banner: true }],
   ['a drift event, low fuel', { event: 'drift', fuel: 12, banner: true }], ['a drag, low fuel', { event: 'drag', fuel: 12, banner: true }],

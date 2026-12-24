@@ -257,16 +257,17 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           )}
 
           {results && (
-            <div data-menu className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
-              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
-                <div className="h-1 w-14 bg-market mb-3 [@media(max-height:480px)]:hidden" />
-                <div className="[@media(max-height:480px)]:flex items-baseline gap-3">
-                  <div className="font-cond italic font-black uppercase text-3xl [@media(max-height:480px)]:text-2xl text-market">{results.title}</div>
-                  <div className="text-xs text-haze mb-3 [@media(max-height:480px)]:mb-1 uppercase tracking-widest">{results.sub}</div>
+            /* clear of the MiCar link, which lies over everything in its corner: right of it on a phone on its side, under it on one upright */
+            <div data-menu className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4 [@media(max-height:480px)]:pl-[88px] [@media(max-width:480px)]:pt-[62px]">
+              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] [@media(max-width:480px)]:max-h-[calc(100vh-78px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 tight:p-4 text-white shadow-2xl`}>
+                <div className="h-1 w-14 bg-market mb-3 tight:hidden" />
+                <div className="tight:flex items-baseline gap-3">
+                  <div className="font-cond italic font-black uppercase text-3xl tight:text-2xl text-market">{results.title}</div>
+                  <div className="text-xs text-haze mb-3 tight:mb-1 uppercase tracking-widest">{results.sub}</div>
                 </div>
                 {results.split && <p className="mb-2 text-sm text-white/90" data-split-word>{results.split.word}</p>}
                 {/* on a phone on its side the run against the best goes beside the classification, so that nothing of it needs a scroll */}
-                <div className={results.split ? '[@media(max-height:480px)]:grid grid-cols-2 gap-6 items-start' : ''}>
+                <div className={results.split ? '[@media(max-height:480px)_and_(min-width:640px)]:grid grid-cols-2 gap-6 items-start' : ''}>
                 <div>
                 {table ? (
                   /* a race: the classification, gaps to the winner, and best laps (the race's fastest in purple) or the mode's own columns */
@@ -301,12 +302,12 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 </div>
                 {results.split && (
                   /* the run against the driver's best under the same rules, sector by sector */
-                  <div className="mb-3 border-t border-line pt-2 [@media(max-height:480px)]:border-0 [@media(max-height:480px)]:pt-0" data-split>
+                  <div className="mb-3 border-t border-line pt-2 [@media(max-height:480px)_and_(min-width:640px)]:border-0 [@media(max-height:480px)_and_(min-width:640px)]:pt-0" data-split>
                     <table className="w-full font-cond text-base tabular-nums border-collapse">
-                      <thead><tr className="font-sans text-[11px] uppercase tracking-widest text-haze"><th className="text-left font-semibold pb-1">{results.split.head}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.now')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.best')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.diff')}</th></tr></thead>
+                      <thead><tr className="align-bottom font-sans text-[11px] leading-tight uppercase tracking-wider text-haze [&>*+*]:pl-2.5"><th className="text-left font-semibold pb-1">{results.split.head}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.now')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.best')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.diff')}</th></tr></thead>
                       <tbody>
                         {[...results.split.rows, results.split.total].map((r, i) => (
-                          <tr key={i} className={`border-t border-line [&>td]:py-1 [@media(max-height:480px)]:[&>td]:py-0.5 ${i === 3 ? 'font-extrabold' : ''}`}>
+                          <tr key={i} className={`border-t border-line [&>td]:py-0.5 [&>*+*]:pl-2.5 ${i === 3 ? 'font-extrabold' : ''}`}>
                             <td>{r.name}</td><td className="text-right">{r.now}</td><td className="text-right text-white/60">{r.best ?? '—'}</td>
                             <td className={`text-right ${r.good === null ? 'text-white/60' : r.good ? 'text-[#8cff5a]' : 'text-[#ff4d5e]'}`}>{r.diff ?? '—'}</td>
                           </tr>
@@ -317,20 +318,22 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   </div>
                 )}
                 </div>
+                {/* the prize, what is happening with the run, and what goes on from it stay at the card's foot, however long the card */}
+                <div className={`sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-2 tight:-bottom-4 tight:-mx-4 tight:-mb-4 tight:px-4 tight:pb-4 bg-night ${results.rows.length > 8 ? 'border-t border-line' : ''}`}>
+                <div className="tight:flex flex-wrap items-baseline gap-x-6">
                 {reward && (
-                  <div className="font-cond text-lg mb-3">
+                  <div className="font-cond text-lg mb-3 tight:mb-2">
                     {reward.cash > 0 ? <span className="text-market font-extrabold">+${reward.cash.toLocaleString('en-US')}</span> : <span className="text-white/50">{t(lang, 'res.noPrize')}</span>}
                     {reward.octane > 0 && <span className="ml-3 text-[#79a6ff]">+{reward.octane} Octane</span>}
                     {reward.stamps.length > 0 && <span className="ml-3 text-white/70">{t(lang, reward.stamps.length > 1 ? 'res.stamps' : 'res.stamp')}: {reward.stamps.map(id => stampName(id, lang)).join(', ')}</span>}
                   </div>
                 )}
                 {results.practice
-                  ? <div className="font-sans text-[13px] leading-snug mb-3 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
-                  : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
-                {settling && <div role="status" className="text-sm mb-3 text-haze">{t(lang, `res.${settling}`)}</div>}
-                {returned !== null && <div className="font-cond text-lg mb-3 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
-                {/* a long classification scrolls; what goes on from it stays at the card's foot */}
-                <div className={results.rows.length > 8 ? 'sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-3 [@media(max-height:480px)]:-bottom-4 [@media(max-height:480px)]:-mx-4 [@media(max-height:480px)]:-mb-4 [@media(max-height:480px)]:px-4 [@media(max-height:480px)]:pb-4 bg-night border-t border-line' : ''}>
+                  ? <div className="font-sans text-[13px] leading-snug mb-3 tight:mb-2 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
+                  : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
+                {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
+                </div>
+                {settling && <div role="status" className="text-sm leading-snug mb-2.5 text-haze">{t(lang, `res.${settling}`)}</div>}
                 <QuickCountdown className="mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>

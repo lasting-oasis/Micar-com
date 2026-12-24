@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeAI, resumeWander, stepAI, type AI } from './ai';
 import { HUB } from './district';
 import { OUTRUN, backIn, openRoad, outrunRoute, rivalReach, startOutrun, updateOutrun } from './outrun';
+import { nearRival } from './events';
 import { nearestRoadPoint, roadRoute, routePoint } from './routes';
 
 const LOOP = roadRoute(HUB.roads.find(r => r.id === HUB.wander)!), DT = 1 / 60;
@@ -17,6 +18,9 @@ const chase = (A: AI, vp: number, vr: number, side = 0) => {
 
 describe('an outrun', () => {
   it('has a road from anywhere on the loop, either way: at least the length of the outrun', () => { for (const [s, d] of EVERY) { const A = rival(s, d), r = outrunRoute(A); expect(openRoad(A, r)).toBe(true); expect(r.len).toBeGreaterThan(OUTRUN.LEN + OUTRUN.BACK); } });
+  it('is offered with a rival going the player\'s way, not with one coming the other way', () => {
+    const A = rival(300), me = (turn: number) => nearRival({ x: A.x + 10, z: A.z, h: A.h + turn }, [A]); expect(me(0)).toBe(A); expect(me(1.4)).toBe(A); expect(me(-1.4)).toBe(A); expect(me(1.7)).toBeNull(); expect(me(Math.PI)).toBeNull(); expect(me(2 * Math.PI)).toBe(A);
+  });
   it('the review\'s case: 301 m to the side of the rival is no lead', () => {
     for (const side of [301, -301]) { const A = rival(300), o = startOutrun(A, 60, 5, 1), V = { x: A.x + Math.cos(A.h) * side, z: A.z - Math.sin(A.h) * side, vx: 0, vz: 0 }; for (let i = 0; i < 60; i++) expect(updateOutrun(o, V, DT)).toBe('run'); expect(o.gap).toBeLessThan(1); }
   });

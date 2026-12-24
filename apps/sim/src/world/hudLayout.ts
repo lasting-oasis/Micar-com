@@ -115,6 +115,10 @@ export function tachBox(p: Page): Box {
  *  26 px high, under the fuel panel, and upright under an event's score; the middle of the row. */
 export const cueY = (p: Page, event: boolean, panelBottom: number): number => Math.max(head(p) + (event && p.W < WIDE ? 70 : 10), panelBottom + 4) + 13;
 
+/** An outrun's one panel, in the arrow's place under App's car panel: the lead, with the arrow and the way to the finish in it. A row
+ *  for each would end over the road ahead on a phone on its side, and over the radar upright. */
+export const outrunBox = (p: Page, panelBottom: number): Box => ({ x: p.W / 2 - 121, y: cueY(p, false, panelBottom) - 13, w: 242, h: 30 });
+
 /** The turning radar (free roam, a drift event): on its side at the top over the pedals when 28 px or more fit there,
  *  else (and upright) under the cash or the score, above the road ahead; null when neither has room. A drag has none:
  *  it is one straight line. */
@@ -140,7 +144,7 @@ export function mirrored(l: RaceLayout, W: number): RaceLayout {
   return { ...l, tower: l.tower && m(l.tower), timer, lights: m(l.lights), dash: m(l.dash), card: l.card && m(l.card), arrow: { ...l.arrow, x: timer.x + l.arrow.x - l.timer.x }, map: l.map && { ...l.map, cx: W - l.map.cx } };
 }
 
-export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean };
+export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean };
 /** Everything on a phone's screen while driving, for the layout test and the browser check (which compares these boxes
  *  with the page's). `lay`: the lap race's layout, raceLayout(phoneRaceIn(...)). */
 export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] {
@@ -150,7 +154,7 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
   else {
     add('info', { x: live ? infoX(p, c) : 16, y: 78 + iT, w: s.event === 'drift' ? 152 : live ? 80 : 60, h: live ? 50 : 22 }); // the score or the place, or the cash
     if (s.event === 'drag') add('tach', tachBox(p)); // its start tree and the reaction are in it
-    else { add('dash', dashBox(p, c)); add('map', disc(radar(p, c, live))); add('cue', { x: p.W / 2 - (live ? 90 : 120), y: cueY(p, live, live ? 0 : 101) - 13, w: live ? 180 : 240, h: 26 }); }
+    else { add('dash', dashBox(p, c)); add('map', disc(radar(p, c, live))); if (s.outrun) add('lead', outrunBox(p, 101)); else add('cue', { x: p.W / 2 - (live ? 90 : 120), y: cueY(p, live, live ? 0 : 101) - 13, w: live ? 180 : 240, h: 26 }); }
   }
   if (c.left) out.forEach(o => { o.b = mirror(o.b, p.W); });
   out.push(...touchBoxes(p, c));

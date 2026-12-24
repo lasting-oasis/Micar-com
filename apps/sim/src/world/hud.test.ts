@@ -272,4 +272,17 @@ describe('the best run and the outrun on the HUD', () => {
     const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: 25 } as unknown as Outrun, draw = (off: number, lang: 'en' | 'es') => { const { canvas, texts } = stubCanvas(); new Hud(canvas).draw(state({ outrun: { ...o, off } as Outrun, lang })); return texts; };
     expect(draw(0, 'en')).toContain('FINISH · 500 m'); expect(draw(0, 'es')).toContain('META · 500 m'); expect(backIn({ ...o, off: 3 } as Outrun)).toBe(5); expect(draw(3, 'en').some(x => x.startsWith('BACK TO THE ROUTE: 5 · '))).toBe(true); expect(draw(3, 'es').some(x => x.startsWith('VUELVA A LA RUTA: 5 · '))).toBe(true); expect(draw(0, 'en').some(x => x.startsWith('OUTRUN KIRA'))).toBe(true);
   });
+  it('the lead is under the car panel; on a phone the way is in the same panel and nothing of it lies over the road', () => {
+    // the canvas starts 64 px down the page, the car panel ends 100 px down it (topInset 92): 36 px down the canvas
+    const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: -25 } as unknown as Outrun;
+    const draw = (w: number, h: number, phone: boolean, off: number, lang: 'en' | 'es' = 'en', name = 'Kira') => { const log: unknown[][] = [], { canvas, texts, ys, moves } = stubCanvas(w, h, 64, log); new Hud(canvas).draw(state({ small: phone, touch: phone, sticks: phone, topInset: 92, outrun: { ...o, off, A: { ...o.A, name } } as Outrun, lang })); return { y: (s: string) => ys[texts.findIndex(x => x.startsWith(s))], at: (s: string) => texts.findIndex(x => x.startsWith(s)), texts, moves }; };
+    const wide = draw(1280, 656, false, 0); expect(wide.y('OUTRUN KIRA')).toBeGreaterThanOrEqual(44); expect(wide.y('OUTRUN KIRA') + 32).toBeLessThan(wide.y('FINISH · ') - 36);
+    const long = draw(844, 326, true, 0, 'en', 'Bartholomew III'); expect(long.texts).toContain('BARTHOLOMEW III  -25 m'); expect(long.texts).toContain('500 m'); expect(long.at('FINISH')).toBe(-1); // both do not fit: the metres stay, the word goes
+    for (const [w, h] of [[844, 326], [844, 276], [667, 311], [390, 780], [360, 576]]) {
+      const on = draw(w, h, true, 0), off = draw(w, h, true, 3, 'es'), top = 40, bottom = Math.min(40 + 30, .408 * (h + 64) - 64); // the road ahead starts .408 down the page
+      for (const s of ['KIRA  -25 m', 'FINISH  500 m']) { expect(on.at(s), s).toBeGreaterThanOrEqual(0); expect(on.y(s)).toBeGreaterThanOrEqual(top); expect(on.y(s) + 14).toBeLessThanOrEqual(bottom); }
+      expect(off.at('VUELVA A LA RUTA: 5')).toBeGreaterThanOrEqual(0); expect(off.at('KIRA')).toBe(-1); expect(off.y('VUELVA')).toBe(on.y('KIRA'));
+      for (const q of [on, off]) expect(q.moves.some(([x, y]) => y > top && y < bottom && x > w / 2 - 121 && x < w / 2 - 87)).toBe(true); // the arrow, left of the bar
+    }
+  });
 });
