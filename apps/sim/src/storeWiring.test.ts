@@ -44,7 +44,7 @@ describe('the page when its connection drops', () => {
 
   it('asks again for a sign-in that went with the connection, until it has an answer', async () => {
     S().connect({ mode: 'guest', name: 'Gil' }); await until(() => !!me()); const was = S().playerId, asked = vi.spyOn(S().socket!, 'emit'), asks = () => asked.mock.calls.filter(c => c[0] === 'link_account').length;
-    line.cut(); S().linkAccount({ magic: signMagic('gil@example.invalid', Date.now(), SECRET) }); await until(() => !!S().account); // (sent into a line that is gone)
+    line.cut(); S().linkAccount({ magic: signMagic('gil@example.invalid', Date.now(), SECRET) }); await until(() => !!S().account && me()?.guest === false); // (sent into a line that is gone; the answer and the player it changed come one after the other)
     expect(S().playerId).not.toBe(was); expect(me()!.guest).toBe(false); expect(kept.has('micar.session')).toBe(true); expect(asks()).toBe(2);
     await drop(); await sleep(300); expect(asks()).toBe(2); S().disconnect(); kept.clear();
     S().connect({ mode: 'guest', name: 'Hal' }); await until(() => !!me()); const no = vi.spyOn(S().socket!, 'emit'); S().clearDriveNotice(); line.cut(); S().linkAccount({ magic: 'not one' });
