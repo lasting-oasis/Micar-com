@@ -52,7 +52,7 @@ describe('shownResults', () => {
   });
 
   it('titles in Spanish', () => {
-    expect(shownResults(res(), 'es').title).toBe('Ganaste');
+    expect(shownResults(res(), 'es').title).toBe('Victoria');
     expect(shownResults(res({ pos: 2 }), 'es').title).toBe('Puesto 2');
     expect(shownResults(res({ pos: 2 }), 'en').title).toBe('2nd place');
   });
@@ -61,11 +61,11 @@ describe('shownResults', () => {
     const out = (o: Partial<EventResults>, l: 'en' | 'es') => shownResults(res({ pos: 4, time: null, ...o }), l).title;
     expect(out({ outcome: 'timedOut', failed: 'Out of time' }, 'en')).toBe('Out of time'); expect(out({ outcome: 'timedOut', failed: 'Out of time' }, 'es')).toBe('Se acabó el tiempo');
     expect(out({ outcome: 'failed', why: 'engine', failed: 'Engine blown' }, 'en')).toBe('Engine blown'); expect(out({ outcome: 'failed', why: 'foul', failed: 'False start' }, 'es')).toBe('Salida en falso');
-    for (const o of ['timedOut', 'failed', 'withdrawn', 'disconnected'] as const) for (const l of ['en', 'es'] as const) expect(out({ outcome: o }, l)).not.toMatch(/^(res|msg|strip)\.|place|Puesto|won|Ganaste/);
+    for (const o of ['timedOut', 'failed', 'withdrawn', 'disconnected'] as const) for (const l of ['en', 'es'] as const) expect(out({ outcome: o }, l)).not.toMatch(/^(res|msg|strip)\.|place|Puesto|won|Victoria/);
   });
   it('a row without a result has no place: a car that did not finish, a drift out of time', () => {
     const r = shownResults(res(), 'en'); expect(r.rows.map(x => !!x.out)).toEqual([false, false, false, true]);
-    const late = shownResults(res({ type: 'drift', ev: ev('harbour_drift'), pos: 2, outcome: 'timedOut', failed: 'Out of time', time: null, list: [{ name: 'Rico', score: 900 }, { name: 'You', me: true, score: 1200 }] }), 'es'); expect(late.rows).toEqual([{ name: 'Rico', me: false, txt: '900' }, { name: 'Tú', me: true, txt: 'No terminó', out: true }]);
+    const late = shownResults(res({ type: 'drift', ev: ev('harbour_drift'), pos: 2, outcome: 'timedOut', failed: 'Out of time', time: null, list: [{ name: 'Rico', score: 900 }, { name: 'You', me: true, score: 1200 }] }), 'es'); expect(late.rows).toEqual([{ name: 'Rico', me: false, txt: '900' }, { name: 'Usted', me: true, txt: 'No terminó', out: true }]);
   });
   it('a guessed time is marked on its row and explained under the table; a card without one has no note', () => {
     const r = shownResults(res(), 'en'); expect(r.rows.map(x => !!x.est)).toEqual([false, false, true, false]); expect(r.note).toBe('* Estimated: still racing when you finished.');

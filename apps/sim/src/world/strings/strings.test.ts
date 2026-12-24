@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { t } from '../../i18n';
+import { DICT, t } from '../../i18n';
 import { WORLD_STRING_FILES } from './index';
 
 describe('the driving game\'s strings', () => {
@@ -15,6 +15,13 @@ describe('the driving game\'s strings', () => {
   it('both languages name the same blanks to fill', () => {
     const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(' ');
     expect(all.filter(({ e }) => blanks(e.en) !== blanks(e.es)).map(x => x.file + ': ' + x.key)).toEqual([]);
+  });
+  it('a driver is called usted everywhere, in the older texts too', () => {
+    // (the text a player sends to a friend is the player's own, and says tú)
+    const driving = Object.entries(DICT).filter(([k]) => /^(strip|races|res|pause|practice|setup\.enterStrip)/.test(k) && k !== 'strip.ch.shareText').map(([k, e]) => ({ key: k, e })), said = [...driving, ...all];
+    expect(driving.length).toBeGreaterThan(150);
+    const tu = /(^|[^\p{L}])(tú|tu|tus|ti|te|contigo|tuy[oa]s?|eres|estás|tienes|puedes|quieres|elige|toca|usa|revisa|entra|corre|crea|toma|prueba|inténtalo|envía|termina|ganaste|terminaste|perdiste)(?=$|[^\p{L}])/iu;
+    expect(said.filter(({ e }) => tu.test(e.es)).map(({ key, e }) => key + ': ' + e.es)).toEqual([]);
   });
   it('the dictionary serves them, and does not hide an older string of the same name', () => {
     for (const { key, e } of all) { expect(t('en', key)).toBe(e.en); expect(t('es', key)).toBe(e.es); }
