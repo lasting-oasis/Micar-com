@@ -276,20 +276,21 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {results && (
             /* clear of the MiCar link, which lies over everything in its corner: right of it on a phone on its side, under it on one upright */
             <Card modal name={[results.title, results.sub].filter(Boolean).join(', ')} className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4 [@media(max-height:480px)]:pl-[88px] [@media(max-width:480px)]:pt-[62px]">
-              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100dvh-32px)] [@media(max-width:480px)]:max-h-[calc(100dvh-78px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 tight:p-4 text-white shadow-2xl`}>
+              <div className={`${results.split || results.stats ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100dvh-32px)] [@media(max-width:480px)]:max-h-[calc(100dvh-78px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 tight:p-4 flat:py-3 text-white shadow-2xl`}>
                 <div className="h-1 w-14 bg-market mb-3 tight:hidden" />
-                <div className="tight:flex items-baseline gap-3">
+                {/* on a phone on its side the run against the best goes beside the classification, from the card's top on, and the race's own figures
+                    under the two (beside it, where there is no best), so that it all stands over the buttons */}
+                <div className={results.split || results.stats ? 'flat:grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-x-6 items-start' : ''}>
+                <div className={`tight:flex flex-wrap items-baseline gap-x-3 ${results.split ? '' : 'flat:col-span-2'}`}>
                   <div className="font-cond italic font-black uppercase text-3xl tight:text-2xl text-market">{results.title}</div>
-                  <div className="text-xs text-haze mb-3 tight:mb-1 uppercase tracking-widest">{results.sub}</div>
+                  <div className="text-xs text-haze mb-3 tight:mb-1 flat:mb-0 uppercase tracking-widest flat:tracking-normal">{results.sub}</div>
                 </div>
-                {results.split && <p className="mb-2 text-sm text-white/90" data-split-word>{results.split.word}</p>}
-                {/* on a phone on its side the run against the best goes beside the classification, so that nothing of it needs a scroll */}
-                <div className={results.split ? '[@media(max-height:480px)_and_(min-width:640px)]:grid grid-cols-2 gap-6 items-start' : ''}>
-                <div>
+                {results.split && <p className="mb-2 text-sm flat:mb-0.5 flat:self-end flat:text-xs text-white/90" data-split-word>{results.split.word}</p>}
+                <div className="flat:col-start-1 flat:row-start-2">
                 {table ? (
                   /* a race: the classification, gaps to the winner, and best laps (the race's fastest in purple) or the mode's own columns */
-                  <table className="w-full mb-3 font-cond text-base tabular-nums border-collapse">
-                    <thead><tr className="font-sans text-[11px] uppercase tracking-widest text-haze"><th className="text-left font-semibold w-7 pb-1">#</th><th className="text-left font-semibold pb-1">{t(lang, 'res.driver')}</th>{results.cols?.map(c => <th key={c} className="text-right font-semibold pb-1">{c}</th>)}<th className={`text-right font-semibold pb-1 ${laps ? '' : 'pr-1'}`}>{t(lang, 'res.time')}</th>{laps && <th className="text-right font-semibold pb-1">{t(lang, 'res.best')}</th>}</tr></thead>
+                  <table className="w-full mb-3 tight:mb-2 flat:mb-1 font-cond text-base tight:leading-5 tight:[&_td]:py-0.5 tabular-nums border-collapse">
+                    <thead><tr className="font-sans text-[11px] tight:leading-tight flat:align-bottom flat:tracking-wider uppercase tracking-widest text-haze"><th className="text-left font-semibold w-7 pb-1">#</th><th className="text-left font-semibold pb-1">{t(lang, 'res.driver')}</th>{results.cols?.map(c => <th key={c} className="text-right font-semibold pb-1">{c}</th>)}<th className={`text-right font-semibold pb-1 ${laps ? '' : 'pr-1'}`}>{t(lang, 'res.time')}</th>{laps && <th className="text-right font-semibold pb-1">{t(lang, 'res.best')}</th>}</tr></thead>
                     <tbody>
                       {results.rows.map((r, i) => (
                         <tr key={i} className={r.me ? 'bg-market text-night font-extrabold' : `${r.est ? 'text-white/50' : 'text-white/85'} border-t border-line`}>
@@ -309,53 +310,53 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                     ))}
                   </ol>
                 )}
+                {results.note && <p className="text-[12px] leading-tight text-haze mb-3 tight:mb-2 flat:mb-1">{results.note}</p>}
+                </div>
                 {results.stats && (
                   /* the mode's own readouts: a drag's slip, a sprint's splits, a Street X's clean exits */
-                  <dl className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
-                    {results.stats.map(s => <div key={s.label}><dt className="text-[11px] uppercase tracking-widest text-haze">{s.label}</dt><dd className="font-cond font-extrabold italic text-xl leading-tight tabular-nums">{s.value}</dd></div>)}
+                  <dl className={`flex flex-wrap gap-x-6 gap-y-2 tight:gap-y-0 mb-3 tight:mb-2 flat:mb-1 ${results.split ? 'flat:col-span-2 flat:row-start-3' : 'flat:block flat:col-start-2 flat:row-start-2 flat:divide-y divide-line'}`}>
+                    {results.stats.map(s => <div key={s.label} className={`tight:flex items-baseline gap-2 ${results.split ? '' : 'flat:justify-between flat:py-0.5'}`}><dt className="text-[11px] uppercase tracking-widest text-haze">{s.label}</dt><dd className="font-cond font-extrabold italic text-xl tight:text-base leading-tight tight:leading-5 tabular-nums">{s.value}</dd></div>)}
                   </dl>
                 )}
-                {results.note && <p className="text-[12px] text-haze mb-3">{results.note}</p>}
-                </div>
                 {results.split && (
                   /* the run against the driver's best under the same rules, sector by sector */
-                  <div className="mb-3 border-t border-line pt-2 [@media(max-height:480px)_and_(min-width:640px)]:border-0 [@media(max-height:480px)_and_(min-width:640px)]:pt-0" data-split>
-                    <table className="w-full font-cond text-base tabular-nums border-collapse">
-                      <thead><tr className="align-bottom font-sans text-[11px] leading-tight uppercase tracking-wider text-haze [&>*+*]:pl-2.5"><th className="text-left font-semibold pb-1">{results.split.head}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.now')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.best')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.diff')}</th></tr></thead>
+                  <div className="mb-3 tight:mb-2 flat:mb-1 border-t border-line pt-2 flat:border-0 flat:pt-0 flat:col-start-2 flat:row-start-2" data-split>
+                    <table className="w-full font-cond text-base tight:leading-5 tabular-nums border-collapse">
+                      <thead><tr className="align-bottom font-sans text-[11px] leading-tight uppercase tracking-wider flat:tracking-normal text-haze [&>*+*]:pl-2.5 flat:[&>*+*]:pl-1.5"><th className="text-left font-semibold pb-1"><span className="flat:sr-only">{results.split.head}</span></th><th className="text-right font-semibold pb-1">{t(lang, 'split.now')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.best')}</th><th className="text-right font-semibold pb-1">{t(lang, 'split.diff')}</th></tr></thead>
                       <tbody>
                         {[...results.split.rows, results.split.total].map((r, i) => (
-                          <tr key={i} className={`border-t border-line [&>td]:py-0.5 [&>*+*]:pl-2.5 ${i === 3 ? 'font-extrabold' : ''}`}>
-                            <td>{r.name}</td><td className="text-right">{r.now}</td><td className="text-right text-white/60">{r.best ?? '—'}</td>
+                          <tr key={i} className={`border-t border-line [&>td]:py-0.5 [&>*+*]:pl-2.5 flat:[&>*+*]:pl-1.5 ${i === 3 ? 'font-extrabold' : ''}`}>
+                            <td className="whitespace-nowrap">{r.name}</td><td className="text-right">{r.now}</td><td className="text-right text-white/60">{r.best ?? '—'}</td>
                             <td className={`text-right ${r.good === null ? 'text-white/60' : r.good ? 'text-[#8cff5a]' : 'text-[#ff4d5e]'}`}>{r.diff ?? '—'}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {results.split.earlier && <p className="mt-1 text-xs text-haze">{results.split.earlier}</p>}
+                    {results.split.earlier && <p className="mt-1 text-xs leading-tight text-haze">{results.split.earlier}</p>}
                   </div>
                 )}
                 </div>
                 {/* the prize, what is happening with the run, and what goes on from it stay at the card's foot, however long the card;
                     on a phone on its side the prize and the buttons share one row, where they fit */}
-                <div className={`sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-2 tight:-bottom-4 tight:-mx-4 tight:-mb-4 tight:px-4 tight:pb-4 bg-night [@media(max-height:480px)_and_(min-width:640px)]:flex flex-wrap items-center gap-x-6 ${results.rows.length > 8 ? 'border-t border-line' : ''}`}>
-                <div className="tight:flex flex-wrap items-baseline gap-x-6 empty:hidden">
+                <div className={`sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-2 tight:-bottom-4 tight:-mx-4 tight:-mb-4 tight:px-4 tight:pb-4 flat:-bottom-3 flat:-mb-3 flat:pb-3 flat:pt-1 bg-night flat:flex flex-wrap items-center gap-x-6 gap-y-1.5 ${results.rows.length > 8 ? 'border-t border-line' : ''}`}>
+                <div className={`tight:flex flex-wrap items-baseline gap-x-6 empty:hidden ${results.practice ? '' : 'flat:flex-1 flat:min-w-[240px]'}`}>
                 {reward && (
-                  <div className="font-cond text-lg mb-3 tight:mb-2">
+                  <div className="font-cond text-lg mb-3 tight:mb-2 tight:text-base tight:leading-5 flat:mb-0">
                     {reward.cash > 0 ? <span className="text-market font-extrabold">+${reward.cash.toLocaleString('en-US')}</span> : <span className="text-white/50">{t(lang, 'res.noPrize')}</span>}
                     {reward.octane > 0 && <span className="ml-3 text-[#79a6ff]">+{reward.octane} Octane</span>}
                     {reward.stamps.length > 0 && <span className="ml-3 text-white/70">{t(lang, reward.stamps.length > 1 ? 'res.stamps' : 'res.stamp')}: {reward.stamps.map(id => stampName(id, lang)).join(', ')}</span>}
                   </div>
                 )}
                 {results.practice
-                  ? <div className="font-sans text-[13px] leading-snug mb-3 tight:mb-2 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
-                  : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
-                {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/80">{t(lang, 'res.returned').replace('{money}', money(onHand ?? returned))}</div>}
+                  ? <div className="font-sans text-[13px] leading-snug mb-3 tight:mb-2 flat:mb-0 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
+                  : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 tight:mb-2 tight:text-base tight:leading-5 flat:mb-0 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
+                {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 tight:text-base tight:leading-5 flat:mb-0 text-white/80">{t(lang, 'res.returned').replace('{money}', money(onHand ?? returned))}</div>}
                 </div>
                 {settling && <div role="status" className="order-first basis-full text-sm leading-snug mb-2.5 text-haze">{t(lang, `res.${settling}`)}</div>}
                 <QuickCountdown className="order-first basis-full mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
-                  : <div className="flex flex-wrap gap-2 flex-1 [@media(max-height:480px)_and_(min-width:640px)]:min-w-[256px]">
+                  : <div className={`flex flex-wrap gap-2 flex-1 ${results.practice ? 'flat:min-w-[400px]' : 'flat:min-w-[256px]'}`}>
                       {/* not in a room: the room races again by itself, and Race again would do nothing there. It rests in its place until the run is answered, so that nothing moves under a finger */}
                       {district === 'strip' && driving && !netRace && !inRoom && returned === null && <button disabled={awaiting({ resultKey, reward, settling }, settles)} onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market disabled:opacity-45 disabled:cursor-not-allowed">{t(lang, 'res.again')}</button>}
                       <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>

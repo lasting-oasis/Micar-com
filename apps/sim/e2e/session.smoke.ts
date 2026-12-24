@@ -117,7 +117,10 @@ async function visit(browser: Browser, v: (typeof VISITS)[number]): Promise<void
     await till('on the start line', () => window.__micar.event()?.id === 'royal_drag', 120000); await H.gas(true); const t1 = Date.now(); let shifts = 0;
     while (Date.now() - t1 < 180000 && !(await event())?.results) { const q = await pose(); if ((await event())?.state === 'race' && q.gear >= 1 && q.rpm > q.redline * .88) { await H.shift(); shifts++; } await p.waitForTimeout(80); }
     await H.gas(false); ok((await event())?.results && shifts > 1, `the drag was driven to its end (${shifts} shifts by hand, ${Math.round((Date.now() - t1) / 1000)} s of this machine's time)`);
-    await p.waitForSelector('[data-first]'); await read('the result'); await shot('result'); await H.press('[data-first]'); await till('back on the road', () => !window.__micar.event() && window.__micar.pose().driving);
+    await p.waitForSelector('[data-first]'); await read('the result'); await shot('result');
+    const under = await p.evaluate(() => { const foot = document.querySelector('[data-first]')!.closest('.sticky')!, top = foot.getBoundingClientRect().top; return [...foot.parentElement!.querySelectorAll('table, dl, p')].filter(e => !foot.contains(e) && e.getBoundingClientRect().bottom > top + 1).map(e => (e as HTMLElement).innerText.replace(/\s+/g, ' ').slice(0, 60)); });
+    ok(!under.length, `the whole result stands over its buttons, without a scroll${under.length ? ': not ' + under.join(' | ') : ''}`);
+    await H.press('[data-first]'); await till('back on the road', () => !window.__micar.event() && window.__micar.pose().driving);
     // a pause, and the car goes back
     await H.pause(); await p.waitForSelector('[data-first]'); await read('the pause'); await shot('pause'); await H.press('[data-menu] button', w('practice.counter')); await till('the car is handed back', () => window.__micar.lobby() && !window.__micar.cars().length); await p.waitForSelector('[data-way="practice"]');
     const said = await p.evaluate(() => window.__said), T = Object.entries(DICT).filter(([k]) => k.startsWith('msg.')).map(([, e]) => `(${e[v.lang]})`); ok(said.every(s => T.includes(s)), `what the sounds said was written instead, in the driver's language: ${JSON.stringify(said)}`);

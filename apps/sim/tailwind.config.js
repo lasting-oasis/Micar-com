@@ -34,5 +34,6 @@ export default {
     },
   },
   // `tight:` a small screen, a phone on its side or a small one upright: the results card takes less room there
-  plugins: [({ addVariant }) => addVariant('tight', '@media (max-height:480px), (max-width:480px) and (max-height:760px)')],
+  // `flat:` a phone on its side with room for two columns
+  plugins: [({ addVariant }) => { addVariant('tight', '@media (max-height:480px), (max-width:480px) and (max-height:760px)'); addVariant('flat', '@media (max-height:480px) and (min-width:640px)'); }],
 }
