@@ -84,7 +84,7 @@ type DriveUi = {
   account: boolean;
   /** the Options card is open (world/OptionsPanel.tsx) */
   options: boolean;
-  /** a rental went back: the money on hand after the payout, for the results card (null: none) */
+  /** a rental went back: the money on hand then (null: none went back) */
   returned: number | null;
   /** the challenge card is open in the lobby: making a room, or (in one) the host changing its race */
   challenge: boolean;

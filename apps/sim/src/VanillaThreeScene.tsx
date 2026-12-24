@@ -752,10 +752,10 @@ export function VanillaThreeScene() {
         let runName = '', entered = false; // the live run's key, new with every start; whether the server was there to hear of it
         const toldRun = (run: HeldRun, a: RunAnswer | null) => {
             const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string) => useGameStore.setState({ driveNotice: s });
-            const { resultKey, reward, returned } = useDriveUi.getState();
+            const { resultKey, reward } = useDriveUi.getState();
             if (resultKey === run.key) {
                 useDriveUi.setState({ settling });
-                if (a?.ok && a.reward && !reward) useDriveUi.setState({ reward: a.reward, returned: returned === null ? null : returned + a.reward.cash }); // (the rental went back before this money came)
+                if (a?.ok && a.reward && !reward) useDriveUi.setState({ reward: a.reward });
             }
             else if (settling === 'late' || settling === 'guestLost') say(t(getLang(), `res.${settling}`)); // its card is closed
             else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')));
@@ -773,6 +773,8 @@ export function VanillaThreeScene() {
             runName = runKey(); entered = !!useGameStore.getState().socket?.connected;
             if (entered) socketEmit('enter_event', { eventId, key: runName }); else useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
         };
+        /** a paid run is on, from its count to its results */
+        const runOn = () => { const a = district === 'strip' ? strip?.runner.active : null; return !!a && !a.net && !a.results && entered && !drivingPractice; };
         /** a paid run's word to the server (entered, finished, quit, an outrun): practice has none to send */
         const emitRun = (ev: string, payload: unknown) => { if (!drivingPractice) socketEmit(ev, payload); };
         const styleNow = () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0;
@@ -1727,7 +1729,7 @@ export function VanillaThreeScene() {
                 // Clean up 3D meshes (and every per-car record) for sold cars
                 const ownedIds = new Set(me.inventory.map(c => c.id));
                 Object.keys(carMeshes).forEach(carId => {
-                    if (ownedIds.has(carId)) return;
+                    if (ownedIds.has(carId) || (carId === localDrivingCarId && carId === rentalId && runOn())) return; // (a server that started again does not know a guest's race: it is driven to its end, and the card says what became of it)
                     if (carId === localDrivingCarId && (carId === rentalId || visitor())) rentalGone(me.money); // a rental went back: the lobby
                     else if (carId === localDrivingCarId) {
                         // The car was sold/removed while we were driving it: step out (leaving the Strip and any event).
@@ -2175,7 +2177,8 @@ export function VanillaThreeScene() {
             im.detach();
             audio.dispose();
             hud?.clear();
-            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false });
+            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false, practice: false, netRace: false, staging: false, goal: null });
+            { const st = useGameStore.getState(); st.setDrivingCarId(null); st.setDrivingFuel(null); }
             lightPool.dispose();
             uiTex.dispose();
             gate.dispose();

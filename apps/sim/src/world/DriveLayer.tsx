@@ -164,7 +164,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const mapOpen = useDriveUi(s => s.mapOpen);
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
-  const returned = useDriveUi(s => s.returned);
+  const returned = useDriveUi(s => s.returned), onHand = useGameStore(s => s.gameState?.players[s.playerId ?? '']?.money); // (live: the prize may come after the rental went back)
   const practice = useDriveUi(s => s.practice);
   // a challenge race: its card in the lobby (making a room, or the host changing the race), the room, no restart
   const challenge = useDriveUi(s => s.challenge);
@@ -332,7 +332,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 {results.practice
                   ? <div className="font-sans text-[13px] leading-snug mb-3 tight:mb-2 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
                   : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
-                {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
+                {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/80">{t(lang, 'res.returned').replace('{money}', money(onHand ?? returned))}</div>}
                 </div>
                 {settling && <div role="status" className="order-first basis-full text-sm leading-snug mb-2.5 text-haze">{t(lang, `res.${settling}`)}</div>}
                 <QuickCountdown className="order-first basis-full mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}

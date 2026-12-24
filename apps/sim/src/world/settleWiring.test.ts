@@ -79,9 +79,33 @@ describe.concurrent('a run is settled once', () => {
     expect(await ask(q, 'finish_event', result(two))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 2, runs: 2, open: null });
   }, 90_000);
 
-  it('a guest has nothing but the connection: a run that went with it is refused, and says so', async () => {
-    const p = await r.guest('Lost'), key = newKey(); await enter(p, key); await drive(); p.s.close(); await sleep(300);
-    expect(await ask(await r.guest('Lost'), 'finish_event', result(key))).toEqual({ ok: false, why: 'no live entry' });
+  it('a guest in another page has nothing of it: a run that went with the first is refused, and says so', async () => {
+    const p = await r.joinAs({ mode: 'guest', name: 'Lost', page: newKey() }), key = newKey(); await enter(p, key); await drive(); p.s.close(); await sleep(300);
+    for (const q of [await r.guest('Lost'), await r.joinAs({ mode: 'guest', name: 'Lost', page: newKey() })]) { expect(q.init.state.players[q.id]).toMatchObject({ money: 500, inventory: [] }); expect(await ask(q, 'finish_event', result(key))).toEqual({ ok: false, why: 'no live entry' }); }
+  }, 60_000);
+
+  it('a connection that drops in the middle of a race: the same page is back in it, a guest as well as an account, and is paid once', async () => {
+    const page = newKey(), acct = newKey(), key = newKey(), two = newKey();
+    const p = await r.joinAs({ mode: 'guest', name: 'Mid race', page }), m = await r.joinAs({ mode: 'guest', name: 'Member', page: acct }), { account, session } = await r.signIn(m, 'member-mid@example.invalid');
+    await Promise.all([enter(p, key), enter(m, two)]); await sleep(400); p.s.close(); m.s.close(); await sleep(400);
+    const q = await r.joinAs({ mode: 'guest', name: 'Mid race', page }), n = await r.joinAs({ mode: 'session', session, page: acct });
+    for (const [was, now] of [[p, q], [m, n]] as const) {
+      const mine = now.init.state.players[now.id]; expect(mine.money).toBe(0); expect(mine.inventory.map((c: any) => [c.rental, c.model, c.ownerId])).toEqual([[true, 'GT', now.id]]); expect(now.id).not.toBe(was.id);
+    }
+    await drive(); const back = next<any>(q.s, 'update', u => !u.players[q.id].inventory.length);
+    const paid = await ask(q, 'finish_event', result(key)); expect(paid).toMatchObject({ ok: true, saved: true }); expect(paid.reward.cash).toBeGreaterThan(0);
+    expect((await back).players[q.id].money).toBe(paid.reward.cash); expect(await ask(q, 'finish_event', result(key))).toMatchObject({ ok: true, again: true, reward: paid.reward });
+    expect(await ask(n, 'finish_event', result(two))).toMatchObject({ ok: true, saved: true }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null });
+  }, 90_000);
+
+  it('a page whose old connection is not noticed to be gone takes its place, and nothing is there twice', async () => {
+    const page = newKey(), key = newKey(), p = await r.joinAs({ mode: 'guest', name: 'Twice', page }); await enter(p, key); await sleep(300);
+    const gone = new Promise(res => p.s.once('disconnect', res)), q = await r.joinAs({ mode: 'guest', name: 'Twice', page }); await gone;
+    expect(q.init.state.players[q.id].inventory).toHaveLength(1); expect(q.init.state.players[p.id]).toBeUndefined();
+    q.s.close(); await sleep(300); const last = await r.joinAs({ mode: 'guest', name: 'Twice', page }); expect(last.init.state.players[last.id].inventory).toHaveLength(1);
+    // a quit gives the rental back for good: nothing of it is left to come back to
+    const none = next<any>(last.s, 'update', u => !u.players[last.id].inventory.length); last.s.emit('quit_event', { eventId: EVENT }); await none; last.s.close(); await sleep(300);
+    const again = await r.joinAs({ mode: 'guest', name: 'Twice', page }); expect(again.init.state.players[again.id]).toMatchObject({ money: 0, inventory: [] });
   }, 60_000);
 
   it('a page from before the keys is paid as before', async () => {
@@ -116,7 +140,14 @@ describe.concurrent('a server that stops, or whose disk refuses', () => {
       expect(await ask(q, 'finish_event', result(key))).toEqual({ ok: true, again: true, saved: true, reward: paid.reward }); expect(onDisk(server, who.account)).toMatchObject({ wins: 1, runs: 1, open: null });
     }
     expect(onDisk(server, refused.account)).toMatchObject({ wins: 1, runs: 1 }); // and nobody else's was touched
-  }, 150_000);
+
+    // a server that starts anew in the middle of a race (an update): the page that was in it goes on, in the same car
+    const page = newKey(), key = newKey(), p = await r.joinAs({ mode: 'guest', name: 'Through it', page }), { account, session } = await r.signIn(p, 'through@example.invalid');
+    await enter(p, key); await sleep(600); await server.kill(); server = await startServer(ENV, server.dir);
+    const q = await r.joinAs({ mode: 'session', session, page }), mine = q.init.state.players[q.id]; expect(mine.inventory.map((c: any) => [c.rental, c.model, c.ownerId])).toEqual([[true, 'GT', q.id]]);
+    await drive(); const back = next<any>(q.s, 'update', u => !u.players[q.id].inventory.length), paid = await ask(q, 'finish_event', result(key)); expect(paid).toMatchObject({ ok: true, saved: true }); await back;
+    expect(onDisk(server, account)).toMatchObject({ money: paid.reward.cash, wins: 1, runs: 1, open: null });
+  }, 200_000);
 });
 
 describe.concurrent('a race between people is settled by what was seen of it', () => {

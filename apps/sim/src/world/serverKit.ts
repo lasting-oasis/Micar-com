@@ -2,6 +2,7 @@
 // files a deployed dist carries), on a free port, and guests who talk to it over socket.io. Nothing in the game imports this.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import net, { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,6 +34,17 @@ export async function startServer(env: Record<string, string>, dir = serverFolde
     child.kill(signal); await gone;
   };
   return { url: `http://127.0.0.1:${port}`, dir, log: () => out + err, kill: () => end('SIGKILL'), stop: async () => { await end(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+}
+
+/** The line between a page and a server, which can be cut: what `lag` ms ago went in at one end comes out at the other. `to()`: the server's port, which may change. */
+export async function wire(to: () => number, port = 0, lag = 0): Promise<{ port: number; cut(): void; close(): void }> {
+  const ends = new Set<net.Socket>(), cut = () => { for (const e of [...ends]) e.destroy(); };
+  const host = net.createServer(a => {
+    const b = net.connect(to(), '127.0.0.1'), over = () => { a.destroy(); b.destroy(); ends.delete(a); ends.delete(b); };
+    for (const [from, on] of [[a, b], [b, a]]) { ends.add(from); from.on('data', d => { if (lag) setTimeout(() => { if (!on.destroyed) on.write(d); }, lag); else on.write(d); }); from.on('error', over); from.on('close', () => setTimeout(over, lag + 20)); }
+  });
+  await new Promise<void>(up => { host.listen(port, '127.0.0.1', up); });
+  return { port: (host.address() as AddressInfo).port, cut, close: () => { cut(); host.close(); } };
 }
 
 /** The first `event` that `pred` takes. */

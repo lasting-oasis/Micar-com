@@ -15,6 +15,7 @@ import { RACE_MAX, type DenyWhy, type RoomView } from './world/race';
 import { dropRemotes, raceRoster, setRoster, syncClock, takePose, takePoses } from './world/raceNet';
 import { keepOnly, mergePositions } from './world/netPositions';
 import { heard } from './world/strings/server';
+import { runKey } from './world/outbox';
 import { applyPatch, type StatePatch } from './world/stateSync';
 
 // How a visitor joins: as a Strip guest, with a saved session token, or the original dealer/shop setup.
@@ -222,6 +223,8 @@ function editStripCar(rec: StripRecord | null, carId: string, f: (c: StripRecord
 /** Said in every join: this page reads `pos`, the positions due for it, and `patch`, only what changed for it
  *  (docs/superpowers/specs/2026-11-14-world-data-diet-design.md). A join without it is sent the old messages. */
 const PROTO = 2;
+/** This page's own name for as long as it is open, told to nobody but the server: joining again after a dropped connection, it gets its visit back (world/visits.ts). */
+const PAGE = runKey();
 
 /** strip / octane from the local player in a server state, when it carries them. */
 function mirrorStrip(state: GameState | null | undefined, id: string | null): Partial<Pick<StoreState, 'strip' | 'octane'>> {
@@ -511,11 +514,15 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // the tester key this connection joins with; dropped for good once the server has refused it
     let testerKey = opts.mode === 'guest' ? opts.testerKey : undefined;
     const emitJoin = () => {
-        const saved = joins++ > 0 && get().account ? readSession() : null;
-        viaSession = !!saved || opts.mode === 'session';
-        if (saved) socket.emit('join', { mode: 'session', session: saved, proto: PROTO });
-        else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), proto: PROTO });
-        else if (opts.mode === 'session') socket.emit('join', { session: opts.session, proto: PROTO });
+        const again = joins++ > 0, who = get().account, saved = again && who ? readSession() : null;
+        // a page opened on a saved session whose player has signed out since: a guest under the name they have, never that account again
+        const out = again && !who && opts.mode === 'session' ? get().gameState?.players[get().playerId ?? '']?.name ?? '' : null;
+        viaSession = !!saved || (opts.mode === 'session' && out === null);
+        const mine = { page: PAGE, proto: PROTO };
+        if (saved) socket.emit('join', { mode: 'session', session: saved, ...mine });
+        else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), ...mine });
+        else if (out !== null) socket.emit('join', { mode: 'guest', name: out, ...mine });
+        else if (opts.mode === 'session') socket.emit('join', { session: opts.session, ...mine });
         else {
             const { name, lotScale, careerFocus, shopSpecialty } = opts;
             console.log('CLIENT EMITTING JOIN:', { name, lotScale, careerFocus, shopSpecialty });
@@ -571,7 +578,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // the link is held (pendingLink) until this tab picks: "Sign in that tab" or "Sign in here"
     socket.on('link_choice', (d: { email?: string }) => set({ linkChoice: { email: typeof d?.email === 'string' ? d.email : '' }, holdCard: true, driveNotice: null }));
     socket.on('link_sent', () => set({ linkSent: true }));
-    socket.on('update', (state) => set({ gameState: state, timeOfDay: state.timeOfDay, ...mirrorStrip(state, get().playerId), playerPositions: keepOnly(get().playerPositions, state.players) }));
+    // (one without this page's own player is from before it joined again: its init is on the way)
+    socket.on('update', (state) => { if (!state?.players?.[get().playerId ?? '']) return; set({ gameState: state, timeOfDay: state.timeOfDay, ...mirrorStrip(state, get().playerId), playerPositions: keepOnly(get().playerPositions, state.players) }); });
     socket.on('player_positions', (positions) => set({ playerPositions: positions || {} }));
     // only what changed for this page since its last copy or patch; the Strip record mirrored only when its own record came
     socket.on('patch', (patch: StatePatch) => {
@@ -635,7 +643,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
       set({ linkedElsewhere: null, holdCard: false });
       if (!s || !session) return; // nothing to sign in with: carry on as this tab's guest
       writeSession(session);
-      s.emit('join', { mode: 'session', session, proto: PROTO });
+      s.emit('join', { mode: 'session', session, page: PAGE, proto: PROTO });
   },
   signOut: () => {
       set({ bayTab: 'custom', orderPending: false, lastOrder: null });

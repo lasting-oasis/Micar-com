@@ -4,20 +4,22 @@
 // A signed-in driver's quarter mile: the server dies in the middle of it. The results card says that the result is kept on
 // this device; once the server is back the same card shows the prize, the server's disk has one run, and the device has let go
 // of it. Then a run started with no server at all: the driver is told at the start and on the card that it is not paid or
-// saved, and it is not. PAGE_LANG=es: in Spanish. PORT: default 3390. Screenshots go to e2e/out/.
+// saved, and it is not. Then a connection that drops, and a server that starts again, both back before the line: the race goes
+// on in the same car and is settled once. Last a guest's race that the server forgot in between: it is driven to its end, and
+// the card says what became of it. PAGE_LANG=es: in Spanish. PORT: default 3390. Screenshots go to e2e/out/.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { signMagic } from '../src/world/accounts';
 import { ONLINE_STRINGS } from '../src/world/strings/online';
-import { APP, startServer, type Server } from '../src/world/serverKit';
+import { APP, people, startServer, wire, type Server } from '../src/world/serverKit';
 
 const PORT = process.env.PORT || '3390', BASE = `http://127.0.0.1:${PORT}/`, LANG = process.env.PAGE_LANG === 'es' ? 'es' : 'en', SECRET = randomBytes(24).toString('hex');
 const OUT = path.join(APP, 'e2e/out/'); mkdirSync(OUT, { recursive: true });
 const dir = mkdtempSync(path.join(tmpdir(), 'micar-settle-')), dist = path.join(dir, 'dist'); mkdirSync(path.join(dir, 'data')); symlinkSync(path.join(APP, 'dist'), dist);
-const up = () => startServer({ PORT, MAGIC_SECRET: SECRET, RESEND_API_KEY: 'none', MAGIC_FROM: 'none', RESEND_API_URL: 'http://127.0.0.1:9/' }, dir);
+const up = () => startServer({ MAGIC_SECRET: SECRET, RESEND_API_KEY: 'none', MAGIC_FROM: 'none', RESEND_API_URL: 'http://127.0.0.1:9/' }, dir);
 const ok = (c: unknown, m: string) => { if (!c) throw new Error('ASSERT: ' + m); console.log('ok  ' + m); };
 const said = (key: string) => (ONLINE_STRINGS as Record<string, { en: string; es: string }>)[key][LANG];
 /** The one account on the server's disk: its money, its paid runs, and whether it is driving one. */
@@ -27,12 +29,20 @@ const disk = () => {
 };
 
 let server: Server = await up(), code = 0;
+const link = await wire(() => Number(new URL(server.url).port), Number(PORT)); // the page's way to the server, whichever is up: it can be cut
 const errs: string[] = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
-  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }), p = await ctx.newPage();
-  p.setDefaultTimeout(90_000); p.on('pageerror', e => errs.push(e.message));
-  await ctx.addInitScript(l => { try { if (l === 'es') localStorage.setItem('cds_lang', 'es'); localStorage.setItem('cds.graphics', 'low'); } catch { /* */ } }, LANG);
+  let p!: Page;
+  /** a device of its own, with nothing kept on it: a guest called `name` in the lobby */
+  const open = async (name: string) => {
+    const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }); p = await ctx.newPage();
+    p.setDefaultTimeout(90_000); p.on('pageerror', e => errs.push(e.message));
+    await ctx.addInitScript(l => { try { if (l === 'es') localStorage.setItem('cds_lang', 'es'); localStorage.setItem('cds.graphics', 'low'); } catch { /* */ } }, LANG);
+    await p.goto(BASE + 'strip', { waitUntil: 'domcontentloaded' });
+    await p.fill('input[type=text], input:not([type])', name); await p.locator('form button[type=submit]').first().click();
+    await until('window.__micar?.lobby?.()', 120_000);
+  };
   const M = <T,>(call: string) => p.evaluate(`window.__micar.${call}`) as Promise<T>;
   const body = () => p.evaluate(() => document.body.textContent ?? '');
   const shows = (t: string, ms = 90_000) => p.waitForFunction(x => document.body.textContent?.includes(x), t, { timeout: ms, polling: 50 });
@@ -53,9 +63,7 @@ try {
   };
   const shot = async (name: string) => { await p.screenshot({ path: `${OUT}settle-${name}-${LANG}.png` }); console.log('shot ' + name); };
 
-  await p.goto(BASE + 'strip', { waitUntil: 'domcontentloaded' });
-  await p.fill('input[type=text], input:not([type])', 'Settler'); await p.locator('form button[type=submit]').first().click();
-  await until('window.__micar?.lobby?.()', 120_000);
+  await open('Settler');
   await M(`linkMagic(${JSON.stringify(signMagic('settle@example.invalid', Date.now(), SECRET))})`);
   for (const end = Date.now() + 20_000; Date.now() < end;) { try { if (disk().money > 0) break; } catch { /* not saved yet */ } await p.waitForTimeout(200); }
   ok(disk().runs === 0, `signed in, with $${disk().money} and no run`);
@@ -72,7 +80,7 @@ try {
       const q = await M<{ x: number; z: number }>('pose()'), lane = (q.x / 2 - x0) * side[0] + (q.z / 2 - z0) * side[1];
       await M(`place(${(x0 + Math.sin(h) * s + side[0] * lane) * 2}, ${(z0 + Math.cos(h) * s + side[1] * lane) * 2}, ${h + Math.PI})`); await p.waitForTimeout(150);
     }
-    await until('!!window.__micar.event()?.results', 60_000);
+    await until("!window.__micar.event() || window.__micar.event().results", 60_000); // (with its rental gone already, the event is cleared a frame after its results)
   };
 
   // 1. the server dies in the middle of the race
@@ -97,10 +105,34 @@ try {
   ok(!/royal_drag/.test(await held()), 'nothing is kept to be sent');
   server = await up(); await p.waitForTimeout(6000);
   const last = disk(); ok(last.runs === 1 && last.money === paid.money, `the server is back: still one run and $${last.money}`);
+  await p.keyboard.press('Escape'); await until('!window.__micar.event()');
+
+  /** The connection goes in the middle of a race and is back before the line, with somebody else busy on the server all the while. */
+  const back = async (name: string, how: string, go: () => Promise<void>) => {
+    await rent(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); await p.waitForTimeout(700);
+    const car = (await M<string[]>('cars()'))[0]; await go();
+    const all = people(() => server.url), bo = await all.guest('Bo'); let k = 0; const stir = setInterval(() => { bo.s.emit(k++ % 2 ? 'practice_return' : 'practice_car', { key: 'ronin' }); }, 80);
+    await new Promise<void>((yes, no) => { const t = setTimeout(() => no(new Error(name + ' did not come back')), 40_000); bo.s.on('update', (u: any) => { if (Object.values<any>(u.players).some(q => q.name === name)) { clearTimeout(t); yes(); } }); });
+    await p.waitForTimeout(400); clearInterval(stir); all.closeAll();
+    const e = await M<{ state: string } | null>('event()'); ok(e?.state === 'race' && await M('drive()'), `${how}: the race goes on, in the car`);
+    return car;
+  };
+  // 4. the connection drops for a moment; 5. the server starts again
+  const ways: [number, string, () => Promise<void>][] = [[2, 'a dropped connection', async () => link.cut()], [3, 'a server that started again', async () => { await server.kill(); server = await up(); }]];
+  for (const [n, how, go] of ways) {
+    const was = disk().money, car = await back('Settler', how, go); ok((await M<string[]>('cars()')).includes(car), 'the rental is still theirs');
+    await home(); await until('window.__micar.cars().length === 0', 30_000); await p.waitForTimeout(1200);
+    const now = disk(); ok(now.runs === n && !now.open && now.money >= was, `settled once, and the rental went back: ${now.runs} runs, $${was} to $${now.money}`);
+    const text = await body(); ok(!['res.held', 'res.late', 'res.noEntry', 'res.guestLost'].some(k => text.includes(said(k))), 'the card has nothing to regret'); ok(await M<number>('money()') === now.money, 'the page shows the same money');
+    await shot('back' + n); await p.keyboard.press('Escape'); await until('!window.__micar.event()');
+  }
+  // 6. a guest is on no disk: a server that started again does not know their race. They drive it to its end, and the card says so
+  await open('Guest'); await back('Guest', "a guest's server that started again", async () => { await server.kill(); server = await up(); });
+  await home(); await shows(said('res.guestLost')); ok(true, `the card says: ${said('res.guestLost')}`); await card(said('res.guestLost')); await shot('guest');
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   console.log('SETTLE SMOKE PASSED');
 } catch (e) {
   console.error(String((e as Error)?.stack ?? e)); if (errs.length) console.error(errs.slice(0, 5).join('\n')); code = 1;
   for (const page of browser.contexts().flatMap(c => c.pages())) console.error('the page shows: ' + (await page.evaluate(() => document.body.innerText).catch(() => '')).replace(/\n+/g, ' | ').slice(0, 900));
 }
-await browser.close(); unlinkSync(dist); await server.stop(); process.exit(code);
+await browser.close(); link.close(); unlinkSync(dist); await server.stop(); process.exit(code);

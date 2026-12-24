@@ -4,6 +4,7 @@ import { freshStrip, pruneStrip } from './data';
 import type { EventEntry } from './payout';
 import { isRental } from './rental';
 import type { SettledRun } from './settle';
+import type { Visit } from './visits';
 import { isWorkOrder } from '../bay/order';
 
 export const ALLOWANCE = 1000;
@@ -12,8 +13,8 @@ export const SESSION_TTL_MS = 30 * 86_400_000;
 
 export type Identity = { kind: 'google'; sub: string; email?: string } | { kind: 'email'; email: string };
 export type SavedPlayer = Pick<Player, 'name' | 'money' | 'octane' | 'stamps' | 'strip' | 'inventory' | 'orders'>;
-/** `runs`: the results already settled (settle.ts); `openRun`: the event it is in, so that a lost connection or a restart does not lose the run. */
-export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number; runs?: SettledRun[]; openRun?: EventEntry };
+/** `runs`: the results already settled (settle.ts); `openRun`: the event it is in, and `visit`: the page it was last open on with the rental in hand there (visits.ts), so that a lost connection or a restart does not lose the run. */
+export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number; runs?: SettledRun[]; openRun?: EventEntry; visit?: Visit };
 export type Jwk = { kid: string; n: string; e: string; [k: string]: unknown };
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url');

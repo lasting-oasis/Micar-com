@@ -15,6 +15,7 @@ import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrd
 import { explainCondition, overallCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
 import { isRunKey, lastPaid, onRecord, rewardOf, withRun, type SettledRun } from './src/world/settle.js';
+import { takeUp, Visits, type Visit } from './src/world/visits.js';
 import { RunCheck } from './src/world/runCheck.js';
 import { gridPlace } from './src/world/strip/grid.js';
 import { REPAIR_JOBS, repairJobFor } from './src/bay/catalog.js';
@@ -339,7 +340,25 @@ function persistAccount(player: Player, flush = true): Promise<boolean> {
     const account = accountOf(player);
     if (!account) return Promise.resolve(true);
     account.player = saveRecord(player);
+    const visit = visitOf(player); if (visit) account.visit = visit; else delete account.visit;
     return flush ? saveGameState() : Promise.resolve(true);
+}
+/** The page each socket belongs to, by the key the page gave itself (visits.ts); the guests whose connection dropped. */
+const pageOf = new Map<string, string>(), visits = new Visits();
+/** What this player's connection would take with it. */
+function visitOf(player: Player): Visit | undefined {
+    const id = player.id, page = pageOf.get(id); if (!page) return undefined;
+    const car = player.inventory.find(c => isRental(c) && !c.loan), at = Date.now();
+    return { page, at, ...(car ? { car: structuredClone(car) } : {}), driven: drivenCar.get(id), outrunAt: lastOutrunAt.get(id), paidAt: lastPaidAt.get(id),
+        ...(player.guest ? { guest: { rec: saveRecord(player), runs: guestRuns.get(id), run: activeEvents.get(id), tester: player.tester } } : {}) };
+}
+/** A visitor's connection is gone, or a newer one of the same page (or the same account) takes its place: what they have is kept, and their socket is nobody's. */
+function letGo(socketId: string) {
+    const gone = gameState.players[socketId];
+    if (gone?.accountId) void persistAccount(gone);
+    else if (gone?.guest) { const v = visitOf(gone); if (v) visits.hold(v); }
+    resetSocketState(socketId); delete gameState.players[socketId]; pageOf.delete(socketId); lastLinkAt.delete(socketId); lastRoomAt.delete(socketId);
+    if (gameState.hostId === socketId) gameState.hostId = pickHost(gameState.players); // a dealer, never a visitor
 }
 /** The runs settled for each guest (settle.ts): an account's are on the account, saved with its money. */
 const guestRuns = new Map<string, SettledRun[]>();
@@ -451,6 +470,8 @@ function broadcastState(io: Server, state: GameState) {
     const actor = acting.getStore();
     const sockets = io.sockets.sockets;
     for (const [id, socket] of sockets) {
+        // connected, and not joined yet (a page whose connection just came back): its init brings it everything. The world without its own player in it would take the 3D view down
+        if (!state.players[id]) continue;
         // A proto: 2 page: only what changed for it, and its own record back when the change was its own doing.
         if (proto2.has(id)) {
             const patch = sync.patch(id, id === actor);
@@ -1197,7 +1218,8 @@ io.on('connection', (socket) => {
     };
 
     // A visitor in the Strip: a fresh guest, or (account) the account's saved progress, or (tester) a guest in tester mode.
-    const spawnVisitor = (name: unknown, account?: Account, tester = false) => {
+    // `back`: the visit this page was on when its connection dropped: it goes on, with its rental and its race.
+    const spawnVisitor = (name: unknown, account?: Account, tester = false, back?: Visit) => {
       const now = Date.now();
       const p = guestPlayer(socket.id, typeof name === 'string' ? name.trim().slice(0, 24) : '', now);
       if (account) {
@@ -1205,9 +1227,17 @@ io.on('connection', (socket) => {
           explainAll(p);
           p.accountId = account.id;
           p.guest = false;
-      } else if (tester) grantTester(p);
+      } else if (back?.guest) { applyRecord(p, back.guest.rec); if (back.guest.tester) p.tester = true; }
+      else if (tester) grantTester(p);
       gameState.players[socket.id] = p;
-      lastOutrunAt.set(socket.id, now); // they start in the Strip: the outrun clock starts now
+      lastOutrunAt.set(socket.id, back?.outrunAt ?? now); // they start in the Strip: the outrun clock starts now
+      if (back) {
+          const run = takeUp(p, structuredClone(back), account ? account.openRun : back.guest?.run, now);
+          if (run) activeEvents.set(socket.id, run);
+          if (back.driven && p.inventory.some(c => c.id === back.driven)) drivenCar.set(socket.id, back.driven);
+          if (back.guest?.runs) guestRuns.set(socket.id, back.guest.runs);
+          if (back.paidAt) lastPaidAt.set(socket.id, back.paidAt);
+      }
       socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}) });
       broadcastState(io, gameState);
       return p;
@@ -1240,6 +1270,7 @@ io.on('connection', (socket) => {
       const prior = gameState.players[socket.id];
       if (prior?.accountId) persistAccount(prior);
       if (prior) resetSocketState(socket.id); // no event entry, driven car or cooldown of the old run carries over
+      const page = isRunKey(msg?.page) ? msg.page as string : undefined; if (page) pageOf.set(socket.id, page); else pageOf.delete(socket.id);
       if (msg?.mode === 'guest' || typeof msg?.session === 'string') {
           // A session that is invalid, expired, unknown or already live elsewhere falls back to a guest
           // (no refusal): the init carries no account, so the client clears its token.
@@ -1253,20 +1284,16 @@ io.on('connection', (socket) => {
               if (a) {
                   // a session for an account still live on another socket (a dropped transport not yet noticed) supersedes it
                   const oldId = liveHolder(a.id, gameState.players, socket.id);
-                  if (oldId) {
-                      persistAccount(gameState.players[oldId]);
-                      delete gameState.players[oldId];
-                      resetSocketState(oldId);
-                      lastLinkAt.delete(oldId);
-                      if (gameState.hostId === oldId) gameState.hostId = pickHost(gameState.players);
-                      io.sockets.sockets.get(oldId)?.disconnect(true);
-                  }
+                  if (oldId) { letGo(oldId); io.sockets.sockets.get(oldId)?.disconnect(true); }
                   account = a;
               }
           }
           // a visitor never runs the day: a host re-joining as one hands it on
           if (gameState.hostId === socket.id) gameState.hostId = pickHost(gameState.players, socket.id);
-          const p = spawnVisitor(name, account, tester);
+          // the same of a guest's page: its old connection may not be noticed to be gone yet
+          if (page && !account) for (const [id, of] of [...pageOf]) if (of === page && id !== socket.id && gameState.players[id]?.guest) { letGo(id); io.sockets.sockets.get(id)?.disconnect(true); }
+          const back = !page ? undefined : account ? (account.visit?.page === page ? account.visit : undefined) : visits.take(page, Date.now());
+          const p = spawnVisitor(name, account, tester, back);
           if (lost) deny('Your saved account was not found on this server');
           console.log('--- VISITOR JOIN ---', { account: !!account, tester });
           pushChat(io, { id: `${Date.now()}-j`, playerId: '', name: 'System', text: `${p.name} entered the world`, ts: Date.now(), system: true });
@@ -2712,15 +2739,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    const gone = gameState.players[socket.id];
-    if (gone?.accountId) persistAccount(gone);
-    lastLinkAt.delete(socket.id);
-    lastRoomAt.delete(socket.id);
-    resetSocketState(socket.id);
     const leaving = gameState.players[socket.id];
-    delete gameState.players[socket.id];
+    letGo(socket.id);
     relay.forget(socket.id); sync.forget(socket.id); proto2.delete(socket.id); netIds.delete(socket.id);
-    if (gameState.hostId === socket.id) gameState.hostId = pickHost(gameState.players); // a dealer, never a visitor
     if (leaving) {
         pushChat(io, { id: `${Date.now()}-l`, playerId: '', name: 'System', text: `${leaving.name} left the world`, ts: Date.now(), system: true });
     }
