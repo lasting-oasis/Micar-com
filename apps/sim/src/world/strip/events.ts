@@ -113,7 +113,7 @@ const HOLD = 1e-3;
 export const STILL_S = 3; const SHORT = 5;
 /** The computer's cars look out for nobody: they pass through a car that stands after R, and for so long more (s), until it is under way again. */
 const UNDER_WAY = 3;
-/** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further ahead than this (m) at once is another piece of road, and counts from its tarmac. */
+/** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further off than this (m) at once is another piece of road, and counts from its tarmac. */
 const LEAP = 5;
 /** A crossing time, to the microsecond: a lane's rounding error never splits a tie. */
 const us = (t: number): number => Math.round(t * 1e6) / 1e6;
@@ -359,7 +359,7 @@ export class EventRunner {
     // nothing. R goes back to where the road was left: over the grass to another piece of it is no way on until the car is on the tarmac there
     const next = end != null ? a.target : this.gateS(), raw = this.along(dt), half = a.gates[0].half;
     if (raw <= next || raw - a.pS <= REACH) a.pS = Math.min(raw, next - HOLD);
-    if (raw <= next && this.off <= half && (raw - a.keptS < LEAP || this.off <= half - GATE_OVER_M)) a.keptS = a.pS;
+    if (raw <= next && this.off <= half && (Math.abs(raw - a.keptS) < LEAP || this.off <= half - GATE_OVER_M)) a.keptS = a.pS;
     this.sx = raw;
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;

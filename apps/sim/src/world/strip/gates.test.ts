@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { beforeAll, describe, it, expect } from 'vitest';
 import { crossGate, gateAt, gatesOf, GATE_OVER_M, type Gate } from './gates';
-import { buildRoute, routePoint } from './routes';
+import { buildRoute, routePoint, routeProgress } from './routes';
 import { routeFor, trackLoaded, TRACKS } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { zoneWalls } from './zone';
@@ -60,6 +60,13 @@ describe('gatesOf', () => {
         gates.forEach((_, i) => { const a = routePoint(r, at[i] - 6), b = routePoint(r, at[i] + 6), bend = Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) / 12; if (lat * bend < 1) expect(n[i], `${e.id} gate ${i} at ${lat} m`).toBeGreaterThanOrEqual(1); });
       }
     }
+  });
+  it('nobody on the asphalt can drive past beside a gate, however wide the road is in a bend', () => {
+    let n = 0; for (const e of EVENTS) {
+      if (e.type === 'drag') continue; const r = routeFor(e.id), half = trackLoaded(e.track)!.centre.width / 2, gates = gatesOf(r, half + GATE_OVER_M), at = [...r.cps.slice(1), ...(r.loop ? [r.len] : [])];
+      gates.forEach((g, i) => { for (const side of [1, -1]) { let far = 0; while (far < 45 && routeProgress(r, g.x - g.tz * far * side, g.z + g.tx * far * side, at[i], 70).d <= half) far += .25; n++; expect(far, `${e.id} gate ${i}, ${side > 0 ? 'right' : 'left'}`).toBeLessThan(g.half - 1); } });
+    }
+    expect(n).toBeGreaterThan(300);
   });
   it('no race against the clock can be cut: where the walls leave a way straight across to a later leg, a checkpoint stands in between', () => {
     for (const e of EVENTS) { if (e.type === 'drag' || e.type === 'drift') continue; // (a drift pays for the road it slides along: a way across earns nothing)
