@@ -96,6 +96,8 @@ export const DRAG_LANES = [-6, -2, 2, 6];
 const NET_LANES = [1, 2, 0, 3];
 /** A gate is live once the car's own progress is this close to it, metres (the reach of the progress search). */
 const REACH = 45;
+/** A car off its own road is looked for on the next so many metres of it. */
+const ACROSS = 200;
 /** Progress stops this far short of a gate that has not been crossed. */
 const HOLD = 1e-3;
 /** A crossing time, to the microsecond: a lane's rounding error never splits a tie. */
@@ -310,11 +312,17 @@ export class EventRunner {
     a.lit = lit;
     if (a.goIn <= 0) { a.state = 'race'; a.time = 0; a.lit = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.mark?.('go', 0); fx.sfx('go'); }
   }
+  /** How far along the route the car is, whatever gates it took: the nearest point within REACH of where it was; for a car off that road and on a
+   *  later piece of it, the point there (Harbour's hairpin has no wall inside). The gates say what of it counts. */
+  private along(dt: number): number {
+    const a = this.active!, { x, z, u } = this.PV, half = a.gates[0].half, q = routeProgress(a.route, x, z, a.pS + u * dt, REACH); if (q.d <= half) return q.s;
+    const on = routeProgress(a.route, x, z, a.pS + REACH + ACROSS / 2, ACROSS / 2); return on.d < half ? on.s : q.s;
+  }
   /** `end`: when the player crossed the finish, if they did in this step. The others are moved up to the same instant first, so a photo finish is in crossing order. */
   private updateRace(dt: number, end: number | null): void {
-    const a = this.active!, r = a.route, PV = this.PV, fx = this.fx;
+    const a = this.active!, fx = this.fx;
     // progress never runs past a gate that has not been crossed: sectors, standings and R all stay behind it
-    const next = end != null ? a.target : this.gateS(), raw = routeProgress(r, PV.x, PV.z, a.pS + PV.u * dt, REACH).s;
+    const next = end != null ? a.target : this.gateS(), raw = this.along(dt);
     a.pS = Math.min(raw, next - HOLD); this.sx = raw;
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;

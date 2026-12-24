@@ -29,7 +29,7 @@ function drive(): number[] {
 }
 const code = (v: string) => hashString(v).toString(36);
 /** the files a lap time comes from, without comments and spaces */
-const SOURCES = ['physics.ts', 'driver.ts'], SOURCE_PRINT = 'hwaby1';
+const SOURCES = ['physics.ts', 'driver.ts'], SOURCE_PRINT = 'nkvqav';
 const source = () => code(SOURCES.map(f => readFileSync(path.resolve(process.cwd(), 'src/world', f), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`])\/\/[^\n]*/g, '$1').replace(/\s+/g, '')).join('|'));
 
 describe('the car physics', () => {

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import { DRAG_LANES, EventRunner, raceCapS, type EventFx } from './events';
 import { HOLD_MAX_S, soloCountLen } from './lights';
-import { buildRoute, routePoint, type Pt } from './routes';
+import { buildRoute, routePoint, routeProgress, type Pt } from './routes';
 import { registerTrack, routeFor, TRACKS, type TrackData } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { makeVehicle, carParams, resetVehicle, NO_INPUT } from '../physics';
@@ -80,6 +80,20 @@ describe('gates in a race', () => {
     expect(a.pCp).toBe(1); expect(a.pS).toBeLessThan(400); expect(a.pS).toBeGreaterThan(399.9);
     expect(log.banners).toContain('Checkpoint missed'); expect(log.banners).not.toContain('Wrong way');
     expect(a.timing!.sectors('me')[0].time).toBeNull();                                                    // sector 1 ends at 400 m too
+  });
+  it("straight across Harbour's hairpin: a lap race keeps the checkpoint in it and says it was missed, a drift goes on from where the car is", () => {
+    const gp = routeFor('harbour_gp'), d0 = routePoint(routeFor('harbour_drift'), 0), START = routeProgress(gp, d0.x, d0.z, 1400, 60).s, U = 14, DT = 1 / 30; // (the drift starts there on the lap)
+    for (const id of ['harbour_gp', 'harbour_drift']) {
+      const { r, a, log } = racing(ev(id)), off = id === 'harbour_gp' ? 0 : START, at = (s: number) => routePoint(a.route, s - off);  // lap metres in both
+      const go = (from: number, to: number) => { for (let s = from; s <= to && a.state === 'race'; s += U * DT) { const p = at(s); put(r, p.x, p.z, U); r.update(DT); } };
+      go(off + a.pS, 1935); const cp = a.pCp, p = at(1935), q = at(2075); expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(20);
+      for (let k = 1; k <= 30; k++) { put(r, p.x + (q.x - p.x) * k / 30, p.z + (q.z - p.z) * k / 30, U); r.update(DT); }              // 140 m of road in a second
+      go(2075, 2110); expect(log.banners).not.toContain('Wrong way');                                                               // on down the other leg, the right way
+      if (off) { expect(a.pS + off).toBeCloseTo(2110, 0); go(2110, off + a.route.len + 1); expect(a).toMatchObject({ state: 'done', outcome: 'finished' }); continue; }
+      expect(a.pCp).toBe(cp); expect(a.pS).toBeCloseTo(2000, 2); expect(log.banners).toContain('Checkpoint missed');
+      go(2110, 2360); expect(a.pCp).toBe(cp);                                                                                       // the one after it does not count either
+      go(1985, 2010); expect(a.pCp).toBe(cp + 1); expect(log.banners.at(-1)).toBe('');                                              // back, and through it: all is well
+    }
   });
   it('a figure eight: over a gate from the other leg is nothing, on its own leg it counts', () => {
     // two straights crossing at right angles at (0, 0); the checkpoint stands on the first one, right on the crossing
