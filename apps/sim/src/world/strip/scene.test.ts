@@ -27,13 +27,14 @@ vi.mock('../../scene/carModel', () => {
 const { StripScene, STRIP_SPAWN } = await import('./scene');
 const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
-const { routePoint } = await import('./routes');
+const { roadRoute, routePoint } = await import('./routes');
 const { makeVehicle, carParams, resetVehicle } = await import('../physics');
 const { ARCHETYPES, STOCK_CFG, TUNE_DEF } = await import('../data');
 const { RENTAL_CAM } = await import('../rental');
 const { WORLD_PER_M } = await import('../units');
 const { HUB, TRACKS, offsetOf, forgetTrack } = await import('./district');
 const { setTrackDir, readTrackSync } = await import('./districtNode');
+const { promptLine } = await import('../words');
 const path = await import('node:path');
 
 beforeAll(() => {
@@ -335,6 +336,66 @@ describe('StripScene', () => {
     const { S, PV, car } = setup(); S.enter(PV, car);
     S.setGps(ev('royal_gp'));
     expect(S.gpsTarget!.target).toEqual(HUB.portals.monza); expect(S.gpsTarget!.path.length).toBeGreaterThanOrEqual(2);
+    S.dispose();
+  });
+
+  it('the ribbon on the tarmac, the map and the arrow show one way, from the car to the portal, less what is already driven', () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); S.setGps(ev('mountain_gp')); // to Bathurst, round the rings between
+    const ribbon = () => S.scene.children.find(o => o.name === 'gpsRibbon') as THREE.Mesh | undefined;
+    /** the ribbon's pieces that are drawn, each from the middle of its near edge to the middle of its far one, in metres (they run .55 m past both ends) */
+    const pieces = () => { const g = ribbon()!.geometry, p = g.getAttribute('position'), mid = (i: number): [number, number] => [(p.getX(i) + p.getX(i + 1)) / 2 / WORLD_PER_M, (p.getZ(i) + p.getZ(i + 1)) / 2 / WORLD_PER_M]; const out: [number, number][][] = []; for (let k = g.drawRange.start / 6; k < g.index!.count / 6; k++) out.push([mid(k * 4), mid(k * 4 + 2)]); return out; };
+    const near = (a: number[], b: number[], d: number) => expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(d);
+    const all = pieces().length; let seen = Infinity;
+    for (const f of [0, .3, .7, .9]) {
+      const way = S.gpsTarget!.way, L = way.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - way[i][0], q[1] - way[i][1]), 0);
+      let s = f * L, i = 1; for (; i < way.length - 1; i++) { const d = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]); if (s <= d) break; s -= d; }
+      const d = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]), x = way[i - 1][0] + (way[i][0] - way[i - 1][0]) * s / d, z = way[i - 1][1] + (way[i][1] - way[i - 1][1]) * s / d;
+      resetVehicle(PV, x, z, 0); S.update(1 / 60, true);
+      const g = S.gpsTarget!, P = pieces(), calls: unknown[][] = [], map = new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => { calls.push([k, ...a]); }, set: () => true }) as unknown as CanvasRenderingContext2D;
+      near(g.path[0], [x, z], 1e-6); near(g.path[g.path.length - 1], HUB.portals.bathurst, 1e-6); // the way: from the car to the portal
+      expect(P.length).toBe(g.path.length - 1); near(P[0][0], g.path[0], .6); near(P[P.length - 1][1], HUB.portals.bathurst, .6); P.forEach((q, k) => near(q[1], g.path[k + 1], .6)); // the ribbon: the same
+      S.drawMapInto(map, 800, 600); const at = calls.findIndex(c => c[0] === 'moveTo' && c[1] === g.path[0][0] && c[2] === g.path[0][1]); expect(at).toBeGreaterThan(-1); // the map: the same
+      expect(calls.slice(at + 1, at + g.path.length).map(c => [c[0], c[1], c[2]])).toEqual(g.path.slice(1).map(q => ['lineTo', q[0], q[1]]));
+      expect(Math.min(...g.path.slice(1).map((q, k) => { const [ax, az] = g.path[k], t = Math.max(0, Math.min(1, ((g.aim[0] - ax) * (q[0] - ax) + (g.aim[1] - az) * (q[1] - az)) / ((q[0] - ax) ** 2 + (q[1] - az) ** 2))); return Math.hypot(ax + (q[0] - ax) * t - g.aim[0], az + (q[1] - az) * t - g.aim[1]); }))).toBeLessThan(1e-6); // the arrow points along it
+      expect(P.length).toBeLessThanOrEqual(seen); seen = P.length;
+    }
+    expect(all).toBeGreaterThan(1); expect(seen).toBe(1); expect(S.gpsTarget!.way.length - 1).toBe(all); // cut, not planned again
+    S.dispose();
+  });
+
+  it('the GPS stays until Enter works at the portal, 11 m from it', () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); S.setGps(ev('royal_gp')); const [x, z] = HUB.portals.monza;
+    resetVehicle(PV, x, z + 11.5, Math.PI); S.update(1 / 60, true); expect(S.gpsTarget).not.toBeNull(); expect(S.promptText()).toBe('');
+    resetVehicle(PV, x, z + 10.9, Math.PI); S.update(1 / 60, true); expect(S.gpsTarget).toBeNull(); expect(S.promptText()).toBe('Enter · Royal Park');
+    expect(S.scene.children.some(o => o.name === 'gpsRibbon')).toBe(false);
+    S.dispose();
+  });
+
+  it('a portal says what kinds of race it has, or the stage it opens at, in the player\'s language; so does the Enter prompt', () => {
+    let stage = 1; const { S, PV, car } = setup({ stage: () => stage, lang: () => 'es' }); S.enter(PV, car);
+    expect(S.signOf('monza')).toEqual(['Parque Real', 'Arrancones', false]); expect(S.signOf('spa')).toEqual(['Ardenas', 'Etapa 5', true]);
+    const at = (id: string) => { const [x, z] = HUB.portals[id]; resetVehicle(PV, x, z, 0); return S.promptText(); };
+    expect(at('monza')).toBe('Enter · Royal Park'); expect(at('spa')).toBe('Enter · Ardennes · races from stage 5');
+    expect(promptLine('es', at('spa'))).toBe('Ardenas · carreras desde la etapa 5'); expect(promptLine('en', at('spa'))).toBe('Ardennes · races from stage 5');
+    stage = 5; expect(S.signOf('spa')).toEqual(['Ardenas', 'Circuito · Sprint', false]); expect(at('spa')).toBe('Enter · Ardennes');
+    S.dispose();
+  });
+
+  it('on the big map a portal\'s name and its races stand clear of its square, however the context was left; where it is small, those of the chosen one alone', () => {
+    const { S, PV, car } = setup({ stage: () => 1 }); S.enter(PV, car); S.toggleMap(true); S.mapSel = S.mapItems().findIndex(i => i.ev?.id === 'royal_drag'); const [x, z] = HUB.portals.monza;
+    for (const [w, h, all] of [[1120, 526, true], [1900, 960, true], [844, 286, false]] as const) {
+      const said = new Map<string, { y: number; px: number; base: unknown }>(), sq: number[][] = [], o: Record<string, unknown> = { textBaseline: 'top' }; // as the HUD leaves it
+      S.drawMapInto(new Proxy(o, { get: (_t, k: string) => k === 'fillText' ? (t: string, _x: number, y: number) => { said.set(t, { y, px: Number(/([\d.]+)px/.exec(String(o.font))![1]), base: o.textBaseline }); } : k === 'fillRect' ? (...a: number[]) => { sq.push(a); } : k in o ? o[k] : () => {}, set: (_t, k: string, v) => { o[k] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h);
+      const box = sq.find(q => Math.abs(q[0] + q[2] / 2 - x) < 1e-6 && Math.abs(q[1] + q[3] / 2 - z) < 1e-6)!, name = said.get('Royal Park')!, races = said.get('Drag')!; expect([name.base, races.base]).toEqual(['alphabetic', 'alphabetic']);
+      expect(name.y + .25 * name.px).toBeLessThan(box[1]); expect(races.y - .8 * races.px).toBeGreaterThan(box[1] + box[3]); expect(said.has('Harbour')).toBe(all);
+    }
+    S.dispose();
+  });
+
+  it('R on the paddock\'s apron stops the car where it stands; on the loop it goes back to the road', () => {
+    const { S, PV, car } = setup(); S.enter(PV, car);
+    resetVehicle(PV, 60, 40, 1); PV.vx = 9; S.snap(PV); expect([PV.x, PV.z, PV.h, PV.vx]).toEqual([60, 40, 1, 0]);
+    const p = routePoint(roadRoute(HUB.roads[0]), 300); resetVehicle(PV, p.x + p.tz * 20, p.z - p.tx * 20, 0); S.snap(PV); expect(Math.hypot(PV.x - p.x, PV.z - p.z)).toBeLessThan(3);
     S.dispose();
   });
 

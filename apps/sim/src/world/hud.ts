@@ -7,6 +7,7 @@
 import { clamp, type Vehicle } from './physics';
 import { EV_COL, type EventDef } from './data';
 import { cpPoint, routePoint, type Pt } from './strip/routes';
+import { NEAR_M } from './strip/nav';
 import { OUTRUN, backIn } from './strip/outrun';
 import { splitCue } from './strip/splits';
 import { t, type Lang } from '../i18n';
@@ -19,7 +20,8 @@ import { bendCue, type BendCue } from './strip/bends';
 import { drawLabels, type Label } from './raceLabels';
 
 export type HudMarker = { ev: EventDef; x: number; z: number };
-export type HudGps = { label: string; target: Pt; path: Pt[] };
+/** `path`: what is left of the way, the car first. `aim`: the point of it to steer for (default: the target); `left`: metres left along it (default: straight there). */
+export type HudGps = { label: string; target: Pt; path: Pt[]; aim?: Pt; left?: number };
 
 export type HudState = {
   PV: Vehicle;
@@ -99,7 +101,7 @@ export const distStr = (m: number, units: 'kmh' | 'mph'): string => units === 'm
 export const moneyStr = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
 export const fmtT = (s: number | null | undefined): string => s == null || !isFinite(s) ? '--' : fmtTime(s);
 /** Night Tuner cleared the GPS inside 14 m of its target; the HUD does not mutate state, so the caller checks this. */
-export const gpsReached = (PV: Vehicle, gps: HudGps): boolean => Math.hypot(PV.x - gps.target[0], PV.z - gps.target[1]) < 14;
+export const gpsReached = (PV: Vehicle, gps: HudGps): boolean => Math.hypot(PV.x - gps.target[0], PV.z - gps.target[1]) < NEAR_M;
 
 type Fonts = { tick: string; speed: string; unit: string; gear: string; boost: string; nos: string; shift: string; cash: string; big: string; sub: string; driftCur: string };
 const fontsFor = (small: boolean): Fonts => {
@@ -251,7 +253,7 @@ export class Hud {
       label = turn ? txt.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? txt.finishLine : txt.checkpoint; if (turn) toGo = turn.d;
     }
     else if (!a && outrun && outrun.state === 'run') { if (!phone) { const q = wayOf(outrun, s.lang); tx = q.x; tz = q.z; label = q.label; toGo = q.toGo; has = true; } } // (on a phone it is in the lead's panel)
-    else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gpsLabel || s.gps.label; has = true; }
+    else if (!a && s.gps) { [tx, tz] = s.gps.aim ?? s.gps.target; toGo = s.gps.left ?? null; label = s.gpsLabel || s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;
       const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn || row != null ? .8 : 1;

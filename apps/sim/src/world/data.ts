@@ -146,6 +146,11 @@ export const TRACK_NAMES: Record<TrackId, { en: string; es: string }> = {
   laguna: { en: 'Dry Lagoon', es: 'Laguna Seca' },
   bathurst: { en: 'The Mountain', es: 'La Montaña' },
 };
+/** What a circuit has for a driver at this career stage: the kinds of race open there, and, with none open, the stage the first one needs. */
+export function trackOffer(track: string, stage: number): { types: EventType[]; from: number | null } {
+  const all = EVENTS.filter(e => e.track === track), open = all.filter(e => e.stage <= stage);
+  return { types: [...new Set(open.map(e => e.type))], from: open.length || !all.length ? null : Math.min(...all.map(e => e.stage)) };
+}
 export const EV_NAME: Record<EventType | 'outrun', string> = { sprint: 'Sprint', circuit: 'Circuit', streetx: 'Street X', drag: 'Drag', drift: 'Drift', outrun: 'Outrun' };
 export const EV_COL: Record<EventType | 'outrun', string> = { sprint: '#ffd23f', circuit: '#5fbf86', streetx: '#f3f6fb', drag: '#e0b22a', drift: '#79a6ff', outrun: '#ffffff' };
 

@@ -795,7 +795,7 @@ export function VanillaThreeScene() {
         const getStrip = () => strip ??= new StripScene({
             onBanner: (txt, bad, hold) => say(txt, !!bad, !!hold),
             onSfx: n => audio.sfx(n),
-            stage: stripStage,
+            stage: stripStage, lang: getLang,
             styleRating: styleNow,
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
             best: ev => { rival = keptRun(meNow()?.accountId, ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: getOptions().ghost ? rival.g : undefined }; },
@@ -1185,7 +1185,7 @@ export function VanillaThreeScene() {
         const drawMap = (S: StripScene) => {
             const g = hudCanvas?.getContext('2d'); if (!g || !hudCanvas) return;
             const w = hudCanvas.clientWidth || window.innerWidth, h = hudCanvas.clientHeight || window.innerHeight, d = Math.min(2, window.devicePixelRatio || 1);
-            g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+            g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.textBaseline = 'alphabetic'; // (the HUD leaves it at 'top': the line under the map was cut off by the screen's edge)
             S.drawMapInto(g, w, h - 40);
             const items = S.mapItems(), it = items[S.mapSel];
             g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.font = "italic 800 20px 'Barlow Condensed','Arial Narrow',sans-serif";

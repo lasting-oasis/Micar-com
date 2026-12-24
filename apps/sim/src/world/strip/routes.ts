@@ -47,6 +47,12 @@ export function routeProgress(route: Route, x: number, z: number, sGuess: number
   return { s: best, d: Math.sqrt(bd) };
 }
 
+/** A polyline resampled every `step` metres, then averaged over `k` points either side, `n` times (an open one keeps its ends): its corners come out round. */
+export function tidy(pts: Pt[], loop: boolean, step = 3, k = 3, n = 3): Pt[] {
+  const r = buildRoute(pts, loop), m = Math.max(1, Math.round(r.len / step)), c = loop ? m : m + 1; let p = Array.from({ length: c }, (_, i): Pt => { const q = routePoint(r, i * r.len / m); return [q.x, q.z]; });
+  for (; n > 0; n--) p = p.map((_, i): Pt => { const w = loop ? k : Math.min(k, i, c - 1 - i); let x = 0, z = 0; for (let j = -w; j <= w; j++) { const q = p[(i + j + c) % c]; x += q[0]; z += q[1]; } return [x / (2 * w + 1), z / (2 * w + 1)]; });
+  return p;
+}
 export function cpPoint(route: Route, k: number): { x: number; z: number } { const p = routePoint(route, route.cps[k % route.cps.length]); return { x: p.x, z: p.z }; }
 
 /** Closest point on any road: coarse scan of each road's points, then refine on the two adjacent segments (wrapping on loops). */

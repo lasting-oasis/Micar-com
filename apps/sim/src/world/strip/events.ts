@@ -13,6 +13,7 @@ import { GRID_PLACES, gridPlace, type GridPlace } from './grid';
 import { cpPoint, routePoint, routeProgress, snapToRoad, type RoadData, type Route } from './routes';
 import { HUB, routeFor, trackLoaded } from './district';
 import { hubPoint } from './roadGraph';
+import { NEAR_M } from './nav';
 import { bankDrift, DRIFT_RANK, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftPlan, type DriftState } from './drift';
 import { GhostRecorder } from './ghost';
 import { cutsOf, Splits, type Secs } from './splits';
@@ -500,7 +501,7 @@ export function countBegun(a: ActiveEvent): boolean { return usesLights(a.type) 
 
 /* ---- free roam: markers, outrun. The caller skips these while an event or an outrun is running. ---- */
 export function nearEvent(PV: Vehicle, markers: { ev: EventDef; x: number; z: number }[], stage: number): EventDef | null {
-  for (const m of markers) { if (m.ev.stage > stage) continue; if (Math.hypot(PV.x - m.x, PV.z - m.z) < 11) return m.ev; }
+  for (const m of markers) { if (m.ev.stage > stage) continue; if (Math.hypot(PV.x - m.x, PV.z - m.z) < NEAR_M) return m.ev; }
   return null;
 }
 /** The rival an outrun is offered with: within 32 m and going the player's way. One coming the other way is as far ahead as it takes to turn round. */

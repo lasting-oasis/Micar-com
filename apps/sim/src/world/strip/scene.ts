@@ -14,13 +14,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { attachCarShadows, buildCarModel, carShadowScene, disposeCarModel, setCarLights, syncCarWheels } from '../../scene/carModel';
 import { getStyleGeometry } from '../../scene/car/carStyles';
 import { anchorsFor, attachParts, disposeParts, syncKitLod, type PartsKit } from '../parts';
-import { ARCHETYPES, EVENTS, EV_COL, EV_NAME, PALETTE, STOCK_CFG, STYLES, TUNE_DEF, type BodyStyle, type CarCfg, type EventDef, type VisualCfg } from '../data';
+import { ARCHETYPES, EVENTS, EV_COL, EV_NAME, PALETTE, STOCK_CFG, STYLES, TRACK_NAMES, TUNE_DEF, trackOffer, type BodyStyle, type CarCfg, type EventDef, type VisualCfg } from '../data';
 import { carParams, clamp, makeVehicle, resetVehicle, type Vehicle } from '../physics';
 import { WORLD_PER_M } from '../units';
 import { rnd } from '../random';
+import { t, type Lang } from '../../i18n';
 import { buildRentalLot } from '../../scene/world/rentalLot';
 import { RENTAL_BAY, RENTAL_CAM, RENTAL_KIOSK } from '../rental';
-import { buildHub, mountTrack, sessionTrackLib, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
+import { buildHub, mountTrack, sessionTrackLib, rewriteSign, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
 import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
@@ -30,15 +31,14 @@ import { RacerField } from './field';
 import type { Look } from './fieldRules';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
-import { hubPoint, shortestPath } from './roadGraph';
+import { hubPoint } from './roadGraph';
+import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
 import { makeAI, parkAI, setWallZone, setWander, type AI } from './ai';
 import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
 import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun, type Racer } from './events';
 import { StripSim } from './sim';
 
 const W = WORLD_PER_M;
-/** how close (m) the player must be to a portal or return marker */
-const NEAR_M = 11;
 const RACER_STYLES: BodyStyle[] = ['coupe', 'sports'];
 const TRAFFIC_COLS = ['#c8102e', '#e9ecef', '#1f4fbf', '#3d434b', '#0c0c0e', '#b9bec5', '#ffd21f', '#0f8b8d', '#134a32', '#5a0a14'];
 const RIVAL_NAMES = ['Kira', 'Dex', 'Mako'];
@@ -50,13 +50,16 @@ const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 /** The OpenStreetMap credit the world map shows (the track data is ODbL). */
 export const OSM_CREDIT = 'Map data © OpenStreetMap contributors (ODbL)';
 const MAP_FONT = "'Barlow',sans-serif";
+/** the GPS's ribbon: width and height over the ground (m) */
+const GPS_W = 1.1, GPS_Y = .05;
 /** Where the player starts in the Strip (metres, Night Tuner's spawnPlayer). */
 export const STRIP_SPAWN = SPAWN;
 export const STRIP_TRAFFIC = 14, STRIP_RIVALS = 3;
 /** the lobby camera's field of view (degrees) */
 export const LOBBY_FOV = 44;
 
-export type Gps = { label: string; target: Pt; path: Pt[] };
+/** The way being driven to a portal (nav.ts), and what it leads to: the ribbon, the map, the minimap and the arrow all draw this. */
+export type Gps = Nav & { label: string };
 export type MapItem = { n: string; clear?: true; ev?: EventDef };
 const evOf = (id: string): EventDef | undefined => EVENTS.find(e => e.id === id);
 
@@ -69,6 +72,8 @@ export type StripSceneOpts = {
   wins?: (eventId: string) => number;
   /** the driver's best solo run of an event under today's rules (ghostStore.ts), to race against: its grid place and, when the ghost is wanted, its trace and the body it was driven in; null: none */
   best?: (ev: EventDef) => BestRun | null;
+  /** the player's language, for the words painted on the ground and the map (the prompts and banners are English here and put into words on their way to the screen: world/words.ts); default English */
+  lang?: () => Lang;
   /** the player's style rating (visualRating of their cfg); default 0 */
   styleRating?: () => number;
   /** used once in load() to make the city's reflection map (PMREM); without it the Strip has none */
@@ -341,7 +346,8 @@ export class StripScene {
     return out;
   }
   hudRoads(): RoadData[] { return zoneRoads(this.zone); }
-  snap(V: Vehicle): void { snapToRoad(V, zoneRoads(this.zone)); }
+  /** R between events: stopped on the nearest road; on the paddock's apron, where there is none, stopped where it stands. */
+  snap(V: Vehicle): void { const p = this.zone.kind === 'hub' ? apronPose(V.x, V.z, V.h, (x, z) => !this.ais.some(A => !A.parked && Math.hypot(A.x - x, A.z - z) < 5.5)) : null; if (p) resetVehicle(V, p.x, p.z, p.h); else snapToRoad(V, zoneRoads(this.zone)); }
 
   // ------------------------------------------------------------------------------ zones
   private placePlayer(x: number, z: number, h: number): void {
@@ -458,11 +464,21 @@ export class StripScene {
     for (const m of this.markers) if (m.kind === kind && Math.hypot(this.PV.x - m.x, this.PV.z - m.z) < NEAR_M) return m;
     return null;
   }
+  /** A portal's sign, in the player's language: the circuit's name, then the kinds of race open there at this stage, or the stage the first one needs (then grey). */
+  signOf(id: TrackId): [name: string, sub: string, grey: boolean] {
+    const l = this.opts.lang?.() ?? 'en', o = trackOffer(id, this.stage()); return [TRACK_NAMES[id]?.[l] ?? id, o.from ? t(l, 'races.stage').replace('{n}', String(o.from)) : o.types.map(k => t(l, 'ev.' + k)).join(' · '), !!o.from];
+  }
+  private signKey = '';
+  /** The portals' signs, written again when the language or the stage has changed. */
+  private writeSigns(): void {
+    if (this.zone.kind !== 'hub') return; const key = (this.opts.lang?.() ?? 'en') + this.stage(); if (key === this.signKey) return; this.signKey = key;
+    for (const m of this.markers) if (m.kind === 'portal' && m.sign) rewriteSign(m.sign, ...this.signOf(m.id));
+  }
   /** What Enter would do here (empty when nothing; nothing while an event or an outrun runs). */
   promptText(): string {
     if (!this.entered || this.runner.active || this.outrun) return '';
     const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) return 'Enter · ' + EV_NAME[ev.type] + ': ' + ev.name;
-    const p = this.nearMarker('portal'); if (p) return 'Enter · ' + (p.label ?? p.id);
+    const p = this.nearMarker('portal'); if (p) { const from = trackOffer(p.id, this.stage()).from; return 'Enter · ' + (p.label ?? p.id) + (from ? ' · races from stage ' + from : ''); }
     if (this.nearMarker('return')) return 'Enter · Back to the paddock';
     const q = this.offered(); if (q) return 'Enter · Outrun ' + q.r.name;
     return '';
@@ -541,7 +557,8 @@ export class StripScene {
       run.people();
       this.lightGantry();
       const g = this.gpsTarget;
-      if (g && !run.active && Math.hypot(PV.x - g.target[0], PV.z - g.target[1]) < 14) this.setGps(null);
+      if (g && !run.active && stepNav(g, PV.x, PV.z, PV.u, dt) === 'there' && !this.outrun) this.setGps(null); // in the ring: the Enter prompt takes over
+      this.drawWay();
     }
     const d = live ? dt : 0;
     for (const A of this.ais) this.drawAI(A, d);
@@ -551,7 +568,7 @@ export class StripScene {
       m.position.set(o.V.x * W, 0, o.V.z * W); m.rotation.y = a.drag.dir + Math.PI;
       this.roll(m, o.V.u, d, 0);
     }
-    this.updateMarkers(performance.now());
+    this.updateMarkers(performance.now()); this.writeSigns();
     this.drawGhost();
     if (this.gpsMesh) this.gpsMesh.visible = !a && !this.outrun;
     for (const g of this.kitted) syncKitLod(g);
@@ -589,11 +606,17 @@ export class StripScene {
   // ------------------------------------------------------------------------------ GPS and the world map
   /** In the hub, route the GPS from the player to the portal of this event's circuit (null clears it; on a circuit it clears). */
   setGps(ev: EventDef | null): void {
-    if (this.gpsMesh) { this.gpsMesh.removeFromParent(); this.gpsMesh.geometry.dispose(); this.gpsMesh = null; }
-    if (!ev || this.zone.kind !== 'hub') { this.gpsTarget = null; return; }
-    const target = HUB.portals[trackOfEvent(ev.id)], path = shortestPath([this.PV.x, this.PV.z], target);
-    this.gpsTarget = { label: (EV_NAME[ev.type] + ': ' + ev.name).toUpperCase(), target, path };
-    if (path.length > 1 && this.gpsMat) { this.gpsMesh = new THREE.Mesh(ribbon(path, 1.1, .05), this.gpsMat); this.gpsMesh.renderOrder = 1; this.scene.add(this.gpsMesh); }
+    this.gpsTarget = ev && this.zone.kind === 'hub' ? Object.assign(startNav(this.PV.x, this.PV.z, HUB.portals[trackOfEvent(ev.id)]), { label: (EV_NAME[ev.type] + ': ' + ev.name).toUpperCase() }) : null;
+    this.drawWay();
+  }
+  /** The GPS's ribbon on the tarmac: a mesh for each new way, from then on cut to what is left of it, with its first piece drawn from the car. */
+  private drawWay(): void {
+    const g = this.gpsTarget;
+    if (this.gpsMesh && this.gpsMesh.userData.way !== g?.way) { this.gpsMesh.removeFromParent(); this.gpsMesh.geometry.dispose(); this.gpsMesh = null; }
+    if (!g || !this.gpsMat) return;
+    if (!this.gpsMesh) { const m = this.gpsMesh = new THREE.Mesh(ribbon(g.way, GPS_W, GPS_Y), this.gpsMat); m.name = 'gpsRibbon'; m.userData.way = g.way; m.renderOrder = 1; m.frustumCulled = false; this.scene.add(m); }
+    const geo = this.gpsMesh.geometry, at = geo.getAttribute('position') as THREE.BufferAttribute, k = g.next - 1;
+    (at.array as Float32Array).set(quad(g.path[0], g.path[1], GPS_W, GPS_Y), k * 12); at.needsUpdate = true; geo.setDrawRange(k * 6, Infinity);
   }
   toggleMap(force?: boolean): void { this.mapOpen = force ?? !this.mapOpen; if (this.mapOpen) this.mapSel = 0; }
   mapItems(): MapItem[] { const st = this.stage(); return [{ n: 'Clear GPS', clear: true }, ...EVENTS.filter(e => e.stage <= st).map(e => ({ n: EV_NAME[e.type] + ': ' + e.name, ev: e }))]; }
@@ -605,7 +628,7 @@ export class StripScene {
     const PV = this.PV, st = this.stage(), z = this.zone;
     const b = zoneBounds(z), M = 40, bw = b.maxX - b.minX + 2 * M, bh = b.maxZ - b.minZ + 2 * M;
     const sc = Math.min(w / bw, h / bh);
-    g.save(); g.translate((w - bw * sc) / 2 - (b.minX - M) * sc, (h - bh * sc) / 2 - (b.minZ - M) * sc); g.scale(sc, sc);
+    g.save(); g.textBaseline = 'alphabetic'; g.translate((w - bw * sc) / 2 - (b.minX - M) * sc, (h - bh * sc) / 2 - (b.minZ - M) * sc); g.scale(sc, sc);
     g.fillStyle = '#1b2a1b'; g.fillRect(b.minX - M, b.minZ - M, bw, bh);
     g.strokeStyle = 'rgba(200,205,215,.8)'; g.lineJoin = 'round';
     for (const r of zoneRoads(z)) {
@@ -626,6 +649,10 @@ export class StripScene {
     }
     const gps = this.gpsTarget;
     if (gps && gps.path.length) { g.strokeStyle = ACCENT; g.lineWidth = 5; g.setLineDash([10, 8]); g.beginPath(); gps.path.forEach((n, i) => i ? g.lineTo(n[0], n[1]) : g.moveTo(n[0], n[1])); g.stroke(); g.setLineDash([]); }
+    if (z.kind === 'hub') { // what each portal leads to: all of them where there is room, else the chosen one
+      const px = (n: number) => n / sc; g.textAlign = 'center';
+      for (const m of this.markers) { const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 11 : 7; if (m.kind !== 'portal' || (!hot && sc < 1.3)) continue; const [name, sub, grey] = this.signOf(m.id); g.fillStyle = grey ? '#9aa6b8' : ACCENT; g.font = `700 ${px(12)}px ` + MAP_FONT; g.fillText(name, m.x, m.z - r - px(5)); g.fillStyle = 'rgba(223,231,242,.8)'; g.font = `600 ${px(10)}px ` + MAP_FONT; g.fillText(sub, m.x, m.z + r + px(13)); }
+    }
     for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); }
     g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();
     g.restore();
@@ -655,18 +682,15 @@ export class StripScene {
   }
 }
 
-/** A flat strip along a path in metres, `width` m wide, `y` m up; the geometry is in world units. */
+/** One piece of a ribbon, from a to b (metres): its four corners in world units. It runs past both ends by half a width so the turns close. */
+function quad([ax, az]: Pt, [bx, bz]: Pt, width: number, y: number): number[] {
+  const hw = width / 2, L = Math.hypot(bx - ax, bz - az) || 1, ex = (bx - ax) / L * hw, ez = (bz - az) / L * hw, nx = -ez, nz = ex;
+  return [(ax - ex + nx) * W, y * W, (az - ez + nz) * W, (ax - ex - nx) * W, y * W, (az - ez - nz) * W, (bx + ex + nx) * W, y * W, (bz + ez + nz) * W, (bx + ex - nx) * W, y * W, (bz + ez - nz) * W];
+}
+/** A flat strip along a path in metres, `width` m wide, `y` m up; the geometry is in world units: four corners and two triangles for each piece, in order. */
 export function ribbon(path: Pt[], width: number, y: number): THREE.BufferGeometry {
-  const pos: number[] = [], idx: number[] = []; const hw = width / 2;
-  for (let k = 0; k < path.length - 1; k++) {
-    const ax = path[k][0], az = path[k][1], bx = path[k + 1][0], bz = path[k + 1][1];
-    const L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
-    // run past the crossings by half a width so the turns close
-    const ex = (bx - ax) / L * hw, ez = (bz - az) / L * hw;
-    const o = pos.length / 3;
-    pos.push((ax - ex + nx) * W, y * W, (az - ez + nz) * W, (ax - ex - nx) * W, y * W, (az - ez - nz) * W, (bx + ex + nx) * W, y * W, (bz + ez + nz) * W, (bx + ex - nx) * W, y * W, (bz + ez - nz) * W);
-    idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
-  }
+  const pos: number[] = [], idx: number[] = [];
+  for (let k = 0; k < path.length - 1; k++) { const o = k * 4; pos.push(...quad(path[k], path[k + 1], width, y)); idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
   return g;

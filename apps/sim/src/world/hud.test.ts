@@ -251,6 +251,12 @@ describe('Hud', () => {
     expect(gpsReached(s.PV, { label: '', target: [400, 300], path: [] })).toBe(false);
     expect(fmtT(65.5)).toBe('1:05.50'); expect(fmtT(119.996)).toBe('2:00.00'); expect(fmtT(59.996)).toBe('1:00.00'); expect(fmtT(59.994)).toBe('59.99'); expect(fmtT(null)).toBe('--');
   });
+  it('the GPS arrow points at the next piece of the way and gives the metres left along it', () => {
+    const log: unknown[][] = [], { canvas, texts } = stubCanvas(1280, 720, 0, log), target: [number, number] = [100, 500];
+    const turn = (gps: HudState['gps']) => { log.length = 0; new Hud(canvas).draw(state({ gps })); return log.filter(c => c[0] === 'rotate').map(c => c[1] as number); };
+    expect(turn({ label: 'TEST', target, path: [[100, 100], target], aim: [200, 100], left: 640 })).toContainEqual(expect.closeTo(-Math.PI / 2, 6)); // the car looks along +z: +x is on its left
+    expect(texts).toContain('TEST · 640 m'); expect(turn({ label: 'TEST', target, path: [[100, 100], target] })).toContainEqual(expect.closeTo(0, 6)); expect(texts).toContain('TEST · 400 m');
+  });
 });
 
 describe('the minimap roads', () => {

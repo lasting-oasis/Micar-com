@@ -19,6 +19,7 @@ const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] 
   [/^1\/(8|4) mile · (.+)$/, (m, l) => t(l, m[1] === '8' ? 'res.eighth' : 'res.quarter') + ' · ' + m[2]],
   [/^Outrun: get (\d+) m ahead$/, (m, l) => t(l, 'msg.outrunGo').replace('{n}', m[1])],
   [/^Rental returned — (\$[\d,]+) on hand$/, (m, l) => t(l, 'res.returned').replace('{money}', m[1])],
+  [/^(.+) · races from stage (\d)$/, (m, l) => t(l, 'route.closed').replace('{place}', say(l, m[1])).replace('{n}', m[2])],
   [/^Outrun (.+)$/, (m, l) => t(l, 'msg.outrun').replace('{name}', m[1])],
   [/^(Sprint|Circuit|Street X|Drag|Drift): (.+)$/i, (m, l) => eventName(l, m[1]) + ': ' + m[2]],
 ];

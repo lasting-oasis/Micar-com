@@ -22,7 +22,7 @@ export const TUBE_BLUE = '#79a6ff';
 export const CHROME = '#f3f6fb';
 
 export type Loader = (url: string) => Promise<THREE.Object3D>;
-/** A marker: x, z in world metres; a portal carries its park's name (label) and, in a browser, a name sprite over the ring. */
+/** A marker: x, z in world metres; a portal carries its park's name in English (label) and, in a browser, a sign over the ring (the scene writes it: names, races and stage in the player's language). */
 export type SceneMarker = { id: string; kind: 'event' | 'portal' | 'return'; x: number; z: number; ring: THREE.Mesh; beam: THREE.Mesh; label?: string; sign?: THREE.Sprite };
 /** setVisible hides or shows the hub's scenery (model, ribbons, portal markers) while a circuit is mounted; cpMark stays.
  *  setWeather: the hub's sunny flat look, or the circuits' overcast day (sky panorama, grey fog, soft light, grass). */
@@ -52,22 +52,32 @@ export function radialTexture(): THREE.CanvasTexture | null {
   return ctex(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }, { srgb: false });
 }
 
-/** A name sign (dark rounded box, paint-yellow text): a park's at 12 x 3 m, 6 m up (the scene resizes it for a racer's name tag); null without a DOM. The caller owns it (disposeSign). */
-export function nameSprite(text: string): THREE.Sprite | null {
-  const tex = ctex(512, 128, (g, w, h) => {
+/** A sign's face (dark rounded box, paint-yellow text), with a smaller white line under the name when there is one; grey: nothing here is open yet. */
+function signTex(text: string, sub: string, grey: boolean): THREE.CanvasTexture | null {
+  return ctex(512, 128, (g, w, h) => {
     g.fillStyle = '#0e1217'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, w, h, 18); else g.rect(0, 0, w, h); g.fill();
-    g.strokeStyle = ACCENT; g.lineWidth = 6; g.stroke();
+    const ink = grey ? '#9aa6b8' : ACCENT; g.strokeStyle = ink; g.lineWidth = 6; g.stroke();
     // a long name (a racer's, up to 24 characters) is set smaller so that it fits the box
     const face = (px: number) => `italic 900 ${px}px 'Barlow Condensed','Arial Narrow',sans-serif`;
-    let px = 74; g.fillStyle = ACCENT; g.textAlign = 'center'; g.font = face(px);
-    const wide = g.measureText(text).width;
-    if (wide > w - 48) { px = Math.max(26, Math.floor(px * (w - 48) / wide)); g.font = face(px); }
-    g.fillText(text, w / 2, h / 2 + px * 28 / 74);
+    const line = (s: string, size: number, y: number, col: string) => {
+      let px = size; g.fillStyle = col; g.font = face(px); const wide = g.measureText(s).width;
+      if (wide > w - 48) { px = Math.max(26, Math.floor(px * (w - 48) / wide)); g.font = face(px); }
+      g.fillText(s, w / 2, y + px * 28 / 74);
+    };
+    g.textAlign = 'center';
+    if (!sub) line(text, 74, h / 2, ink); else { line(text, 62, 44, ink); line(sub, 38, 97, '#f3f6fb'); }
   });
-  if (!tex) return null;
+}
+/** A name sign: a park's at 12 x 3 m, 6 m up (the scene resizes it for a racer's name tag); null without a DOM. The caller owns it (disposeSign). */
+export function nameSprite(text: string, sub = '', grey = false): THREE.Sprite | null {
+  const tex = signTex(text, sub, grey); if (!tex) return null;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
   s.scale.set(12 * W, 3 * W, 1); s.position.y = 6 * W; s.name = 'sign';
   return s;
+}
+/** Write a sign anew (the language or the driver's stage changed, a rival has a new destination). */
+export function rewriteSign(s: THREE.Sprite | undefined, text: string, sub = '', grey = false): void {
+  const tex = s && signTex(text, sub, grey); if (!s || !tex) return; s.material.map?.dispose(); s.material.map = tex;
 }
 function disposeSign(s: THREE.Sprite | undefined): void { if (!s) return; s.material.map?.dispose(); s.material.dispose(); }
 

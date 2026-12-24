@@ -47,26 +47,36 @@ function nearestNode(g: Graph, x: number, z: number): number {
   return best;
 }
 
-/** Dijkstra along the roads between the road points nearest `from` and `to`; always at least 2 points. */
-export function shortestPath(from: Pt, to: Pt): Pt[] {
-  const g = G(), n = g.pts.length, s = nearestNode(g, from[0], from[1]), t = nearestNode(g, to[0], to[1]);
-  const dist = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1), done = new Array<boolean>(n).fill(false);
-  dist[s] = 0;
-  for (;;) {
-    let u = -1, ud = Infinity;
-    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < ud) { ud = dist[i]; u = i; }
-    if (u < 0 || u === t) break;
-    done[u] = true;
-    for (const e of g.adj[u]) if (dist[u] + e.w < dist[e.to]) { dist[e.to] = dist[u] + e.w; prev[e.to] = u; }
+/** The point of the roads nearest (x, z), and the edge (nodes a, b) it lies on. */
+function onEdge(g: Graph, x: number, z: number): { a: number; b: number; p: Pt; d: number } {
+  let out = { a: 0, b: 0, p: g.pts[0], d: Infinity };
+  for (let a = 0; a < g.pts.length; a++) for (const e of g.adj[a]) {
+    if (e.to < a) continue; const [ax, az] = g.pts[a], [bx, bz] = g.pts[e.to], dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+    if (d < out.d) out = { a, b: e.to, p: [px, pz], d };
   }
-  const ids: number[] = [];
-  if (s === t || prev[t] >= 0) for (let v = t; v >= 0; v = prev[v]) { ids.push(v); if (v === s) break; }
-  ids.reverse();
-  if (!ids.length) ids.push(s);
-  const out = ids.map((i): Pt => [g.pts[i][0], g.pts[i][1]]);
-  if (out.length < 2) out.push([out[0][0], out[0][1]]);
   return out;
 }
+/** Along the roads between the points of them nearest `from` and `to` (on the edges, not the nodes: both ends are exact); always at least 2 points. */
+export function shortestPath(from: Pt, to: Pt): Pt[] {
+  const g = G(), A = onEdge(g, from[0], from[1]), B = onEdge(g, to[0], to[1]);
+  if (A.a === B.a && A.b === B.b) return [A.p, B.p];
+  const n = g.pts.length, dist = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1), done = new Array<boolean>(n).fill(false);
+  const far = (i: number, p: Pt) => Math.hypot(g.pts[i][0] - p[0], g.pts[i][1] - p[1]);
+  dist[A.a] = far(A.a, A.p); dist[A.b] = far(A.b, A.p);
+  const open = [A.a, A.b]; let end = A.a, best = Infinity; // the open list stays a handful long: the roads are chains
+  while (open.length) {
+    let k = 0; for (let i = 1; i < open.length; i++) if (dist[open[i]] < dist[open[k]]) k = i;
+    const u = open.splice(k, 1)[0]; if (done[u]) continue; done[u] = true;
+    if (dist[u] >= best) break;
+    if (u === B.a || u === B.b) { const L = dist[u] + far(u, B.p); if (L < best) { best = L; end = u; } }
+    for (const e of g.adj[u]) if (dist[u] + e.w < dist[e.to]) { dist[e.to] = dist[u] + e.w; prev[e.to] = u; open.push(e.to); }
+  }
+  const mid: Pt[] = []; for (let v = end; v >= 0; v = prev[v]) mid.push(g.pts[v]);
+  const out = [A.p, ...mid.reverse(), B.p].map((p): Pt => [p[0], p[1]]);
+  return out.filter((p, i) => !i || i === out.length - 1 || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > .01);
+}
+
 
 /** Walk on from node cur (arrived from prevNode, heading dir) until `length` m have been added to out. */
 function walk(g: Graph, cur: number, prevNode: number, dir: Pt | null, length: number, out: Pt[]): void {

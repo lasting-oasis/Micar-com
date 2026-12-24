@@ -1,7 +1,7 @@
 // The Strip's typed data: the hub and ten circuits (exported from Blender). Track files load on demand.
 import hubJson from './hub.json';
 import tracksJson from './tracks.json';
-import { buildRoute, offsetPts, type Pt, type RoadData, type Route } from './routes';
+import { buildRoute, offsetPts, tidy, type Pt, type RoadData, type Route } from './routes';
 
 export type { Pt, RoadData };
 export type TrackId = string;
@@ -21,7 +21,9 @@ export type TrackData = {
 };
 export type TracksIndex = { version: number; tracks: { id: string; name: string; offset: Pt; lenM: number; events: string[]; routeLenM?: Record<string, number> }[] };
 
-export const HUB = hubJson as unknown as HubData;
+const hub = hubJson as unknown as HubData;
+/** The hub. Its loop is drawn with a knot of points in each of its four corners (the line runs back on itself there): `tidy` rounds them. */
+export const HUB: HubData = { ...hub, roads: hub.roads.map(r => r.loop ? { ...r, pts: tidy(r.pts, true) } : r) };
 export const TRACKS = (tracksJson as unknown as TracksIndex).tracks;
 export const SPAWN = HUB.spawn, EXIT = HUB.exit, RENTAL = HUB.rental, BOUNDS = HUB.bounds;
 
