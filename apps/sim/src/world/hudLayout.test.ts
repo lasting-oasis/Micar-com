@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { DRIVE_STRINGS } from './strings/drive';
-import { WIDE, centreRegion, goalFoot, hits, messageBox, messageType, phoneHud, phoneRaceIn, type Page, type Scene as Seen, type Touch } from './hudLayout';
+import { WIDE, centreRegion, goalFoot, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
 import { raceLayout } from './raceHud';
 import { WITHDRAW_S } from './away';
 
@@ -15,7 +15,7 @@ type Scene = Seen & { laps?: boolean; lapDone?: boolean; rows?: number };
 const all = (p: Page, c: Touch, s: Scene) => phoneHud(p, c, s, s.event === 'lap' ? raceLayout(phoneRaceIn(p, c, { rows: s.rows ?? 4, laps: !!s.laps, lapDone: !!s.lapDone })) : undefined);
 
 const scenes: [string, Scene][] = [
-  ['free roam', { event: 'free', prompt: true }], ['free roam, a banner', { event: 'free', banner: true }], ['an outrun', { event: 'free', outrun: true, banner: true }],
+  ['free roam', { event: 'free', prompt: true }], ['free roam, a banner', { event: 'free', banner: true }], ['a circuit on its way', { event: 'free', loading: true }], ['a circuit on its way, in a ring', { event: 'free', loading: true, prompt: true }], ['and a banner', { event: 'free', loading: true, prompt: true, banner: true }], ['an outrun', { event: 'free', outrun: true, banner: true }],
   ['the lights', { event: 'lap', laps: true, count: true, goal: true }], ['the lights, a banner still up', { event: 'lap', laps: true, count: true, goal: true, banner: true }], ['a drift on its line', { event: 'drift', count: true, goal: true, banner: true }], ['a drag on its line', { event: 'drag', count: true, goal: true, banner: true }], ['the first lap', { event: 'lap', laps: true, banner: true }],
   ['a lap done, low fuel', { event: 'lap', laps: true, lapDone: true, fuel: 12, banner: true }], ['sixteen cars', { event: 'lap', laps: true, lapDone: true, rows: 16, banner: true }], ['sixteen cars on the grid', { event: 'lap', laps: true, count: true, rows: 16, goal: true }], ['a sprint', { event: 'lap', banner: true }],
   ['waiting for the others', { event: 'lap', laps: true, count: true, staging: true, goal: true }], ['waiting on a grid of sixteen', { event: 'lap', laps: true, count: true, rows: 16, staging: true, goal: true }], ['waiting for a drift', { event: 'drift', count: true, staging: true, goal: true }], ['waiting for a drag', { event: 'drag', count: true, staging: true, goal: true }],
@@ -33,7 +33,7 @@ describe('the driving screen on a phone: nothing covers the road ahead, nothing 
         if (a.b.x < 0 || a.b.y < 0 || a.b.x + a.b.w > W + .01 || a.b.y + a.b.h > H + .01) bad.push(at + a.id + ' is off the screen');
         // a short phone upright has no free line between the road and the dash once the gear buttons (or a page too narrow
         // for the dash beside the pedals) push the dash up: a message covers the dash for its moment
-        const tight = (b: string) => W < WIDE && H < 760 && (c.gears || W < 352) && a.id === 'dash' && (b === 'banner' || b === 'prompt' || b === 'staging');
+        const tight = (b: string) => W < WIDE && H < 760 && (c.gears || W < 352) && a.id === 'dash' && (b === 'banner' || b === 'prompt' || b === 'staging' || b === 'loading');
         for (const b of parts.slice(i + 1)) if (hits(a.b, b.b) && !tight(b.id)) bad.push(at + a.id + ' covers ' + b.id);
       });
     }
@@ -42,8 +42,18 @@ describe('the driving screen on a phone: nothing covers the road ahead, nothing 
   it('and the page puts the waiting line where the layout has it: with the messages on a phone, never at a fixed height over the lights', () => {
     const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8'), layer = src('./DriveLayer.tsx');
     expect(layer).toContain("goalAt = foot && goal ? (words && rule === 'lap' ? null :"); // (the goal's line of a lap race has the messages' own place)
-    expect(layer).toContain('{!foot && <StagingLine />}'); expect(layer).toMatch(/words = said \|\| \(foot \? waiting : ''\)/); // (a banner's line, and its place)
+    expect(layer).toContain('{!foot && !words && <StagingLine />}'); expect(layer).toMatch(/wait = loading \? t\(lang, 'msg\.loading'\) : foot \? waiting : '', words = said \|\| \(foot && prompt \? '' : wait\)/); // (a banner's line, and its place)
     expect(src('../strip/Challenge.tsx')).toMatch(/export function useStaging\(\): string/);
+  });
+  it('what is waited for has the messages\' place, and in a ring, where the Enter button has that, the arrow\'s row, which is free of the arrow then; it fits there in one row', () => {
+    const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8'), c: Touch = { sticks: true, gears: true, nos: true, drift: true };
+    for (const [W, H] of [...LAND, ...PORT]) {
+      const p = { W, H }, ids = (s: Scene) => all(p, c, s).map(q => q.id), at = `${W}x${H}`, b = waitBox(p, panelTop(p) + 25); expect(ids({ event: 'free', loading: true }), at).toEqual(expect.arrayContaining(['cue', 'loading']));
+      const ring = ids({ event: 'free', loading: true, prompt: true }); expect(ring, at).toEqual(expect.arrayContaining(['wait', 'prompt'])); expect(ring, at).not.toContain('cue'); expect(all(p, c, { event: 'free', loading: true, prompt: true }).find(q => q.id === 'wait')!.b, at).toEqual(b);
+      for (const l of ['en', 'es'] as const) expect(37 + .445 * 16 * t(l, 'msg.loading').length, `${at} ${l}`).toBeLessThan(b.w); // (.445: as below)
+    }
+    expect(src('./DriveLayer.tsx')).toMatch(/style=\{\{ fontSize: 16, lineHeight: '20px' \}\}>\{wait\}</); expect(waitBox({ W: 844, H: 390 }, 101).h).toBe(20 + 6); // (its row and the box's own edge)
+    expect(src('../VanillaThreeScene.tsx')).toContain('h.waits = h.touch && waitAbove(u);'); expect(src('./DriveLayer.tsx')).toContain('foot && waitAbove({ loading, prompt }) ? waitBox(page, topInset + 8) : null');
   });
   it("and every message fits its box, a whole sentence in two rows", () => {
     // all that is said there: the race's own lines (words.ts), the scene's sentences, the wait on the grid. No line of them is wider on average than .445 of

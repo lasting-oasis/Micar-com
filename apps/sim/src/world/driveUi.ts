@@ -32,6 +32,10 @@ type DriveUi = {
   /** the Enter prompt ('' when none) */
   prompt: string;
   banner: { txt: string; bad: boolean; hold: boolean; id: number } | null;
+  /** a circuit is on its way and the driver waits for it (StripScene.loading): said for as long as it is so, under any banner */
+  loading: boolean;
+  /** the warm-up is on: what it holds on the screen stays until the scene says the next thing */
+  warmup: boolean;
   /** what a sound just said, in words, for a driver without it (an i18n key; MW-18's sound events name theirs) */
   caption: { key: string; id: number } | null;
   results: ShownResults | null;
@@ -106,22 +110,24 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, ahead: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, loading: false, warmup: false, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, ahead: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 
 /** What getting into a car takes off the screen: the counter, every card and whatever was said before it. A race of people
  *  starts by itself, so any of them may be open, and one left over the race takes its keys from the car. */
 export const INTO_THE_CAR = { lobby: false, counter: false, paused: false, results: null, returned: null, options: false, account: false, banner: null } as const;
-/** And what a race that begins takes off again: its circuit may have loaded for a while with the driver already in the car, who paused and opened a card. */
+/** And what a race of people that begins takes off again: its circuit may have loaded for a while with the driver already in the car, who paused and opened a card. (One that the driver chose waits until they are back.) */
 export const INTO_THE_RACE = { options: false, account: false } as const;
 /** A card lies over the pause menu (or the counter): the pause key does not end the pause under it. */
 export const cardOver = (u: Pick<DriveUi, 'options' | 'account'>): boolean => u.options || u.account;
 /** How long a banner of `chars` letters stays (ms): a glance at a short one, and as long as a sentence takes to read; null: until whoever said it takes it down. One that holds does so for as long as its race
- *  is on; once none is, nobody is left to do it (out of a race of people for being away too long), so it is read and goes.
- *  Nothing goes by while the page is hidden (`seen` false): what was said meanwhile is there for the driver coming back. */
+ *  or the warm-up is on (`live`); once none is, nobody is left to do it (out of a race of people for being away too long), so it is read and goes.
+ *  Nothing goes by while the page is hidden or the pause card lies over it (`seen` false): what was said meanwhile is there for the driver coming back. */
 export const bannerMs = (b: { hold: boolean }, live: boolean, seen: boolean, chars = 0): number | null => !seen ? null : b.hold ? live ? null : 6000 : Math.min(6000, Math.max(1600, 60 * chars));
 /** Its time is over, and the store has none again: the scene asks it what is on the screen (captionFree). One said since stays. */
 export const bannerOver = (id: number): void => useDriveUi.setState(u => (u.banner?.id === id ? { banner: null } : u));
+/** On a phone the Enter button has the messages' place, and what is waited for goes to the arrow's row meanwhile (hudLayout.ts, waitBox): the layer puts it there, and the HUD draws no arrow. */
+export const waitAbove = (u: Pick<DriveUi, 'loading' | 'prompt'>): boolean => u.loading && !!u.prompt;
 /** The place of a caption is free: DriveLayer hides one under anything else that is said or asked, and what was not seen is not told again. */
-export const captionFree = (u: Pick<DriveUi, 'caption' | 'banner' | 'prompt' | 'goal' | 'results'>): boolean => !u.caption && !u.banner?.txt && !u.prompt && !u.goal && !u.results;
+export const captionFree = (u: Pick<DriveUi, 'caption' | 'banner' | 'prompt' | 'loading' | 'goal' | 'results'>): boolean => !u.caption && !u.banner?.txt && !u.prompt && !u.loading && !u.goal && !u.results;

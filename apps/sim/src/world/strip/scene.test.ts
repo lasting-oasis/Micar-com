@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import * as THREE from 'three';
 import { LAMP_OFF, LAMP_ON, makeTrackLib } from './trackMaterials';
 
@@ -24,7 +24,10 @@ vi.mock('../../scene/carModel', () => {
       return { group, put_: put, wheelR: () => .66, begin: () => { put.length = 0; }, put: (look: string, m: THREE.Matrix4) => { put.push([look, m.elements[12]]); }, wheel: () => {}, end: () => {}, dispose: () => { group.removeFromParent(); } }; },
   };
 });
-const { StripScene, STRIP_SPAWN } = await import('./scene');
+const { StripScene, STRIP_SPAWN, READ_S, AGAIN_MS } = await import('./scene');
+const { SILENT_MS } = await import('./download');
+const { LOAD_TIMEOUT_MS } = await import('../race');
+const { bannerMs } = await import('../driveUi');
 const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
 const { roadRoute, routePoint } = await import('./routes');
@@ -249,16 +252,15 @@ describe('StripScene', () => {
   });
 
   it('two starts while the circuit loads: only the last starts, nothing is abandoned (a guest keeps the rental), and the scene says it is starting', async () => {
-    let quits = 0; const banners: string[] = [];
-    const { S, PV, car } = setup({ onEventQuit: () => { quits++; }, onBanner: (t: string) => { banners.push(t); } }); S.enter(PV, car);
-    expect(S.starting).toBe(false);
+    let quits = 0;
+    const { S, PV, car } = setup({ onEventQuit: () => { quits++; } }); S.enter(PV, car);
+    expect([S.starting, S.loading]).toEqual([false, false]);
     const first = S.startEvent(ev('harbour_gp')), second = S.startEvent(ev('harbour_x'));   // both before Monaco is in
-    expect(S.starting).toBe(true);
+    expect([S.starting, S.loading]).toEqual([true, true]);
     await Promise.all([first, second]);
     expect(S.runner.active?.ev.id).toBe('harbour_x');
     expect(quits).toBe(0);
-    expect(S.starting).toBe(false);
-    expect(banners.some(t => /loading/i.test(t))).toBe(true);
+    expect([S.starting, S.loading]).toEqual([false, false]);
     S.dispose();
   });
 
@@ -708,10 +710,9 @@ describe('a circuit on its way', () => {
     const stand = async (at: number) => { PV.x = x; PV.z = z + at; for (let i = 0; i < 300; i++) { S.draw(1 / 60, true); if (i % 30 === 0) await new Promise(r => setTimeout(r)); } };
     await stand(20); expect(models()).toBe(1); await stand(45); expect(models()).toBe(1); await stand(20); expect(models()).toBe(2); S.dispose(); warn.mockRestore();
   });
-  it('the count waits for the scenery, and its line stays up until then', async () => {
+  it('the count waits for the scenery, and the page can say so until then, whatever else is said meanwhile', async () => {
     const { S, said, come } = slow({ model: 'waits' }), p = S.startEvent(ev('royal_gp')); await vi.waitFor(() => expect(S.zone.kind).toBe('track'));
-    expect(S.starting).toBe(true); expect(S.runner.active).toBeNull(); expect(said).toEqual([['Loading the circuit…', false, true]]);
-    come(); await p; expect(S.runner.active?.state).toBe('count'); expect(said[1]).toEqual(['', false, false]); S.dispose();
+    expect([S.starting, S.loading, S.runner.active]).toEqual([true, true, null]); come(); await p; expect(S.runner.active?.state).toBe('count'); expect([S.starting, S.loading]).toEqual([false, false]); expect(said).toEqual([]); S.dispose(); // (it is no banner, which the next one would take down for good)
   });
   it('scenery that does not come holds a race back for eight seconds and no longer', async () => {
     const { S } = slow({ model: 'waits' }); vi.useFakeTimers(); try { const p = S.startEvent(ev('royal_gp')); await vi.advanceTimersByTimeAsync(7900); expect(S.runner.active).toBeNull(); await vi.advanceTimersByTimeAsync(200); await p; expect(S.runner.active?.state).toBe('count'); } finally { vi.useRealTimers(); } S.dispose();
@@ -721,9 +722,121 @@ describe('a circuit on its way', () => {
     expect(said.at(-1)).toEqual(['The scenery did not load. You can race without it.', true, false]); expect(S.runner.active?.state).toBe('count'); expect(S.mounted!.roads.visible).toBe(true);
     expect(S.loads.list.at(-1)).toMatchObject({ what: 'monza', failed: ['model'] }); S.dispose(); warn.mockRestore();
   });
-  it('a player who leaves while it comes gets no race and no line left on the screen', async () => {
-    const { S, said, come } = slow({ model: 'waits' }), p = S.startEvent(ev('royal_gp')); await vi.waitFor(() => expect(S.zone.kind).toBe('track'));
-    S.exit(); come(); await p; expect(S.runner.active).toBeNull(); expect(said.at(-1)![0]).toBe(''); S.dispose();
+  /** a Strip whose circuits' files ('monaco.json', 'monaco.glb') fail, or wait until they are let through (`hangs`: the road's request is the page's own, and is never answered); the others come at once. `told`: what the page hears of races */
+  const open: Record<string, () => void> = {}, made: { dispose(): void }[] = [], LATE = 'The scenery is still on its way. You can race without it.', GONE = 'The scenery did not load. You can race without it.';
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); for (const S of made.splice(0)) S.dispose(); for (const f of Object.keys(open)) delete open[f]; for (const t of TRACKS) readTrackSync(t.id); });
+  function gated(files: Record<string, 'waits' | 'fails' | 'hangs'>, extra: object = {}) {
+    const said: [string, boolean, boolean][] = [], told: string[] = [], asked: string[] = []; for (const f of Object.keys(files)) if (f.endsWith('.json')) forgetTrack(f.slice(0, -5));
+    const file = async (url: string) => { const f = /tracks\/(.+)/.exec(url)?.[1] ?? 'hub.glb', how = files[f]; asked.push(f); if (how === 'fails') throw new Error('gone'); if (how) await new Promise<void>(r => { open[f] = r; }); return f; };
+    if (Object.values(files).includes('hangs')) vi.stubGlobal('fetch', (url: string, o?: { signal?: AbortSignal }) => { asked.push(/tracks\/(.+)/.exec(url)![1]); return new Promise((_, no) => { o?.signal?.addEventListener('abort', () => no(new Error('dropped'))); }); });
+    const S = new StripScene({ onBanner: (t, bad, hold) => { said.push([t, !!bad, !!hold]); }, onSfx: () => {}, stage: () => 5, trackLib: null, onEventStart: e => { told.push('start ' + e.id); }, onEventQuit: e => { told.push('quit ' + e.id); }, ...extra,
+      loadModel: async url => { await file(url); return box(); }, fetchTrack: Object.values(files).includes('hangs') ? undefined : async url => readTrackSync((await file(url)).slice(0, -5)) }); made.push(S);
+    S.load(); const PV = makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF)); resetVehicle(PV, STRIP_SPAWN.x, STRIP_SPAWN.z, STRIP_SPAWN.h); S.enter(PV, new THREE.Group());
+    /** the car in the ring of a race, a gate or the way back; what Enter would do there */
+    const at = (kind: string, id?: string) => { const m = S.markers.find(k => k.kind === kind && (!id || k.id === id))!; resetVehicle(PV, m.x, m.z, 0); return S.promptText(); };
+    /** the car beside a rival who would race; what Enter would do there */
+    const rival = () => { for (let i = 0; i < 1200; i++) { for (const R of S.ais) if (R.kind === 'rival') { resetVehicle(PV, R.x + Math.cos(R.h) * 4, R.z - Math.sin(R.h) * 4, R.h); if (S.promptText().includes('Outrun')) return S.promptText(); } S.update(.1, true); } return ''; };
+    const soon = () => vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(5) : new Promise(r => setTimeout(r, 5));
+    return { S, PV, said, told, asked, at, rival, soon, on: () => S.zone.kind === 'track' ? S.zone.track.id : 'hub', let: async (f: string) => { for (let i = 0; i < 200 && !open[f]; i++) await soon(); open[f](); delete open[f]; await soon(); } };
+  }
+  const people = { slot: 1, others: [{ id: 'p2', name: 'Ana', slot: 0, color: '#ffd23f', style: 'coupe' }], goAt: () => null, now: () => 0 };
+  it('in a car lent for a race of people nothing is offered on the way to its grid, and Enter does nothing: the room counts on this driver', async () => {
+    const q = gated({ 'monaco.glb': 'waits' }, { lent: () => true }), { S } = q, p = S.startEvent(ev('harbour_gp'), { net: people }); await vi.waitFor(() => expect(q.on()).toBe('monaco'));
+    for (const [kind, id] of [['event', 'harbour_gp'], ['event', 'harbour_drift'], ['return', undefined]] as const) { expect(q.at(kind, id), id).toBe(''); expect(S.pressEnter()).toBe(false); }
+    expect([q.on(), S.runner.active, S.loading]).toEqual(['monaco', null, true]); await q.let('monaco.glb'); await p; expect(S.runner.active?.net).toBeTruthy(); expect(q.told).toEqual(['start harbour_gp']);
+  });
+  it('a road that comes when its driver has begun a race elsewhere is for nobody: that race goes on, and the server hears of no quitting (a rental would go back)', async () => {
+    const q = gated({ 'interlagos.json': 'waits' }), { S } = q; await S.enterTrack('monaco'); await q.soon();
+    const p = S.startEvent(ev('lagoons_sprint')); expect(q.at('event', 'harbour_gp')).toBe('Enter · Circuit: Harbour GP'); S.pressEnter(); await q.soon(); expect(S.runner.active?.ev.id).toBe('harbour_gp');
+    await q.let('interlagos.json'); await p; expect([q.on(), S.runner.active?.ev.id, q.told]).toEqual(['monaco', 'harbour_gp', ['start harbour_gp']]); expect(S.loads.list.at(-1)).toMatchObject({ what: 'interlagos', open: false });
+  });
+  it('nor does it take them out of an outrun or the warm-up, whether it was a race or a gate that asked for it', async () => {
+    for (const ask of ['gate', 'race']) for (const then of ['outrun', 'warm-up']) {
+      const q = gated({ 'monaco.json': 'waits' }), { S, PV } = q, name = ask + ', ' + then; if (ask === 'gate') { q.at('portal', 'monaco'); S.pressEnter(); } else void S.startEvent(ev('harbour_gp')); expect([S.loading, S.starting], name).toEqual([true, ask === 'race']);
+      if (then === 'outrun') expect(q.rival(), name).toMatch(/^Enter · Outrun /); else resetVehicle(PV, WARM.START.x, WARM.START.z, 0); expect(S.pressEnter()).toBe(true); expect([S.loading, S.starting], name).toEqual([false, false]);
+      await q.let('monaco.json'); expect([q.on(), !!S.outrun, q.told], name).toEqual(['hub', then === 'outrun', []]); if (then === 'warm-up') expect(q.said.at(-1), name).toEqual(['Full throttle to the white line', false, true]);
+    }
+  });
+  it('a road that is never answered is given up, at a gate as for a race; and Enter asks for it anew', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); const q = gated({ 'monaco.json': 'hangs' }), { S } = q, roads = () => q.asked.filter(f => f === 'monaco.json').length;
+    q.at('portal', 'monaco'); S.pressEnter(); expect([S.loading, S.starting]).toEqual([true, false]); await vi.advanceTimersByTimeAsync(SILENT_MS - 100); expect([S.loading, q.said]).toEqual([true, []]); await vi.advanceTimersByTimeAsync(200);
+    expect([S.loading, q.on(), q.said, roads()]).toEqual([false, 'hub', [['Could not load the circuit', true, false]], 1]); expect(S.promptText()).toBe('Enter · Harbour'); S.pressEnter(); expect([S.loading, roads()]).toEqual([true, 2]);
+    void S.startEvent(ev('harbour_gp')); expect([S.starting, roads()]).toEqual([true, 2]); await vi.advanceTimersByTimeAsync(SILENT_MS + 100); expect([S.starting, S.loading, S.runner.active, q.said.length]).toEqual([false, false, null, 2]);
+  });
+  it('a race of people asks again for a road that did not come, for as long as this driver has the car for it: its room waits for them, and nothing on the screen would ask', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); const road = JSON.stringify(readTrackSync('monaco')), word = ['Could not load the circuit', true, false], asks = (q: { asked: string[] }) => q.asked.filter(f => f === 'monaco.json').length;
+    { const q = gated({ 'monaco.json': 'hangs' }, { lent: () => true }), { S } = q; void S.startEvent(ev('harbour_gp'), { net: people }); await vi.advanceTimersByTimeAsync(SILENT_MS + 100); expect([q.said, S.starting, S.loading, asks(q)]).toEqual([[word], true, true, 1]);
+      vi.stubGlobal('fetch', () => { q.asked.push('monaco.json'); return Promise.resolve(new Response(road)); }); await vi.advanceTimersByTimeAsync(AGAIN_MS); await vi.waitFor(() => expect(S.runner.active?.net).toBeTruthy()); // the line is back
+      expect([q.on(), asks(q), q.told, q.said, S.starting]).toEqual(['monaco', 2, ['start harbour_gp'], [word], false]); expect(LOAD_TIMEOUT_MS - SILENT_MS - AGAIN_MS).toBeGreaterThan(10_000); } // (time enough for it, of what the room gives)
+    { const q = gated({ 'monaco.json': 'fails' }, { lent: () => true }), { S } = q; void S.startEvent(ev('harbour_gp'), { net: people }); await vi.advanceTimersByTimeAsync(AGAIN_MS - 100); expect(asks(q)).toBe(1); await vi.advanceTimersByTimeAsync(200); expect([asks(q), q.said, S.loading]).toEqual([2, [word, word], true]); // one that fails at once is not asked for on every frame
+      for (const l of ['en', 'es'] as const) expect(AGAIN_MS, 'the words stand still meanwhile').toBeLessThan(bannerMs({ hold: false }, false, true, say(l, 'Could not load the circuit').length)!);
+      S.exit(); await vi.advanceTimersByTimeAsync(60_000); expect([asks(q), S.starting, S.loading, q.told]).toEqual([2, false, false, []]); } // the server has taken the car back
+    const o = gated({ 'monaco.json': 'fails' }); void o.S.startEvent(ev('harbour_gp')); await vi.advanceTimersByTimeAsync(60_000); expect([asks(o), o.S.starting, o.said]).toEqual([1, false, [word]]); // the driver's own choice is theirs to make again
+  });
+  it('nor does one wait for scenery so long that its room, which gives a time for the road and that together, goes without the driver; a road that comes soon leaves the scenery all of its time', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); const road = JSON.stringify(readTrackSync('monaco')), grid: number[] = [];
+    for (const back of [3, 17, 22]) { // the line is silent for so many seconds, and the scenery does not come at all
+      const q = gated({ 'monaco.json': 'hangs', 'monaco.glb': 'waits' }, { lent: () => true }), { S } = q; let t = 0;
+      vi.stubGlobal('fetch', (_: string, o?: { signal?: AbortSignal }) => new Promise((ok, no) => { o?.signal?.addEventListener('abort', () => no(new Error('dropped'))); setTimeout(() => ok(new Response(road)), Math.max(0, back - t) * 1000); }));
+      void S.startEvent(ev('harbour_gp'), { net: people }); while (!S.runner.active && t < 60) { await vi.advanceTimersByTimeAsync(250); t += .25; }
+      grid.push(Math.round(t)); expect(q.said.at(-1)![0], 'and is told').toBe('The scenery is still on its way. You can race without it.'); S.exit();
+    }
+    expect(grid).toEqual([11, 20, 22]); for (const t of grid) expect(t * 1000, 'on the grid in time, though the car came a while after the start').toBeLessThanOrEqual(LOAD_TIMEOUT_MS - 7000);
+  });
+  it('a driver who leaves has nothing on its way any more, at once: the race menu opens, the line goes, and what is said from then on is not wiped when the wait would have ended', async () => {
+    for (const leave of ['by the ring', 'out of the Strip']) for (const file of ['monaco.json', 'monaco.glb']) {
+      const q = gated({ [file]: 'waits' }), { S, PV } = q, name = leave + ', ' + file; if (file === 'monaco.json' && leave === 'by the ring') await S.enterTrack('spa'); const p = S.startEvent(ev('harbour_gp')); if (file === 'monaco.glb') await vi.waitFor(() => expect(q.on()).toBe('monaco')); expect([S.starting, S.loading], name).toEqual([true, true]);
+      if (leave === 'by the ring') { expect(q.at('return'), name).toBe('Enter · Back to the paddock'); S.pressEnter(); } else S.exit(); expect([S.starting, S.loading, q.on()], name).toEqual([false, false, 'hub']);
+      if (leave === 'by the ring') { resetVehicle(PV, WARM.START.x, WARM.START.z, 0); S.pressEnter(); } const n = q.said.length; await q.let(file); await p; expect([q.said.slice(n), q.on(), S.runner.active], name).toEqual([[], 'hub', null]);
+    }
+  });
+  it('a race started at its ring, on a circuit entered by its gate, waits for the scenery too; run again it has begun when the page is answered', async () => {
+    const q = gated({ 'monaco.glb': 'waits' }), { S } = q; await S.enterTrack('monaco'); expect(S.loading).toBe(false); q.at('event', 'harbour_gp'); S.pressEnter(); await q.soon(); expect([S.runner.active, S.starting, S.loading]).toEqual([null, true, true]);
+    await q.let('monaco.glb'); expect([S.runner.active?.state, S.starting, S.loading]).toEqual(['count', false, false]); const a = S.runner.active; void S.startEvent(ev('harbour_gp')); expect(S.runner.active).not.toBe(a); expect([S.runner.active?.state, S.starting]).toEqual(['count', false]);
+  });
+  it('a race the driver chose begins with them back at the wheel, however long they paused: until then the pause card has the buttons it had, and no "Leave race" where another one was. One of people begins for everybody', async () => {
+    for (const file of ['monaco.json', 'monaco.glb']) {
+      let away = true; const q = gated({ [file]: 'waits' }, { held: () => away }), { S } = q, drawn = async () => { for (let i = 0; i < 5; i++) { S.draw(away ? 0 : 1 / 60, !away); await q.soon(); } };
+      const p = S.startEvent(ev('harbour_gp')); await q.let(file); await vi.waitFor(() => expect(S.loading).toBe(false)); await drawn(); expect([q.on(), S.runner.active, S.starting, q.told], file).toEqual(['monaco', null, true, []]);
+      away = false; S.draw(1 / 60, true); await p; expect([S.runner.active?.ev.id, S.runner.active?.state, S.starting, q.told], file).toEqual(['harbour_gp', 'count', false, ['start harbour_gp']]);
+      const a = S.runner.active; void S.startEvent(ev('harbour_gp')); expect(S.runner.active, file).not.toBe(a); expect(S.runner.active?.state, file).toBe('count'); // (a restart, from the card, has begun when the page is answered)
+    }
+    // paused in the very frame in which a word on the scenery has been read
+    { let away = false; const q = gated({ 'monaco.glb': 'fails' }, { held: () => away }), { S } = q; vi.spyOn(console, 'warn').mockImplementation(() => {}); void S.startEvent(ev('harbour_drift')); await vi.waitFor(() => expect(q.said).toHaveLength(1)); await q.soon(); S.draw(READ_S + 1, true); away = true; await q.soon(); expect([S.runner.active, S.starting]).toEqual([null, true]); away = false; S.draw(0, true); await q.soon(); expect(S.runner.active?.ev.id).toBe('harbour_drift'); }
+    // who takes another race from under it, or leaves the Strip there, does not get the first one as well
+    { let away = true; const q = gated({}, { held: () => away }), { S } = q; void S.startEvent(ev('harbour_gp')); await vi.waitFor(() => expect(q.on()).toBe('monaco')); await q.soon(); void S.startEvent(ev('harbour_x')); away = false; S.draw(0, true); await q.soon(); expect(q.told).toEqual(['start harbour_x']); }
+    { let away = true; const q = gated({}, { held: () => away }), { S } = q; void S.startEvent(ev('harbour_gp')); await vi.waitFor(() => expect(q.on()).toBe('monaco')); await q.soon(); S.exit(); expect(S.starting).toBe(false); away = false; S.update(1 / 60, true); await q.soon(); expect([q.told, S.runner.active]).toEqual([[], null]); }
+    const n = gated({ 'monaco.json': 'waits' }, { held: () => true }); void n.S.startEvent(ev('harbour_gp'), { net: people }); await n.let('monaco.json'); await vi.waitFor(() => expect(n.S.runner.active?.net).toBeTruthy()); expect(n.told).toEqual(['start harbour_gp']);
+  });
+  it('a circuit that breaks as it is put up leaves nothing on its way: the race menu would stay shut', async () => {
+    for (const ask of ['gate', 'race']) { let once = 1; const { S } = gated({}, { onZone: () => { if (once-- > 0) throw new Error('broken'); } }); await expect(ask === 'gate' ? S.enterTrack('monaco') : S.startEvent(ev('harbour_gp'))).rejects.toThrow('broken'); expect([S.starting, S.loading], ask).toEqual([false, false]); }
+  });
+  it('one that is on its way is not offered again, at its ring or its gate; another one is, and takes its place without waiting anew', async () => {
+    vi.useFakeTimers(); const q = gated({ 'monaco.json': 'waits', 'monaco.glb': 'waits' }), { S } = q; void S.startEvent(ev('harbour_gp')); expect(q.at('portal', 'monaco')).toBe(''); expect(S.pressEnter()).toBe(false); expect(q.at('portal', 'spa')).toMatch(/^Enter · /);
+    await q.let('monaco.json'); expect(q.on()).toBe('monaco'); await vi.advanceTimersByTimeAsync(5000); expect(q.at('event', 'harbour_gp')).toBe(''); expect(S.pressEnter()).toBe(false);
+    expect(q.at('event', 'harbour_x')).toMatch(/^Enter · Street X/); S.pressEnter(); await vi.advanceTimersByTimeAsync(2500); expect([S.runner.active, S.starting]).toEqual([null, true]); await vi.advanceTimersByTimeAsync(600); expect([S.runner.active?.ev.id, S.starting, S.loading, q.told]).toEqual(['harbour_x', false, false, ['start harbour_x']]);
+  });
+  it('scenery that does not come in time is said, once: a race after that neither waits nor says it, and when it fails in the middle of one nothing is put over the race', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); let fail!: (e: Error) => void; const q = gated({}), { S } = q; (S as unknown as { opts: { loadModel: unknown } }).opts.loadModel = (u: string) => u.includes('monaco') ? new Promise((_, no) => { fail = no; }) : Promise.resolve(box());
+    void S.startEvent(ev('harbour_gp')); await vi.advanceTimersByTimeAsync(7900); expect([q.said, S.loading]).toEqual([[], true]); await vi.advanceTimersByTimeAsync(200); expect([q.said, S.runner.active?.state]).toEqual([[[LATE, true, false]], 'count']);
+    const a = S.runner.active; void S.startEvent(ev('harbour_gp')); expect(S.runner.active).not.toBe(a); expect(S.runner.active?.state).toBe('count'); // (a restart has begun when the page is answered)
+    S.runner.cleanup(); const n = q.said.length; void S.startEvent(ev('harbour_x')); expect(S.runner.active?.state).toBe('count'); fail(new Error('gone')); await q.soon(); expect(S.mounted!.failed()).toBe(true); expect(q.said.slice(n)).toEqual([]);
+  });
+  it('a race without lights lets a word on the scenery be read before it counts in the same place; one with lights, and one of people, begins at once', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); const drawn = async (S: InstanceType<typeof StripScene>, secs: number, live = true) => { for (let i = 0; i < Math.round(secs * 60); i++) S.draw(live ? 1 / 60 : 0, live); await vi.advanceTimersByTimeAsync(0); };
+    for (const [id, file] of [['royal_drag', 'monza.glb'], ['harbour_drift', 'monaco.glb']]) for (const [how, word, ms] of [['fails', GONE, 10], ['waits', LATE, 8010]] as const) {
+      const q = gated({ [file]: how }), { S } = q, name = id + ' ' + how; void S.startEvent(ev(id)); await vi.advanceTimersByTimeAsync(ms); expect(q.said, name).toEqual([[word, true, false]]); expect([S.runner.active, S.starting, S.loading], name).toEqual([null, true, false]);
+      await drawn(S, READ_S - 1); expect(S.runner.active, name).toBeNull(); await drawn(S, 30, false); await vi.advanceTimersByTimeAsync(30_000); expect(S.runner.active, name + ': a pause lies over the word, nobody reads it meanwhile').toBeNull();
+      await drawn(S, .9); expect(S.runner.active, name).toBeNull(); await drawn(S, .2); expect([S.runner.active?.ev.id, q.said.at(-1)![0], S.starting], name).toEqual([id, '3', false]);
+      const n = gated({ [file]: how }); void n.S.startEvent(ev(id), { net: people }); await vi.advanceTimersByTimeAsync(ms); expect(n.S.runner.active?.net, name + ', of people').toBeTruthy();
+    }
+    // (gone with the circuit it was about: the next one's race does not wait for it)
+    const o = gated({ 'monza.glb': 'fails' }); void o.S.startEvent(ev('royal_drag')); await vi.advanceTimersByTimeAsync(10); expect(o.said.length).toBe(1); void o.S.startEvent(ev('harbour_drift')); await vi.advanceTimersByTimeAsync(10); expect(o.S.runner.active?.ev.id).toBe('harbour_drift');
+    const g = gated({ 'monaco.glb': 'fails' }); void g.S.startEvent(ev('harbour_gp')); await vi.advanceTimersByTimeAsync(10); expect([g.S.runner.active?.state, g.said]).toEqual(['count', [[GONE, true, false]]]);
+    for (const w of [GONE, LATE]) for (const l of ['en', 'es'] as const) expect(READ_S * 1000, w).toBeGreaterThanOrEqual(bannerMs({ hold: false }, false, true, say(l, w).length)!); // (as long as it stays)
+  });
+  it('a race started at its ring is the one from the menu: close racing goes with it as the options have it', async () => {
+    const q = gated({}), { S } = q; await S.enterTrack('monaco'); await q.soon(); for (const close of [true, false]) { q.at('event', 'harbour_gp'); S.pressEnter({ close }); await q.soon(); expect(S.runner.active?.close).toBe(close); S.runner.cleanup(); }
   });
   it('notes how long each part took, and that the second time is a warm one', async () => {
     const { S } = slow(); for (let i = 0; i < 2; i++) { await S.enterTrack('monza'); await vi.waitFor(() => expect(S.loads.list.at(-1)!.at.dressed).toBeDefined()); S.returnToHub(); }

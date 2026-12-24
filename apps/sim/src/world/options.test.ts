@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { OPTIONS_KEY, OPTION_DEFAULTS, STEER_CURVE, captionsOn, firstTime, getOption, getOptions, lowMotion, onOptions, parseOptions, resetOptions, resetOptionsCache, setOption } from './options';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { OPTIONS_KEY, OPTION_DEFAULTS, STEER_CURVE, captionsOn, firstTime, getOption, getOptions, lowMotion, onOptions, parseOptions, raceOptions, resetOptions, resetOptionsCache, setOption } from './options';
 
 const g = globalThis as { localStorage?: unknown };
 const memStore = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m }; };
@@ -65,6 +67,10 @@ describe('drive options', () => {
   it('low motion follows the system until the driver chooses, and captions follow the sound', () => {
     expect([lowMotion({ motion: 'auto' }, false), lowMotion({ motion: 'auto' }, true), lowMotion({ motion: 'low' }, false), lowMotion({ motion: 'full' }, true)]).toEqual([false, true, true, false]);
     const c = (o: object) => captionsOn({ ...OPTION_DEFAULTS, ...o }); expect([c({}), c({ mute: true }), c({ volMaster: 0 }), c({ captions: 'on' }), c({ captions: 'off', mute: true })]).toEqual([false, true, true, true, false]);
+  });
+  it('a race is run as they say wherever it is started: from the menu, at its ring, again or anew; all of these ask in one place', () => {
+    g.localStorage = memStore(); expect(raceOptions()).toEqual({ falseStart: false, close: true }); setOption('falseStart', true); setOption('closeRacing', false); expect(raceOptions()).toEqual({ falseStart: true, close: false });
+    const scene = readFileSync(fileURLToPath(new URL('../VanillaThreeScene.tsx', import.meta.url)), 'utf8'); expect(scene).toContain('strip!.startEvent(ev, { quick, ...raceOptions() });'); expect(scene).toContain('S.pressEnter(raceOptions());'); expect(scene).not.toMatch(/getOptions\(\)\.(falseStart|closeRacing)/);
   });
   it('the steering response never changes the middle or full lock', () => { for (const p of Object.values(STEER_CURVE)) { expect(0 ** p).toBe(0); expect(1 ** p).toBe(1); } expect(.5 ** STEER_CURVE.quick).toBeGreaterThan(.5); expect(.5 ** STEER_CURVE.soft).toBeLessThan(.5); });
 });

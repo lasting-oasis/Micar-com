@@ -18,10 +18,26 @@ describe('getting into a car', () => {
   it('and the scene does it before it says anything of its own', () => {
     const drive = body('const driveRental = ', 'const rentalGone = '); expect(drive).toMatch(/setState\(\{ \.\.\.INTO_THE_CAR, practice: drivingPractice \}\);\s+if \(drivingPractice\) say\(/);
   });
-  it('and a race that begins does it again: the driver may have paused while its circuit still loaded, and opened a card or the map there', () => {
+  it('and a race of people that begins does it again: the driver may have paused while its circuit still loaded, and opened a card or the map there, but it starts for everybody', () => {
     useDriveUi.setState({ paused: true, options: true, account: true }); useDriveUi.setState(INTO_THE_RACE); expect(cardOver(useDriveUi.getState())).toBe(false);
     expect(body('onEventStart: ', 'onZone: ')).toMatch(/resultsShown = false; paused = false; strip\?\.toggleMap\(false\); useDriveUi\.setState\(INTO_THE_RACE\);/);
   });
+  it('one that the driver chose begins once they are back from a pause made meanwhile (StripScene: held): the card they have open stays as it is. A pause ends where a race is asked for', () => {
+    expect(scene).toContain('held: () => paused,'); expect(body('const startEventById = ', '// ---- getting in and out')).toMatch(/if \(resultsShown\) closeResults\(\);\s+paused = false;\s+strip!\.startEvent\(/);
+  });
+});
+
+describe('what is waited for', () => {
+  it('is said once it has outlasted the frame it was asked for in: a circuit that is there already comes before the next one, and its line would only flash (the load smoke looks for it)', () => {
+    const frame = body('const driveFrame = ', "// A tiny handle"); expect(frame).toContain('waited = inStrip && strip!.loading ? waited + 1 : 0;'); expect(frame).toContain('loading = waited > 1,');
+  });
+});
+
+describe('on the way to the grid of a race of people', () => {
+  it('nothing leads elsewhere: not the rings of the Strip, and not its way out', () => {
+    expect(scene).toContain('lent: () => drivingLoan,'); expect(body('const driveFrame = ', '// ---- physics')).toContain('if (free && !visitor() && !drivingLoan && stripExit.isOnExit(V.x, V.z))');
+  });
+  it('and the room hears that this driver is ready only of its own race', () => { expect(body('onEventStart: ', 'onZone: ')).toMatch(/if \(net\) \{ if \(challenge\) raceEmit\('race_ready', \{ batch: true \}\); \} else if \(!drivingPractice\) enterRun\(ev\.id\);/); });
 });
 
 describe('a card over the pause menu', () => {
@@ -47,7 +63,8 @@ describe('how long a banner stays', () => {
   it('and once no race is on, nobody is left to take it down: it is read, and goes', () => { const ms = bannerMs({ hold: true }, false, true)!; expect(ms).toBeGreaterThan(4000); expect(ms).toBeLessThan(10_000); });
   it('never goes by on a hidden page: a driver is taken out of a race of people while away, and is told on coming back, however long that takes', () => {
     for (const hold of [true, false]) for (const live of [true, false]) expect(bannerMs({ hold }, live, false)).toBeNull();
-    expect(layer).toMatch(/seen = useSeen\(\)/); expect(layer).toContain('bannerMs(banner, eventLive, seen, said.length)');
+    expect(layer).toContain('seen = useSeen() && !paused'); // (a tab that comes back has the pause card up, which lies over it)
+    expect(layer).toContain('bannerMs(banner, eventLive || warmup, seen, said.length)'); // (the warm-up too takes down what it holds)
   });
   it('and then the store has none: the scene asks it what is on the screen. One said since is not taken down with it', () => {
     const b = (id: number) => ({ txt: 'GO', bad: false, hold: false, id });
@@ -62,9 +79,9 @@ describe('the place of a caption', () => {
     const free = (p: Parameters<typeof useDriveUi.setState>[0]) => { useDriveUi.setState(fresh, true); useDriveUi.setState(p); return captionFree(useDriveUi.getState()); };
     expect(free({})).toBe(true); expect(free({ banner: { txt: '', bad: false, hold: false, id: 1 } })).toBe(true); // a banner taken down
     expect([free({ banner: { txt: 'GO', bad: false, hold: false, id: 1 } }), free({ banner: { txt: 'Wrong way', bad: true, hold: true, id: 1 } }), free({ caption: { key: 'msg.impact', id: 1 } }),
-      free({ prompt: '[Enter] GARAGE' }), free({ goal: 'circuit' }), free({ results: { title: '', sub: '', pos: 1, failed: null, rows: [] } })]).toEqual([false, false, false, false, false, false]);
+      free({ prompt: '[Enter] GARAGE' }), free({ loading: true }), free({ goal: 'circuit' }), free({ results: { title: '', sub: '', pos: 1, failed: null, rows: [] } })]).toEqual([false, false, false, false, false, false, false]);
   });
   it('is asked by the page in the same words as by the scene: what the scene tells is on the screen', () => {
-    expect(layer).toContain('{caption && captionFree({ caption: null, banner, prompt, goal, results }) && <div role="status" data-caption');
+    expect(layer).toContain('{caption && captionFree({ caption: null, banner, prompt, loading, goal, results }) && <div role="status" data-caption');
   });
 });

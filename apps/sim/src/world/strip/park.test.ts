@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { HUB, markerFor } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
+import { SILENT_MS } from './download';
 import { buildHub, dressSky, gltfLoader, mountTrack, nameSprite, roadRibbons, markerMeshes, routeRibbon, gateMeshes, HORIZON, OVERCAST, SKY } from './park';
 import { makeTrackLib } from './trackMaterials';
 import { buildRoute } from './routes';
@@ -183,6 +184,24 @@ describe('park', () => {
     const b = mountTrack(new THREE.Scene(), monza(), { loadModel }); await b.modelReady;
     expect(loads).toBe(2); expect(b.roads.visible).toBe(false);
     warn.mockRestore(); b.dispose();
+  });
+
+  it('a circuit\'s model that is never answered is given up too, and the next mount asks for it anew; until then it is on its way', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), urls: string[] = []; vi.useFakeTimers(); vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) }); // (a browser's own loader, and no pictures)
+    vi.stubGlobal('fetch', (u: string, o?: { signal?: AbortSignal }) => { urls.push(String(u)); return new Promise((_, no) => { o?.signal?.addEventListener('abort', () => no(new Error('dropped'))); }); });
+    try {
+      for (const n of [1, 2]) {
+        const m = mountTrack(new THREE.Scene(), monza(), { trackLib: null }); expect([m.coming(), m.failed()]).toEqual([true, false]); await vi.waitFor(() => expect(urls.length).toBe(n), 5000);
+        await vi.advanceTimersByTimeAsync(SILENT_MS + 10); expect([m.coming(), m.failed(), m.roads.visible], 'mount ' + n).toEqual([false, true, true]); m.dispose();
+      }
+      expect(urls).toEqual(['/strip/tracks/monza.glb', '/strip/tracks/monza.glb']);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); warn.mockRestore(); }
+  });
+  it('a circuit is on its way until its model is up, or has failed; without a loader it never is', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); let come!: (m: THREE.Object3D) => void;
+    const a = mountTrack(new THREE.Scene(), monza(), { loadModel: () => new Promise(r => { come = r; }) }); await Promise.resolve(); expect(a.coming()).toBe(true); come(new THREE.Group()); await a.modelReady; expect([a.coming(), a.failed()]).toEqual([false, false]);
+    const b = mountTrack(new THREE.Scene(), monza(), { loadModel: () => Promise.reject(new Error('offline')) }); await b.modelReady; expect([b.coming(), b.failed()]).toEqual([false, true]);
+    const c = mountTrack(new THREE.Scene(), monza(), { loadModel: null }); expect(c.coming()).toBe(false); for (const m of [a, b, c]) m.dispose(); warn.mockRestore();
   });
 
   it('setVisible hides and shows the hub scenery (ribbons, portal rings and beams)', async () => {

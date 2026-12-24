@@ -161,6 +161,8 @@ export const cueY = (p: Page, event: boolean, panelBottom: number): number => Ma
 /** The middle of that row, and of the drift that is running under it, across the page: right of a drift's score that stands
  *  beside the gear taps. */
 export function cueX(p: Page, c: Touch, event: boolean): number { const i = infoBox(p, c, 'drift'); return Math.max(p.W / 2, event && p.W >= WIDE ? i.x + i.w + 6 + 90 : 0); }
+/** What is waited for (a circuit), while the Enter button has the messages' place: in the arrow's row, which the HUD leaves free then. One row of 20 px in the messages' box. */
+export const waitBox = (p: Page, panelBottom: number): Box => ({ x: p.W / 2 - 120, y: cueY(p, false, panelBottom) - 13, w: 240, h: 26 });
 /** The points of the drift that is running: under the arrow. */
 export const driftBox = (p: Page, c: Touch): Box => ({ x: cueX(p, c, true) - 50, y: cueY(p, true, 0) + 17, w: 100, h: 24 });
 
@@ -193,7 +195,7 @@ export function mirrored(l: RaceLayout, W: number): RaceLayout {
   return { ...l, tower: l.tower && m(l.tower), timer, lights: m(l.lights), dash: m(l.dash), card: l.card && m(l.card), arrow: { ...l.arrow, x: timer.x + l.arrow.x - l.timer.x }, map: l.map && { ...l.map, cx: W - l.map.cx } };
 }
 
-export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean; /** a race of people waits for the others: who is ready, as a message (DriveLayer) */ staging?: boolean };
+export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean; /** a race of people waits for the others: who is ready, as a message (DriveLayer) */ staging?: boolean; /** a circuit is on its way: a message too, and over the prompt in a ring */ loading?: boolean };
 /** Everything on a phone's screen while driving, for the layout test and the browser check (which compares these boxes
  *  with the page's). `lay`: the lap race's layout, raceLayout(phoneRaceIn(...)). */
 export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] {
@@ -205,7 +207,7 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
     if (s.event === 'drag') add('tach', tachBox(p, c)); // its start tree and the reaction are in it
     else {
       add('dash', dashBox(p, c)); add('map', disc(radar(p, c, live)));
-      if (s.outrun) add('lead', outrunBox(p, panel)); else if (!s.count) { const w = live ? 180 : 240; add('cue', { x: cueX(p, c, live) - w / 2, y: cueY(p, live, live ? 0 : panel) - 13, w, h: 26 }); if (live) add('running', driftBox(p, c)); }
+      if (s.outrun) add('lead', outrunBox(p, panel)); else if (s.loading && s.prompt) add('wait', waitBox(p, panel)); else if (!s.count) { const w = live ? 180 : 240; add('cue', { x: cueX(p, c, live) - w / 2, y: cueY(p, live, live ? 0 : panel) - 13, w, h: 26 }); if (live) add('running', driftBox(p, c)); }
     }
   }
   if (c.left) out.forEach(o => { o.b = mirror(o.b, p.W); });
@@ -213,7 +215,7 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
   add('brand', { x: 16, y: 16, w: 60, h: 38 }); // the top bar and the messages are the same in either hand
   for (let i = 0; i < (live ? 2 : 4); i++) add('top' + i, { x: p.W - 64 - i * 60, y: 16 + iT, w: 48, h: 48 });
   if (!live) add('fuel', { x: p.W / 2 - 76, y: panelTop(p), w: 152, h: 25 }); else if ((s.fuel ?? 100) <= FUEL_LOW) add('fuel', fuelChip(p));
-  const msg = messageBox(p, c, s.event !== 'drag'); if (s.banner || s.prompt || s.staging) add(s.banner ? 'banner' : s.staging ? 'staging' : 'prompt', msg);
+  const msg = messageBox(p, c, s.event !== 'drag'), said = s.banner ? 'banner' : s.staging ? 'staging' : s.prompt ? 'prompt' : s.loading ? 'loading' : ''; if (said) add(said, msg);
   const goal = s.goal && s.event !== 'free' && !(s.event === 'lap' && (s.banner || s.staging)) ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
   return out;
 }

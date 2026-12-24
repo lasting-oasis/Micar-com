@@ -2,6 +2,7 @@
 import hubJson from './hub.json';
 import tracksJson from './tracks.json';
 import { buildRoute, offsetPts, tidy, type Pt, type RoadData, type Route } from './routes';
+import { download } from './download';
 import type { Range } from '../surface';
 
 export type { Pt, RoadData };
@@ -56,7 +57,7 @@ export function loadTrack(trackId: TrackId, fetcher?: (url: string) => Promise<T
   const hit = cache.get(trackId); if (hit) return Promise.resolve(hit);
   let p = pending.get(trackId);
   if (!p) {
-    const f = fetcher ?? ((url: string) => fetch(url).then(r => { if (!r.ok) throw new Error(`track ${trackId}: HTTP ${r.status}`); return r.json() as Promise<TrackData>; }));
+    const f = fetcher ?? (async (url: string) => JSON.parse(await (await download(url)).text()) as TrackData);
     p = f(assetBase + 'strip/tracks/' + trackId + '.json').then(d => { registerTrack(trackId, d); pending.delete(trackId); return d; },
       e => { pending.delete(trackId); throw e; });
     pending.set(trackId, p);

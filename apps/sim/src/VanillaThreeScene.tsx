@@ -30,7 +30,7 @@ import { Shed } from './world/shed';
 import { forget } from './world/strip/warm';
 import { Audio as NtAudio, STEP_SOUND, soundMode, type Opponent } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
-import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
+import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, raceOptions, reducedMotion } from './world/options';
 import { keyLabel, padKind, padLabel } from './world/bindings';
 import { shownHolds } from './world/optionRows';
 import { menuNames, townKey } from './world/bindings';
@@ -41,7 +41,7 @@ import { ChaseCamera } from './world/cameras';
 import { WORLD_PER_M } from './world/units';
 import { CarFeelAdapter } from './scene/carFeelAdapter';
 import { TireWords } from './world/carFeel';
-import { INTO_THE_CAR, INTO_THE_RACE, captionFree, cardOver, useDriveUi, type ShownResults } from './world/driveUi';
+import { INTO_THE_CAR, INTO_THE_RACE, captionFree, cardOver, useDriveUi, waitAbove, type ShownResults } from './world/driveUi';
 import { racesAllowed } from './world/raceMenu';
 import { DriveLayer } from './world/DriveLayer';
 import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRental, isVisitor } from './world/rental';
@@ -694,7 +694,7 @@ export function VanillaThreeScene() {
         const visitor = (): boolean => isVisitor(stateRef.current.gameState?.players[stateRef.current.playerId || '']);
         let backspaceTap = false;             // Backspace: reset in the town (R parks / opens a bay there)
         let lastGarageCarId: string | null = null;
-        let promptShown = '', nosShown = false, bannerId = 0;
+        let promptShown = '', nosShown = false, bannerId = 0, /** the frames a circuit has been waited for */ waited = 0;
         let mapFwd = false, mapBack = false;
         let viewCam: THREE.PerspectiveCamera = camera;
         let camOpt = 0;                       // the Camera option last applied (C still cycles the camera)
@@ -811,12 +811,15 @@ export function VanillaThreeScene() {
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
             best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
             ghost: () => getOptions().ghost,
+            lent: () => drivingLoan,
+            held: () => paused,
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; strip?.toggleMap(false); useDriveUi.setState(INTO_THE_RACE); if (challenge) raceEmit('race_ready', { batch: true }); else if (!drivingPractice) enterRun(ev.id); },
+            // One of people starts for everybody, whatever is open here; one the driver chose has waited for the end of a pause made meanwhile (held).
+            onEventStart: (ev, PV) => { const net = !!strip?.runner.active?.net; if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; strip?.toggleMap(false); useDriveUi.setState(INTO_THE_RACE); if (net) { if (challenge) raceEmit('race_ready', { batch: true }); } else if (!drivingPractice) enterRun(ev.id); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
             onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { raceNo: challenge.raceNo, time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
@@ -1025,7 +1028,8 @@ export function VanillaThreeScene() {
             const ev = EVENTS.find(e => e.id === id);
             if (!ev || (district !== 'strip' && !enterStrip())) return false;
             if (resultsShown) closeResults();
-            strip!.startEvent(ev, { quick, falseStart: getOptions().falseStart, close: getOptions().closeRacing });
+            paused = false;
+            strip!.startEvent(ev, { quick, ...raceOptions() });
             return true;
         };
 
@@ -1066,7 +1070,7 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState();
             st.setDrivingCarId(null); st.setDrivingFuel(null);
             hud?.clear();
-            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, netRace: false, staging: false, goal: null, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
+            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, loading: false, warmup: false, evType: null, gears: false, mapOpen: false, netRace: false, staging: false, goal: null, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
         };
 
         // ---- the rental lobby: a Strip visitor's "on foot" (Strip loaded, the camera on the bay, the counter open)
@@ -1280,8 +1284,8 @@ export function VanillaThreeScene() {
                     else if (resetK) respawn(S, D);
                     if (E.laneL) S.runner.dragLane(-1);
                     if (E.laneR) S.runner.dragLane(1);
-                    if (free && !visitor() && stripExit.isOnExit(V.x, V.z)) { prompt = '[Enter] BACK TO TOWN'; if (enter) leave = true; }
-                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) S.pressEnter({ falseStart: getOptions().falseStart }); }
+                    if (free && !visitor() && !drivingLoan && stripExit.isOnExit(V.x, V.z)) { prompt = '[Enter] BACK TO TOWN'; if (enter) leave = true; }
+                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) S.pressEnter(raceOptions()); }
                 }
                 mapFwd = fwdK; mapBack = backK;
             } else if (!garageOpen) {
@@ -1344,7 +1348,7 @@ export function VanillaThreeScene() {
                     h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
                     h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
                     h.labels = a?.net ? T!.labels(driveCam, hud.view) : NONE;
-                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; }
+                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = h.touch && waitAbove(u); }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
                 }
@@ -1353,10 +1357,11 @@ export function VanillaThreeScene() {
             if (V.nosOn !== nosShown) { nosShown = V.nosOn; useDriveUi.setState({ nos: nosShown }); }
             const ui = useDriveUi.getState(), act = inStrip ? strip!.runner.active : null, live = !!act && act.state !== 'done', goal = act?.state === 'count' ? act.type : null; // over the line there is nothing left to restart or quit
             const evType = act && !act.results ? act.type : null, gearsOn = manualNow() && V.P.gears.length > 1, mapOn = inStrip && strip!.mapOpen, hasNos = V.P.nos.cap > 0 && evType !== 'streetx'; // a Street X is run without nitrous
+            waited = inStrip && strip!.loading ? waited + 1 : 0; // (a circuit that is there already comes before the next frame: that is no wait, and its line would only flash)
             // a challenge: no restart in the pause menu; and on its grid before the count, the layer says who is ready
-            const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act);
+            const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act), loading = waited > 1, warmup = inStrip && strip!.warming;
             const pausing = paused !== ui.paused, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses
-            if (pausing || live !== ui.eventLive || goal !== ui.goal || evType !== ui.evType || gearsOn !== ui.gears || hasNos !== ui.hasNos || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, goal, evType, gears: gearsOn, hasNos, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
+            if (pausing || live !== ui.eventLive || loading !== ui.loading || warmup !== ui.warmup || goal !== ui.goal || evType !== ui.evType || gearsOn !== ui.gears || hasNos !== ui.hasNos || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, loading, warmup, goal, evType, gears: gearsOn, hasNos, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
 
             // ---- fuel gauge 5x/s, the tank and the car's spot to the server
             fuelUiAccum += delta; fuelNetAccum += delta; carSyncAccum += delta;
@@ -2213,7 +2218,7 @@ export function VanillaThreeScene() {
             im.detach();
             audio.dispose();
             hud?.clear();
-            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false, practice: false, netRace: false, staging: false, goal: null });
+            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, loading: false, warmup: false, evType: null, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false, practice: false, netRace: false, staging: false, goal: null });
             { const st = useGameStore.getState(); st.setDrivingCarId(null); st.setDrivingFuel(null); }
             lightPool.dispose();
             uiTex.dispose();

@@ -152,6 +152,14 @@ describe('district data', () => {
     expect(calls).toBe(1); expect(a).toBe(b); expect(url).toBe('/strip/tracks/bathurst.json');
     expect(d.trackLoaded('bathurst')).toBe(a);
   });
+  it('a road that is never answered is given up, and the next one who asks for it asks anew', async () => {
+    vi.resetModules(); const d = await import('./district'), { SILENT_MS } = await import('./download'), urls: string[] = [], file = fs.readFileSync(path.join(dir(), 'bathurst.json'), 'utf8'); let good = false; vi.useFakeTimers();
+    vi.stubGlobal('fetch', (u: string, o?: { signal?: AbortSignal }) => { urls.push(u); return good ? Promise.resolve(new Response(file)) : new Promise((_, no) => { o?.signal?.addEventListener('abort', () => no(new Error('dropped'))); }); });
+    try {
+      let how = 'waits'; const a = d.loadTrack('bathurst'); void a.then(() => { how = 'came'; }, () => { how = 'given up'; }); expect(d.loadTrack('bathurst')).toBe(a); // (one request for all who ask meanwhile)
+      await vi.advanceTimersByTimeAsync(SILENT_MS + 10); expect(how).toBe('given up'); good = true; vi.useRealTimers(); expect((await d.loadTrack('bathurst')).id).toBe('bathurst'); expect(urls).toEqual(['/strip/tracks/bathurst.json', '/strip/tracks/bathurst.json']);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
   it('forgetTrack drops the track and its cached routes', () => {
     routeFor('royal_gp');
     forgetTrack('monza');

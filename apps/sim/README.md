@@ -90,9 +90,10 @@ The computer's cars in a race on a road are cars like the player's: the same phy
 
 - **In stages.** The way to the counter is about 2.4 MB. A circuit is two files, asked for the first time it is needed: its road (it can be driven at once, on a plain ground) and its scenery. Choosing a race or coming near a circuit's gate starts both ahead of time.
 - **Once.** What a circuit needs from the graphics card is made ready a few milliseconds a frame before it is shown (`src/world/strip/warm.ts`), and all of it is kept for the visit. The number of lights in the scene must not change on the way: every shader is built anew when it does.
-- **When something is missing.** Without its road a circuit is not entered, and the driver stays where they are; without its scenery it is raced on the plain road; either way they are told.
+- **While it comes.** One thing is on its way at a time, the newest (`coming` in `src/world/strip/scene.ts`), and "Loading the circuit" is said for as long as it is, at a race and at a gate; on a phone in a ring, whose button has the messages' place, in the row of the GPS arrow (`waitBox` in `src/world/hudLayout.ts`). The driver may leave, take another race or pause meanwhile: what comes later moves nobody, and a race they chose begins when they are back at the wheel (the pause card has other buttons in a race, and must not change under a finger). A race of people starts for everybody.
+- **When something is missing.** Without its road a circuit is not entered, and the driver stays where they are; without its scenery it is raced on the plain road, after a wait of up to 8 seconds (in a room less, if the road came late: the room does not wait for scenery); either way they are told. Either file is given up when its line has been silent for 15 seconds, and asked for anew the next time (`src/world/strip/download.ts`); for a driver whom a room waits for, at once and until the server takes the car back.
 - **A device that cannot keep up** draws fewer pixels while driving (`src/world/shed.ts`), never fewer steps.
-- **Tests.** `__micar.loads()` has how long each circuit took. `e2e/load.smoke.mjs`: all ten circuits three times, and with files taken away.
+- **Tests.** `__micar.loads()` has how long each circuit took. `e2e/load.smoke.mjs`: all ten circuits three times, with files taken away, and with files kept back.
 
 ## Challenge a friend
 

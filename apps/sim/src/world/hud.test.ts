@@ -265,6 +265,11 @@ describe('Hud', () => {
     expect(yOf(80) - yOf(0)).toBeGreaterThanOrEqual(80);
   });
 
+  it('on a phone there is no arrow while its row says what is waited for; the way stays on the radar', () => {
+    const shot = (waits: boolean) => { const log: unknown[][] = [], { canvas, texts } = stubCanvas(844, 326, 64, log); new Hud(canvas).draw(state({ small: true, touch: true, sticks: true, topInset: 93, waits, gps: { label: 'GAS', target: [300, 300], path: [[100, 100], [300, 300]] } })); return { arrow: texts.some(t => t.startsWith('GAS · ')), way: log.some(c => c[0] === 'lineTo' && c[1] === 300 && c[2] === 300) }; };
+    expect(shot(false)).toEqual({ arrow: true, way: true }); expect(shot(true)).toEqual({ arrow: false, way: true });
+  });
+
   it('in the town draws the cluster only (no cash, no GPS), in mph when asked', () => {
     const { canvas, texts } = stubCanvas(), hud = new Hud(canvas);
     hud.draw(state({ district: 'town', units: 'mph', gps: { label: 'X', target: [300, 300], path: [] } }));

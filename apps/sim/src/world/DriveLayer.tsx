@@ -1,11 +1,11 @@
 // The driving HUD's DOM layers, over the 3D view: the HUD canvas (world/hud.ts draws into it), the
-// nitrous vignette and banners under App's panels; the Enter prompt (tappable), the event results,
-// the Strip's pause menu, the lobby's banners and the touch buttons InputMap wires by their data-k
+// nitrous vignette and banners under App's panels; the Enter prompt (tappable; on a phone with what is
+// waited for over it), the event results, the Strip's pause menu, the lobby's banners and the touch buttons InputMap wires by their data-k
 // (nitrous, handbrake; the D-pad drives) above App's controls. Both are portals on <body>: the 3D
 // view's own box is a stacking context under App's UI, which would take their taps.
 import { forwardRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { bannerMs, bannerOver, captionFree, stampName, useDriveUi, type DriveTap } from './driveUi';
+import { bannerMs, bannerOver, captionFree, stampName, useDriveUi, waitAbove, type DriveTap } from './driveUi';
 import { goalLine, helpLine, promptLine, say } from './words';
 import { keyLabel, padLabel, resolve } from './bindings';
 import { useMenuKeys } from './useMenuKeys';
@@ -23,7 +23,7 @@ import { stageOf } from './data';
 import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
 import { TouchSticks } from './TouchSticks';
-import { MESSAGE_H, goalFoot, messageBox, messageFoot, messageType, oldSize } from './hudLayout';
+import { MESSAGE_H, goalFoot, messageBox, messageFoot, messageType, oldSize, waitBox } from './hudLayout';
 import { shownHolds } from './optionRows';
 import { stillOwed } from './outbox';
 import { OptionsPanel, useOptions } from './OptionsPanel';
@@ -155,7 +155,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const settling = useDriveUi(s => s.settling);
   const paused = useDriveUi(s => s.paused);
   const session = useDriveUi(s => s.session);
-  const eventLive = useDriveUi(s => s.eventLive);
+  const eventLive = useDriveUi(s => s.eventLive), loading = useDriveUi(s => s.loading), warmup = useDriveUi(s => s.warmup);
   const help = useDriveUi(s => s.help);
   const racesOpen = useDriveUi(s => s.racesOpen);
   const racesBlocked = useDriveUi(s => s.racesBlocked);
@@ -182,7 +182,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const visitor = useGameStore(s => isVisitor(s.playerId ? s.gameState?.players[s.playerId] : undefined));
   const signedIn = useGameStore(s => !!s.account);
   const tester = useGameStore(s => !!(s.playerId && s.gameState?.players[s.playerId]?.tester));
-  // App's car panel sits at the top centre: the HUD's arrow drops below its bottom edge (topInset)
+  // App's car panel sits at the top centre: the HUD's arrow, and the line that takes its row, drop below its bottom edge (topInset)
+  const topInset = useDriveUi(s => s.topInset);
   useEffect(() => {
     if (!driving) { if (useDriveUi.getState().topInset) useDriveUi.setState({ topInset: 0 }); return; }
     let el: Element | null = null, ro: ResizeObserver | null = null;
@@ -209,23 +210,25 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   // on a phone the messages (the Enter prompt, or a banner in its place) sit over the dash and the thumbs' controls, off the road ahead
   const held = { sticks, gears, nos: !!holds[0], drift: !!holds[1], left }, box = touch && driving ? messageBox(page, held, !drag) : undefined, foot = box && { top: 'auto', bottom: messageFoot(page, held, !drag), maxWidth: box.w }, low = !!box && box.h < MESSAGE_H, old = oldSize(page);
   useEffect(() => { const f = () => setTouch(phoneLayout()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
-  // a banner fades by itself, one that holds only once its race is over (bannerMs)
-  const said = banner?.txt ? say(lang, banner.txt, opt.units) : '', seen = useSeen(), stays = banner ? bannerMs(banner, eventLive, seen, said.length) : null;
+  // a banner fades by itself, one that holds only once its race or the warm-up is over (bannerMs). What the warm-up holds is not said while the driver waits for a race chosen since: that they wait is
+  const said = banner?.txt && !(banner.hold && warmup && loading) ? say(lang, banner.txt, opt.units) : '', seen = useSeen() && !paused, stays = banner ? bannerMs(banner, eventLive || warmup, seen, said.length) : null;
   useEffect(() => { if (!banner || stays === null) return; const t = setTimeout(() => bannerOver(banner.id), stays); return () => clearTimeout(t); }, [banner, stays]);
   useEffect(() => { if (!reward || results) return; const t = setTimeout(() => useDriveUi.setState({ reward: null }), 4500); return () => clearTimeout(t); }, [reward, results]);
 
   // a caption: what a sound said, for 1.2 s, where the messages are, under any banner, prompt or goal (captionFree)
   const caption = useDriveUi(s => s.caption);
   useEffect(() => { if (!caption) return; const id = setTimeout(() => useDriveUi.setState({ caption: null }), 1200); return () => clearTimeout(id); }, [caption]);
-  // a phone says who is ready on a grid of people where its messages go; the goal's line of a lap race, which has the same place, waits for them
-  const waiting = useStaging(), words = said || (foot ? waiting : '');
+  // what is being waited for is said under any banner: the circuit, and on a phone, where the messages go, who is ready on a grid of people. There the Enter button has the same place, for what the
+  // driver can do now (go back, take another race): then the circuit's line is up in the arrow's row, whatever is said. The goal's line of a lap race waits for all of them
+  const waiting = useStaging(), wait = loading ? t(lang, 'msg.loading') : foot ? waiting : '', words = said || (foot && prompt ? '' : wait), up = foot && waitAbove({ loading, prompt }) ? waitBox(page, topInset + 8) : null;
   const rule = goal === 'drag' || goal === 'drift' ? goal : 'lap', goalAt = foot && goal ? (words && rule === 'lap' ? null : goalFoot(page, held, rule)) : undefined; // null: no room for it
   const show = driving || !!results || lobby;
   /** What is said. In the lobby (why a driver is out of a race, what is left after a rental) the cards would hide it: there it goes over them, in
    *  the row they leave free at the top of the page, between the MiCar link and a phone's pause button. */
+  const plate = 'max-w-full rounded-lg border border-line border-l-4 font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)]', usual = 'border-l-market text-market';
   const type = box ? messageType(page, held, words.length) : !lobby ? undefined : touch ? { size: 14, row: 18 } : { size: 24, row: 32 }, message = words && (
     <div className={`absolute text-center ${lobby ? 'left-[84px] right-[68px] top-0 h-[72px] grid place-items-center' : `left-1/2 -translate-x-1/2 ${foot ? 'w-full' : 'top-[28%] -translate-y-1/2 w-[min(92vw,720px)]'}`}`} style={foot}>
-      <div data-banner role={said && !lobby ? undefined : 'status'} className={`inline-block max-w-full ${type ? 'px-4 py-0.5' : `px-6 py-1.5 ${words.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'}`} rounded-lg bg-night/80 border border-line border-l-4 ${said && banner!.bad ? 'border-l-[#ff5a6a] text-[#ff5a6a]' : 'border-l-market text-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)]`} style={type && { fontSize: type.size, lineHeight: type.row + 'px' }}>{words}</div>
+      <div data-banner role={said && !lobby ? undefined : 'status'} className={`inline-block bg-night/80 ${plate} ${type ? 'px-4 py-0.5' : `px-6 py-1.5 ${words.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'}`} ${said && banner!.bad ? 'border-l-[#ff5a6a] text-[#ff5a6a]' : usual}`} style={type && { fontSize: type.size, lineHeight: type.row + 'px' }}>{words}</div>
     </div>
   );
   /** a race's card is a table: the gaps, or a drag's reaction and elapsed times */
@@ -239,8 +242,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
           {/* the controls: all of them in the town, which has nothing else that tells them, between the lot's gate code (App) and as much on the right; over The Strip under App's car panel, and not over its map */}
           <div data-help className={`absolute left-1/2 top-[76px] -translate-x-1/2 ${district === 'town' ? 'w-max max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-368px)] text-center text-balance' : 'max-w-[calc(100vw-32px)] truncate whitespace-nowrap'} px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700`} style={{ top: district === 'strip' && panelEnd ? panelEnd + 16 : undefined, opacity: helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen ? 1 : 0 }}>{topTxt}</div>
-          {!foot && <StagingLine />}
-          {caption && captionFree({ caption: null, banner, prompt, goal, results }) && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
+          {!foot && !words && <StagingLine />}
+          {caption && captionFree({ caption: null, banner, prompt, loading, goal, results }) && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
           {!lobby && message}
         </div>, document.body)}
       {createPortal(
@@ -250,6 +253,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
               {enterKey && <kbd className="mr-2 rounded border border-market/60 px-1.5 not-italic font-sans text-sm">{enterKey}</kbd>}{promptLine(lang, prompt)}
             </button>
           )}
+          {/* (solid: on a low tank App says so in that row, under its gauge) */}
+          {up && <div className="absolute left-1/2 -translate-x-1/2 w-full flex justify-center" style={{ top: up.y, maxWidth: up.w }}><div data-wait role="status" className={`bg-night ${plate} ${usual} px-4 py-0.5 truncate`} style={{ fontSize: 16, lineHeight: '20px' }}>{wait}</div></div>}
 
           {/* on the grid: what this kind of race asks for, where the Enter prompt goes (there is none during an event); on a phone clear of the road and the dash, or not at all */}
           {goal && !prompt && !results && !paused && goalAt !== null && (

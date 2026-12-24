@@ -69,6 +69,9 @@ export function getOptions(): Readonly<DriveOptions> {
   return cur;
 }
 
+/** How the driver wants a race run, wherever it is started: from the menu, at its ring, again or anew. */
+export const raceOptions = (o: Readonly<DriveOptions> = getOptions()): { falseStart: boolean; close: boolean } => ({ falseStart: o.falseStart, close: o.closeRacing });
+
 export function getOption(k: string): unknown { return (getOptions() as Record<string, unknown>)[k]; }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);

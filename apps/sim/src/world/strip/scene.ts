@@ -45,8 +45,9 @@ import { StripSim } from './sim';
 import { Opponents } from './heard';
 
 const W = WORLD_PER_M;
-/** a circuit is fetched from this far off its portal (m; they stand 50 apart); an event waits this long for its circuit's scenery (ms) */
+/** a circuit is fetched from this far off its portal (m; they stand 50 apart); a race waits this long for its circuit's scenery (ms); one without lights this long for a word on the scenery to be read (s: as long as the longest of them stays, driveUi.ts bannerMs); one of people this long before it asks again for a road that did not come (ms: before the words that it did not are gone), and for scenery only until this long after it was asked for (ms: its room gives LOAD_TIMEOUT_MS, race.ts, for the car, the road and the scenery together) */
 const AHEAD_M = 30, SCENERY_MS = 8000;
+export const READ_S = 3.6, AGAIN_MS = 1500, GRID_MS = 20_000;
 const RACER_STYLES: BodyStyle[] = ['coupe', 'sports'];
 const TRAFFIC_COLS = ['#c8102e', '#e9ecef', '#1f4fbf', '#3d434b', '#0c0c0e', '#b9bec5', '#ffd21f', '#0f8b8d', '#134a32', '#5a0a14'];
 const RIVAL_NAMES = ['Kira', 'Dex', 'Mako'];
@@ -71,6 +72,13 @@ export type Gps = Nav & { label: string };
 /** the two practice goals (warmup.ts): on the map, before the races */
 export type Goal = 'warmup' | 'lap';
 export type MapItem = { n: string; clear?: true; ev?: EventDef; goal?: Goal };
+/** How a race is to be run: from the options (false starts, close racing), or against the people of a room (`net`). */
+export type StartOpts = { quick?: boolean; net?: NetField; falseStart?: boolean; close?: boolean };
+/** What the driver has asked for and does not have yet: a circuit, through its gate (`ev` null), or a race on one; and what that still waits for: the road, the scenery, that a word on the scenery has been read, or that the driver is back from a pause. */
+type Coming = { readonly id: TrackId; readonly ev: EventDef | null; on: 'road' | 'scenery' | 'word' | 'driver' };
+/** Something the frames see the end of, and what waits for that. */
+type End = { end: () => void; over: Promise<void> };
+const ending = (): End => { let end = () => {}; const over = new Promise<void>(ok => { end = ok; }); return { end, over }; };
 const evOf = (id: string): EventDef | undefined => EVENTS.find(e => e.id === id);
 
 export type StripSceneOpts = {
@@ -80,6 +88,10 @@ export type StripSceneOpts = {
   stage?: () => number;
   /** how often the player has won an event: a drift's rivals slide the same until it is won (drift.ts); default 0 */
   wins?: (eventId: string) => number;
+  /** the car is lent for a race of people, which counts on its driver: nothing else is offered on the way to its grid, and Enter does nothing; default no */
+  lent?: () => boolean;
+  /** the driver is away from the wheel, in a pause: a race they chose does not begin until they are back; default no */
+  held?: () => boolean;
   /** the driver's best solo run of an event under today's rules (ghostStore.ts), to race against: its grid place, its trace and the body it was driven in; null: none */
   best?: (ev: EventDef) => BestRun | null;
   /** the player's language, for the words painted on the ground and the map (the prompts and banners are English here and put into words on their way to the screen: world/words.ts); default English */
@@ -179,8 +191,11 @@ export class StripScene {
   private prevShadow: THREE.Object3D | null = null;
   private readonly fx: EventFx;
   private lot: ReturnType<typeof buildRentalLot> | null = null;
-  /** bumped by exit(), returnToHub() and dispose(): a zone switch or event start that awaited a load bails when it changed */
+  /** bumped by exit(), returnToHub() and dispose(): a circuit being fetched ahead is not got ready to draw any more */
   private gen = 0;
+  /** What is on its way: the newest thing asked for, and only that. Whatever the driver does instead (leaves, begins a race, an outrun or the warm-up, asks for something else) puts another in its place, or none, and then
+   *  what comes late is for nobody: it moves no car, says nothing and starts nothing. So everything that waits asks, when it wakes, whether it is still this. */
+  private coming: Coming | null = null;
 
   constructor(opts: StripSceneOpts) {
     this.opts = opts;
@@ -375,15 +390,19 @@ export class StripScene {
     resetVehicle(this.PV, x, z, h);
     if (this.carGroup) { this.carGroup.position.set(x * W, 0, z * W); this.carGroup.rotation.y = h + Math.PI; }
   }
-  /** Mount a circuit (fetching its file if needed) and put the player at its lobby; the hub's traffic is parked. */
-  async enterTrack(id: TrackId): Promise<void> {
-    this.load();
-    const gen = this.gen, l = this.loads.begin(id);
+  /** To a circuit, through its gate. */
+  async enterTrack(id: TrackId): Promise<void> { const c: Coming = this.coming = { id, ev: null, on: 'road' }; try { await this.mount(c); } finally { this.come(c); } }
+  /** It is here, or will not be: nothing is on its way, unless something newer is. */
+  private come(c: Coming): void { if (this.coming === c) this.coming = null; }
+  private isOn(id: TrackId): boolean { return this.zone.kind === 'track' && this.zone.track.id === id; }
+  /** Mount the circuit of what is on its way (fetching its file if needed) and put the player at its lobby; the hub's traffic is parked. False: it did not come, or nobody waits for it any more. */
+  private async mount(c: Coming): Promise<boolean> {
+    this.load(); if (this.isOn(c.id)) return true;
+    const id = c.id, l = this.loads.begin(id);
     let track: TrackData;
     try { track = await loadTrack(id, this.opts.fetchTrack); }
-    catch (err) { this.loads.fail(l, 'data'); if (gen === this.gen) { console.warn('strip: could not load circuit', id, err); this.opts.onBanner('Could not load the circuit', true); } return; }
-    // the player left (exit, back to the paddock, dispose) while it loaded, or is on it already
-    if (!this.ready || gen !== this.gen || (this.zone.kind === 'track' && this.zone.track.id === id)) return this.loads.leave(l);
+    catch (err) { this.loads.fail(l, 'data'); if (this.coming === c) { console.warn('strip: could not load circuit', id, err); this.opts.onBanner('Could not load the circuit', true); } return false; }
+    if (this.coming !== c) { this.loads.leave(l); return false; }
     this.loads.mark(l, 'data');
     if (this.zone.kind === 'track') { if (this.runner.active) this.runner.cleanup(); this.sim.reported = null; this.unmount(); }
     this.mounted = mountTrack(this.scene, track, this.parkOpts); this.loads.mark(l, 'drivable'); void this.dress(this.mounted, l);
@@ -395,16 +414,24 @@ export class StripScene {
     this.sim.endOutrun();
     this.setGps(null); this.endWarmup(true);
     if (this.entered) this.placePlayer(track.lobby.x + track.offset[0], track.lobby.z + track.offset[1], track.lobby.h);
-    this.opts.onZone?.(this.zone, this.PV);
+    this.opts.onZone?.(this.zone, this.PV); return true;
   }
-  /** Follows a circuit's scenery in: when it is up, and when it has all its pictures. The player is told if it does not come; there is a road to race on without it. */
+  /** Follows a circuit's scenery in: when it is up, and when it has all its pictures. The player is told if it does not come; there is a road to race on without it (one who races on it by now has been told that it was late). */
   private async dress(m: Mounted, l: Load): Promise<void> {
     await m.modelReady; if (this.mounted !== m) return this.loads.leave(l);
-    if (m.failed()) { this.loads.fail(l, 'model'); this.opts.onBanner('The scenery did not load. You can race without it.', true); } else this.loads.mark(l, 'model');
+    if (m.failed()) { this.loads.fail(l, 'model'); if (!this.runner.active) this.say('The scenery did not load. You can race without it.'); } else this.loads.mark(l, 'model');
     const lib = this.opts.trackLib === undefined ? sessionTrackLib() : this.opts.trackLib, bad = await lib?.settled?.() ?? 0;
     if (this.mounted !== m) return this.loads.leave(l);
     if (bad) this.loads.fail(l, 'texture'); this.loads.mark(l, 'dressed');
   }
+  /** a word on the scenery is on the screen: the time left to read it (s; it stands still in a pause, as the word itself does), and what waits for its end */
+  private reading: End & { left: number } | null = null;
+  private say(txt: string): void { this.opts.onBanner(txt, true); this.read(); this.reading = { left: READ_S, ...ending() }; }
+  private read(): void { this.reading?.end(); this.reading = null; }
+  /** a race waits for its driver to come back from a pause */
+  private away: End | null = null;
+  /** the time the mounted circuit's scenery gets to come: one for every race asked for there, and once it is over nobody waits for it again */
+  private patience: { over: boolean; end: Promise<void> } | null = null;
   /** How long each circuit took to come, part by part (the load smoke reads it). */
   readonly loads = new LoadMarks(() => performance.now()); private drawnAt = 0;
   private ahead: { id: TrackId; done: Promise<boolean> } | null = null; private looked = 0; /** the circuit whose portal the car is at */ private near: TrackId | null = null;
@@ -417,7 +444,7 @@ export class StripScene {
   }
   /** Drop the mounted circuit and make the hub the current zone (markers, walls). */
   private unmount(): void {
-    if (this.mounted) { this.mounted.dispose(); this.mounted = null; }
+    if (this.mounted) { this.mounted.dispose(); this.mounted = null; } this.patience = null; this.read();
     this.showHub(true);
     this.zone = { kind: 'hub' };
     this.markers = this.hub?.markers ?? [];
@@ -445,7 +472,7 @@ export class StripScene {
   }
   /** Back to the hub: abandons a live event, unmounts the circuit, brings the traffic back; the car goes to the spawn when `place`. */
   returnToHub(place = true): void {
-    this.gen++;
+    this.gen++; this.coming = null;
     if (this.runner.active) this.runner.cleanup();
     this.sim.reported = null;
     this.sim.endOutrun();
@@ -472,7 +499,7 @@ export class StripScene {
   }
   /** Leave: ends any event or outrun, clears the GPS and the map, gives the car group back to where it was. */
   exit(): void {
-    this.gen++; // also when not entered: a quick race started from the Garage may be loading its circuit
+    this.gen++; this.coming = null; // also when not entered: a quick race started from the Garage may be loading its circuit
     if (!this.entered) return;
     if (this.zone.kind === 'track') this.returnToHub(false);
     if (this.runner.active) this.runner.cleanup();
@@ -521,25 +548,22 @@ export class StripScene {
     for (const m of this.markers) if (m.kind === 'portal' && m.sign) rewriteSign(m.sign, ...this.signOf(m.id));
     const l = this.opts.lang?.() ?? 'en'; this.warmView?.write(t(l, 'warm.name'), t(l, 'warm.free'));
   }
-  /** What Enter would do here (empty when nothing; nothing while an event or an outrun runs). */
-  promptText(): string {
-    if (!this.entered || this.runner.active || this.outrun) return '';
-    const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) return 'Enter · ' + EV_NAME[ev.type] + ': ' + ev.name;
-    const p = this.nearMarker('portal'); if (p) { const from = trackOffer(p.id, this.stage()).from; return 'Enter · ' + (p.label ?? p.id) + (from ? ' · races from stage ' + from : ''); }
-    if (this.nearMarker('return')) return 'Enter · Back to the paddock';
-    if (this.atWarmup()) return 'Enter · ' + (this.firstRun ? 'Second pass, beside your first line' : 'Warm-up · free');
-    const q = this.offered(); if (q) return 'Enter · Outrun ' + q.r.name;
-    return '';
+  /** What Enter does here, in words and in deed: starts the event, takes the portal or the way back, begins the warm-up or an outrun with the rival alongside. Null: nothing, also while an event or an outrun runs, in a car lent
+   *  for a race of people, and at the ring of what is on its way already (a driver who goes to the gate they are led to does not lose their race by it). */
+  private here(): { txt: string; go(o: StartOpts): void } | null {
+    if (!this.entered || this.runner.active || this.outrun || this.opts.lent?.()) return null; const c = this.coming;
+    const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) return c?.ev === ev ? null : { txt: EV_NAME[ev.type] + ': ' + ev.name, go: o => void this.startEvent(ev, o) };
+    const p = this.nearMarker('portal'); if (p) { const from = trackOffer(p.id, this.stage()).from; return c?.id === p.id ? null : { txt: (p.label ?? p.id) + (from ? ' · races from stage ' + from : ''), go: () => void this.enterTrack(p.id) }; }
+    if (this.nearMarker('return')) return { txt: 'Back to the paddock', go: () => this.returnToHub() };
+    if (this.atWarmup()) return { txt: this.firstRun ? 'Second pass, beside your first line' : 'Warm-up · free', go: () => this.beginWarmup() };
+    const q = this.offered(); return q && { txt: 'Outrun ' + q.r.name, go: () => this.beginOutrun(q.r, q.route) };
   }
-  /** Enter pressed while driving: start the event (`o`: how), take the portal or the way back, or start an outrun with the rival alongside. */
-  pressEnter(o: { falseStart?: boolean } = {}): boolean {
-    if (!this.entered || this.runner.active || this.outrun) return false;
-    const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) { void this.startEvent(ev, o); return true; }
-    const p = this.nearMarker('portal'); if (p) { void this.enterTrack(p.id); return true; }
-    if (this.nearMarker('return')) { this.returnToHub(); return true; }
-    if (this.atWarmup()) { this.beginWarmup(); return true; }
-    const q = this.offered(); if (q) { const P = this.PV.P; this.outrun = startOutrun(q.r, playerTopMs(P), playerAccel(P), this.stage(), this.fx, { mu: P.mu, v: this.PV.u, route: q.route }); this.markOutrun(this.outrun); return true; }
-    return false;
+  /** What Enter would do here ('' when nothing). */
+  promptText(): string { const h = this.here(); return h ? 'Enter · ' + h.txt : ''; }
+  /** Enter pressed while driving; `o`: how a race that starts is to be run. */
+  pressEnter(o: StartOpts = {}): boolean { const h = this.here(); h?.go(o); return !!h; }
+  private beginOutrun(r: AI, route: Route): void {
+    const P = this.PV.P; this.coming = null; this.outrun = startOutrun(r, playerTopMs(P), playerAccel(P), this.stage(), this.fx, { mu: P.mu, v: this.PV.u, route }); this.markOutrun(this.outrun);
   }
   /** The rival alongside and the road an outrun would be run on; null without a rival, or when no road leads on from here (the paddock's own ends after 60 m). Looked up again every 25 m the rival drives. */
   private offered(): { r: AI; route: Route } | null {
@@ -562,28 +586,29 @@ export class StripScene {
     this.lamps = key;
     setLamps(lib, on);
   }
-  private startTicket = 0; private startsPending = 0;
-  /** an event's start is waiting for its circuit to load (the race menu stays shut meanwhile) */
-  get starting(): boolean { return this.startsPending > 0; }
-  /** Start an event, mounting its circuit first when the player is not on it ("Loading the circuit…" meanwhile).
-   *  A later start while one is still loading wins and the earlier one never starts: starting both would end the
-   *  first as abandoned, which tells the server to hand a guest's rental back. */
-  async startEvent(ev: EventDef, o: { quick?: boolean; net?: NetField; falseStart?: boolean; close?: boolean } = {}): Promise<void> {
-    this.load();
-    const id = trackOfEvent(ev.id), gen = this.gen, ticket = ++this.startTicket;
-    this.startsPending++;
+  /** a race is on its way (the race menu stays shut meanwhile) */
+  get starting(): boolean { return !!this.coming?.ev; }
+  /** the driver waits for a circuit: the page says so for as long as it is true */
+  get loading(): boolean { return this.coming?.on === 'road' || this.coming?.on === 'scenery'; }
+  /** Start an event, mounting its circuit first when the player is not on it. The newest start wins, and the one it replaces never begins: starting both would end the first as abandoned,
+   *  which tells the server to hand a guest's rental back. With nothing to wait for it has begun when this returns: the page counts on that for a restart, which has a live run and so never waits. */
+  async startEvent(ev: EventDef, o: StartOpts = {}): Promise<void> {
+    const c: Coming = this.coming = { id: trackOfEvent(ev.id), ev, on: 'road' }, late = o.net ? new Promise<void>(ok => { setTimeout(ok, GRID_MS); }) : null;
     try {
-      if (this.zone.kind !== 'track' || this.zone.track.id !== id) {
-        this.opts.onBanner('Loading the circuit…', false, true); await this.enterTrack(id);
-        // its scenery gets a while to come before the count
-        if (this.mounted) await within(this.mounted.modelReady, SCENERY_MS);
-        // the held line goes, unless a later start's or a failure's has taken its place
-        const here = this.zone.kind === 'track' && this.zone.track.id === id && !this.mounted?.failed();
-        if (ticket === this.startTicket && (here || !this.ready || gen !== this.gen)) this.opts.onBanner('');
+      // the driver of a race of people cannot ask again for a road that did not come, and the room waits for them: it is asked for until the server takes the car back (race.ts, LOAD_TIMEOUT_MS)
+      while (!this.isOn(c.id) && !await this.mount(c)) { if (!o.net || this.coming !== c) return; await new Promise(ok => { setTimeout(ok, AGAIN_MS); }); if (this.coming !== c) return; }
+      const m = this.mounted;
+      if (m && !this.runner.active) { // its scenery gets a while to come before the count
+        if (m.coming() && !this.patience?.over) {
+          c.on = 'scenery'; const p = this.patience ??= { over: false, end: within(m.modelReady, SCENERY_MS) }; await (late ? Promise.race([p.end, late]) : p.end); if (this.coming !== c) return;
+          p.over = true; if (m.coming()) this.say('The scenery is still on its way. You can race without it.');
+        }
+        // a race without lights counts in the place of that word, so it is read first; not in a room, which waits for its slowest driver and counts later anyway
+        while (this.reading && !o.net && !usesLights(ev.type)) { c.on = 'word'; await this.reading.over; if (this.coming !== c) return; }
       }
-      // the load failed, the player left meanwhile (exit, back to the paddock, dispose), another circuit won, or a
-      // later start came in while this one loaded
-      if (ticket !== this.startTicket || !this.ready || gen !== this.gen || !this.entered || this.zone.kind !== 'track' || this.zone.track.id !== id) return;
+      // one the driver chose begins with them at the wheel: the pause card has other buttons in a race, and a finger on its way to "Options" would come down on "Leave race"
+      while (!o.net && this.opts.held?.()) { c.on = 'driver'; await (this.away ??= ending()).over; if (this.coming !== c) return; }
+      if (!this.entered) return;
       this.sim.endOutrun();
       this.sim.reported = null;
       if (this.runner.active) this.runner.cleanup(); // the run this one replaces ends first: whatever chances that takes are not this race's
@@ -592,7 +617,7 @@ export class StripScene {
       this.runner.start(ev, { ...o, round: this.opts.wins?.(ev.id) ?? 0, slot: best?.slot });
       this.addRibbon(); this.addGhost(best);
       this.opts.onEventStart?.(ev, this.PV);
-    } finally { this.startsPending--; }
+    } finally { this.come(c); }
   }
   /** The outrun is over, however it ended: its road and its gate go. */
   private clearOutrun(): void {
@@ -609,6 +634,8 @@ export class StripScene {
   private lap = -1;
   /** for how much longer a pass's result stays up (s): on a phone no Enter button shows under a banner */
   private told = 0;
+  /** the warm-up is on, or a pass's result up: what it holds on the screen it takes down itself */
+  get warming(): boolean { return !!this.warm || this.told > 0; }
   private atWarmup(): boolean { return this.zone.kind === 'hub' && !this.warm && Math.hypot(this.PV.x - WARM.START.x, this.PV.z - WARM.START.z) < NEAR_M; }
   /** The way to a practice goal: to the warm-up's ring, or out on the first lap. */
   goTo(goal: Goal): void {
@@ -622,7 +649,7 @@ export class StripScene {
     if (this.lap >= 0) this.opts.onBanner('First lap done: the races are on the map'); this.setGps(null);
   }
   private beginWarmup(): void {
-    this.setGps(null); this.warmView?.stand(); this.placePlayer(WARM.START.x, WARM.START.z, WARM.START.h); this.opts.onZone?.(this.zone, this.PV);
+    this.coming = null; this.setGps(null); this.warmView?.stand(); this.placePlayer(WARM.START.x, WARM.START.z, WARM.START.h); this.opts.onZone?.(this.zone, this.PV);
     this.warm = startWarmup(); this.warmSays('launch'); this.opts.onSfx('go');
   }
   /** what to do at each stage of it: said until the next */
@@ -655,7 +682,9 @@ export class StripScene {
   draw(dt: number, live: boolean): void {
     if (!this.ready) return;
     const PV = this.PV, run = this.runner, t0 = performance.now(); if (this.drawnAt) this.loads.frame(t0 - this.drawnAt); this.drawnAt = t0;
+    if (this.away && !this.opts.held?.()) { this.away.end(); this.away = null; }
     if (live) {
+      if (this.reading && (this.reading.left -= dt) <= 0) this.read();
       if (this.zone.kind === 'hub' && !this.outrun && ++this.looked % 30 === 0) { const p = this.markers.find(m => m.kind === 'portal' && Math.hypot(PV.x - m.x, PV.z - m.z) < AHEAD_M), id = p?.kind === 'portal' ? p.id : null; if (id !== this.near) { this.near = id; if (id) void this.preload(id); } }
       this.placePeople(run.active);
       run.people();

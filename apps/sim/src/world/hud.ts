@@ -62,6 +62,8 @@ export type HudState = {
   /** the car panel's left and right edges (page px; the canvas spans the page's width) */
   topPanelL?: number;
   topPanelR?: number;
+  /** on a phone: the GPS arrow's row says what is waited for (DriveLayer), so there is no arrow */
+  waits?: boolean;
   /** the minimap, GPS arrow, cash and event readouts draw only in the Strip */
   district: 'town' | 'strip';
   /** career stage: markers above it are hidden on the minimap (default: all shown) */
@@ -263,7 +265,7 @@ export class Hud {
       label = turn ? txt.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? txt.finishLine : txt.checkpoint; if (turn) toGo = turn.d;
     }
     else if (!a && outrun && outrun.state === 'run') { if (!phone) { const q = wayOf(outrun, s.lang); tx = q.x; tz = q.z; label = q.label; toGo = q.toGo; has = true; } } // (on a phone it is in the lead's panel)
-    else if (!a && s.gps) { [tx, tz] = s.gps.aim ?? s.gps.target; toGo = s.gps.left ?? null; label = s.gpsLabel || s.gps.label; has = true; }
+    else if (!a && s.gps && !s.waits) { [tx, tz] = s.gps.aim ?? s.gps.target; toGo = s.gps.left ?? null; label = s.gpsLabel || s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;
       const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn || row != null ? .8 : 1;
