@@ -223,11 +223,11 @@ export function drawTree(hx: CanvasRenderingContext2D, T: Tree, x: number, y: nu
   panel(hx, x - w / 2, y, w, r * 2 + 16); drawLamps(hx, T, x, y + 8 + r, r, step);
 }
 
-/** The nitrous and boost bars, when the car has them (a Street X is run without nitrous). */
+/** The bars a car has: nitrous (a Street X is run without) and boost. */
+const barsOf = (s: HudState): ('nos' | 'boost')[] => [...s.PV.P.nos.cap > 0 && s.event?.type !== 'streetx' ? ['nos' as const] : [], ...s.PV.P.turbo ? ['boost' as const] : []];
 function drawBars(hx: CanvasRenderingContext2D, s: HudState, t: HudTxt, x: number, y: number, w: number, gapY: number): void {
   const PV = s.PV, P = PV.P; hx.textBaseline = 'alphabetic'; hx.textAlign = 'left'; hx.font = `700 ${s.small ? 9 : 10}px ${UF}`;
-  if (P.nos.cap > 0 && s.event?.type !== 'streetx') { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
-  if (P.turbo) { hx.fillStyle = HAZE; hx.fillText(t.boost, x, y + gapY); bar(hx, x, y + gapY + 4, w, 5, PV.boost, BLUE); }
+  barsOf(s).forEach((k, i) => { const at = y + i * gapY, nos = k === 'nos'; hx.fillStyle = HAZE; hx.fillText(nos ? t.nitrous : t.boost, x, at); bar(hx, x, at + 4, w, 5, nos ? PV.nos / P.nos.cap : PV.boost, nos ? nosColour(PV) : BLUE); });
 }
 
 /** The dash (rev lights, gear, speed) in its box; `withBars`: nitrous and boost on it (a phone). A lap race draws it on
@@ -308,7 +308,7 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
   /* the dash, and the car card (on a phone the card's bars join the dash) */
   drawDash(hx, s, L.dash, t, !L.card);
   if (L.card) {
-    const { x: cx0, y: cy0, w: cw, h: ch } = L.card;
+    const { x: cx0, w: cw } = L.card, ch = L.card.h - 22 * (2 - barsOf(s).length), cy0 = L.card.y + L.card.h - ch; // as high as what it has to show, its foot where it was
     panel(hx, cx0, cy0, cw, ch);
     hx.textAlign = 'left'; hx.font = `italic 800 18px ${DF}`; hx.fillStyle = INK; hx.fillText((s.carName ?? '').toUpperCase().slice(0, 22), cx0 + 12, cy0 + 24);
     drawBars(hx, s, t, cx0 + 12, cy0 + 42, cw - 24, 22);

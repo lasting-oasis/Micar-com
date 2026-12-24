@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DONE_COL, HUD_TXT, NIGHT, fitRoute, gapText, raceLayout, raceView, sectorText, towerRows, tree, type Box } from './raceHud';
+import { DONE_COL, HUD_TXT, NIGHT, PANEL, drawRaceHud, fitRoute, gapText, raceLayout, raceView, sectorText, towerRows, tree, type Box } from './raceHud';
 import type { HudState } from './hud';
 import { carParams, makeVehicle } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from './data';
@@ -246,5 +246,22 @@ describe('sector gains without colour', () => {
     const r = route(), T = new RaceTiming(r.len, true); T.step('me', 0, 0); T.step('me', r.len, 30);
     const v = (time: number, pS: number) => raceView(state(event({ timing: T, time, pS }), field))!.sectors.map(x => x.txt);
     expect(v(31, r.len * 1.01)).toEqual(['★10.0', '★10.0', '★10.0']); T.step('me', r.len * 4 / 3, 39.5); expect(v(40, r.len * 1.4)).toEqual(['★−0.50', '', '']);
+  });
+});
+
+describe("the car's card on a desktop", () => {
+  /** what is drawn: each filled box with its colour, and each word with where it stands */
+  const drawn = (parts: Partial<typeof STOCK_CFG.perf>, o: Partial<ActiveEvent> = {}) => {
+    const boxes: (Box & { c: string })[] = [], words: { txt: string; y: number }[] = [], c = { fillStyle: '' } as Record<string, unknown>;
+    const hx = new Proxy(c, { get: (o, k: string) => k === 'fillRect' ? (x: number, y: number, w: number, h: number) => boxes.push({ x, y, w, h, c: String(c.fillStyle) }) : k === 'fillText' ? (txt: string, _x: number, y: number) => words.push({ txt, y }) : k === 'measureText' ? () => ({ width: 10 }) : k in o ? o[k] : () => ({ addColorStop() {} }), set: (o, k: string, v) => { o[k] = v; return true; } });
+    const s = state(event(o), field, { PV: makeVehicle(carParams(ARCHETYPES.sedan, { ...STOCK_CFG.perf, ...parts }, TUNE_DEF)), carName: 'Ronin GT' }), L = raceLayout({ W: 1440, H: 836, small: false, insT: 0, insB: 0, inset: 0, cx: 720, cy: 736, leftTop: 0, rightTop: 0, rows: 3, laps: true });
+    drawRaceHud(hx as unknown as CanvasRenderingContext2D, raceView(s)!, s, L); const at = L.card!, card = boxes.filter(b => b.c === PANEL && b.x === at.x)[0];
+    return { card, foot: at.y + at.h, words: words.filter(w => w.y > card.y && w.y < card.y + card.h && /RONIN|NITRO|BOOST/i.test(w.txt)).map(w => w.txt), bars: boxes.filter(b => b.h === 5 && b.x === at.x + 12 && b.c === 'rgba(255,255,255,.12)') };
+  };
+  it('is as high as what it has to show: a car without a bottle or a turbo has its name and no empty panel under it', () => {
+    const none = drawn({}), nos = drawn({ nos: 2 }), both = drawn({ nos: 2, turbo: 2 }), turbo = drawn({ turbo: 2 }), noneX = drawn({ nos: 2 }, { type: 'streetx' });
+    expect([none, nos, both, turbo, noneX].map(d => d.bars.length)).toEqual([0, 1, 2, 1, 0]); expect([none, nos, both, turbo, noneX].map(d => d.words.length)).toEqual([1, 2, 3, 2, 1]);
+    for (const d of [none, nos, both, turbo, noneX]) { expect(d.card.y + d.card.h).toBe(d.foot); for (const b of d.bars) expect(b.y + b.h).toBeLessThanOrEqual(d.foot - 7); }
+    expect(none.card.h).toBeLessThan(40); expect(noneX.card.h).toBe(none.card.h); expect(nos.card.h).toBe(turbo.card.h); expect(both.card.h).toBe(80); expect(nos.card.h).toBeLessThan(both.card.h);
   });
 });
