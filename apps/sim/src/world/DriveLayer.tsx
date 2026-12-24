@@ -259,7 +259,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {results && (
             /* clear of the MiCar link, which lies over everything in its corner: right of it on a phone on its side, under it on one upright */
             <div data-menu className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4 [@media(max-height:480px)]:pl-[88px] [@media(max-width:480px)]:pt-[62px]">
-              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] [@media(max-width:480px)]:max-h-[calc(100vh-78px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 tight:p-4 text-white shadow-2xl`}>
+              <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100dvh-32px)] [@media(max-width:480px)]:max-h-[calc(100dvh-78px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 tight:p-4 text-white shadow-2xl`}>
                 <div className="h-1 w-14 bg-market mb-3 tight:hidden" />
                 <div className="tight:flex items-baseline gap-3">
                   <div className="font-cond italic font-black uppercase text-3xl tight:text-2xl text-market">{results.title}</div>
@@ -318,9 +318,10 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   </div>
                 )}
                 </div>
-                {/* the prize, what is happening with the run, and what goes on from it stay at the card's foot, however long the card */}
-                <div className={`sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-2 tight:-bottom-4 tight:-mx-4 tight:-mb-4 tight:px-4 tight:pb-4 bg-night ${results.rows.length > 8 ? 'border-t border-line' : ''}`}>
-                <div className="tight:flex flex-wrap items-baseline gap-x-6">
+                {/* the prize, what is happening with the run, and what goes on from it stay at the card's foot, however long the card;
+                    on a phone on its side the prize and the buttons share one row, where they fit */}
+                <div className={`sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-2 tight:-bottom-4 tight:-mx-4 tight:-mb-4 tight:px-4 tight:pb-4 bg-night [@media(max-height:480px)_and_(min-width:640px)]:flex flex-wrap items-center gap-x-6 ${results.rows.length > 8 ? 'border-t border-line' : ''}`}>
+                <div className="tight:flex flex-wrap items-baseline gap-x-6 empty:hidden">
                 {reward && (
                   <div className="font-cond text-lg mb-3 tight:mb-2">
                     {reward.cash > 0 ? <span className="text-market font-extrabold">+${reward.cash.toLocaleString('en-US')}</span> : <span className="text-white/50">{t(lang, 'res.noPrize')}</span>}
@@ -333,11 +334,11 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
                 {returned !== null && <div className="font-cond text-lg mb-3 tight:mb-2 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
                 </div>
-                {settling && <div role="status" className="text-sm leading-snug mb-2.5 text-haze">{t(lang, `res.${settling}`)}</div>}
-                <QuickCountdown className="mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
+                {settling && <div role="status" className="order-first basis-full text-sm leading-snug mb-2.5 text-haze">{t(lang, `res.${settling}`)}</div>}
+                <QuickCountdown className="order-first basis-full mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
-                  : <div className="flex flex-wrap gap-2">
+                  : <div className="flex flex-wrap gap-2 flex-1 [@media(max-height:480px)_and_(min-width:640px)]:min-w-[256px]">
                       {/* not in a room: the room races again by itself, and Race again would do nothing there */}
                       {district === 'strip' && !netRace && !inRoom && returned === null && settling !== 'held' && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
                       <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>
