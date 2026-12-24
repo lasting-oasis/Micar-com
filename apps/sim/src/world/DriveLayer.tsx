@@ -128,8 +128,8 @@ function Counter() {
             <span className="w-4 h-4 rounded-full border border-white/30 flex-none" style={{ background: f.color }} aria-hidden="true" />
             <span className="flex-1 min-w-0">
               <span className="block font-extrabold text-lg leading-tight truncate">{f.make} {f.model}</span>
-              {/* on a phone on its side the row is a name and one line, so more than one car shows */}
-              <span className={`block not-italic normal-case font-sans text-[13px] text-white/80 group-[:enabled:hover]:text-night/80 [@media(max-height:480px)]:truncate ${prize ? '[@media(max-height:480px)]:hidden' : ''}`}>{t(lang, f.blurb)}</span>
+              {/* on a phone on its side there is room for the name and one thing more, so that more than one car shows: what it is like, or for a race what it costs */}
+              <span className={`block not-italic normal-case font-sans text-[13px] text-white/80 group-[:enabled:hover]:text-night/80 [@media(max-height:480px)]:text-xs ${prize ? '[@media(max-height:480px)]:hidden' : ''}`}>{t(lang, f.blurb)}</span>
               {prize && <span className="block not-italic normal-case font-sans text-[13px] text-haze group-[:enabled:hover]:text-night/80">{t(lang, rows[i].short ? 'strip.rentShort' : 'strip.rentLeft').replace('{price}', money(rows[i].price)).replace('{left}', money(rows[i].left)).replace('{short}', money(rows[i].short))}</span>}
             </span>
           </button>
