@@ -151,6 +151,8 @@ const wayOf = (o: Outrun, lang: Lang = 'en'): { x: number; z: number; label: str
   const at = o.at ?? o.A.s, q = routePoint(o.route, Math.min(o.finish, at + 40)), back = backIn(o);
   return { x: q.x, z: q.z, label: back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)), toGo: back === null ? Math.max(0, o.finish - at) : null };
 };
+/** What is left of an outrun's road to its finish, from where the player is on it: the line on the ground, for the minimap. */
+const roadLeft = ({ route: r, at, A, finish }: Outrun): [number, number][] => { const s = at ?? A.s, a = routePoint(r, s), e = routePoint(r, finish); return [[a.x, a.z], ...r.pts.filter((_, i) => r.cum[i] > s && r.cum[i] < finish), [e.x, e.z]]; };
 
 export class Hud {
   private readonly hx: CanvasRenderingContext2D | null;
@@ -315,7 +317,8 @@ export class Hud {
     const sc = (small ? .3 : .4) * mr / mr0; hx.rotate(Math.PI + PV.h); hx.scale(sc, sc); hx.translate(-PV.x, -PV.z);
     hx.strokeStyle = 'rgba(150,170,200,.45)'; for (const rd of s.roads) { hx.lineWidth = rd.width * .8; hx.beginPath(); nearPolyline(hx, rd.pts, !!rd.loop, PV.x, PV.z, MINIMAP_ROAD_M); hx.stroke(); }
     if (a && a.type !== 'drag') { hx.strokeStyle = EV_COL[a.type]; hx.lineWidth = 6; hx.beginPath(); const pts = a.route.pts; for (let i = 0; i < pts.length; i++) i ? hx.lineTo(pts[i][0], pts[i][1]) : hx.moveTo(pts[i][0], pts[i][1]); if (a.route.loop) hx.closePath(); hx.stroke(); }
-    else if (!a && s.gps && s.gps.path.length) { hx.strokeStyle = ACCENT; hx.lineWidth = 7; hx.beginPath(); const p = s.gps.path; for (let i = 0; i < p.length; i++) i ? hx.lineTo(p[i][0], p[i][1]) : hx.moveTo(p[i][0], p[i][1]); hx.stroke(); }
+    const p = a ? null : outrun ? (outrun.state === 'run' ? roadLeft(outrun) : null) : s.gps?.path; // the way the arrow points
+    if (p?.length) { hx.strokeStyle = ACCENT; hx.lineWidth = 7; hx.beginPath(); for (let i = 0; i < p.length; i++) i ? hx.lineTo(p[i][0], p[i][1]) : hx.moveTo(p[i][0], p[i][1]); hx.stroke(); }
     if (!a) { const stg = s.stage ?? Infinity; for (const m of s.markers) { if (m.ev.stage > stg) continue; hx.fillStyle = EV_COL[m.ev.type]; hx.beginPath(); hx.arc(m.x, m.z, 9, 0, 7); hx.fill(); } }
     for (const c of s.ais) { if (c.parked) continue; if (Math.abs(c.x - PV.x) > 400 || Math.abs(c.z - PV.z) > 400) continue; hx.fillStyle = c.kind === 'racer' ? CHROME : c.kind === 'rival' ? BLUE : '#ff6a6a'; hx.beginPath(); hx.arc(c.x, c.z, c.kind === 'traffic' ? 5 : 7, 0, 7); hx.fill(); }
     if (a && a.type === 'drag') for (const o of a.drag.ai) { hx.fillStyle = CHROME; hx.beginPath(); hx.arc(o.V.x, o.V.z, 7, 0, 7); hx.fill(); }

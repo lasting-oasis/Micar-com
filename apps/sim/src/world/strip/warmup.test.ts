@@ -57,6 +57,40 @@ describe('the warm-up', () => {
     const r = drive(make('ronin'), NEW, { wide: true }); expect(r.notes[r.notes.length - 1]).toBe('done'); expect(r.w.missed).toBeGreaterThan(1);
     const w = startWarmup(), c = CONES[0], V = { x: c[0], z: c[1], h: 0, u: 5 }; expect(stepWarmup(w, V, STEP)).toBe('cone'); expect(stepWarmup(w, V, STEP)).toBeNull(); expect(resultOf(w).cones).toBe(1);
   });
+  /** The warm-up as somebody drives it who does something else: from place to place at `v` m/s (below 0: in reverse, nose the other way), with a stand at each `stop`. */
+  type Leg = { to: Pt; v?: number; stop?: boolean };
+  const roam = (V: Vehicle, legs: Leg[]) => {
+    const w = startWarmup(), notes: WarmNote[] = []; let k = 0, still = 0, hard = 0, t = 0;
+    for (; t < 150 && k < legs.length && w.stage !== 'done'; t += STEP) {
+      const { to, v = 7, stop } = legs[k], dx = to[0] - V.x, dz = to[1] - V.z, d = Math.hypot(dx, dz), rev = v < 0 ? -1 : 1, a = Math.atan2(dx * rev, dz * rev) - V.h, e = Math.atan2(Math.sin(a), Math.cos(a)), on = (dx * Math.sin(V.h) + dz * Math.cos(V.h)) * rev;
+      const want = still > 0 || (stop && on < 1) ? 0 : stop ? Math.min(Math.abs(v), Math.sqrt(5 * Math.max(0, on))) : Math.abs(v), u = V.u * rev, slow = u > want + .3, go = u < want - .3;
+      hard = go && Math.abs(V.u) < .3 ? hard + STEP : 0; stepVehicle(V, { ...NO_INPUT, steer: Math.max(-1, Math.min(1, -e * 2 * rev)), fwd: rev > 0 ? (go ? .5 : 0) : slow || (want === 0 && V.u < -.1) ? 1 : 0, back: rev > 0 ? (slow || (want === 0 && V.u > .1) ? .9 : 0) : go ? .5 : 0, hb: want === 0 && Math.abs(V.u) < .6 }, STEP, false);
+      const n = stepWarmup(w, V, STEP); if (n && n !== 'cone') notes.push(n);
+      if (stop ? Math.abs(V.u) < .3 && d < 12 && on < 2 : d < 4 || (on < 0 && d < 9)) { if (!stop || (still += STEP) > .6) { k++; still = 0; } }
+    }
+    return { w, notes, t, at: [V.x, V.z] as Pt, k };
+  };
+  const RING: Pt = [START.x, START.z], TIGHT: Pt[] = [[-99, 92], [-106, 93], [-114, 90]], PAIRS = GATES.map((g): Leg => ({ to: [g[0], g[1]] })), BACK: Leg[] = [{ to: [-118, 16] }, { to: [-108, 10] }, { to: RING }], ROUND: Leg[] = [{ to: [-95, 106] }, { to: [-101, 115] }, { to: [-110, 118] }, { to: [-118, 113] }, { to: [-122, 105] }];
+  // [how, the drive, the pairs missed]: what newcomers do with it
+  it.each<[string, Leg[], number]>([
+    ['stopped early in the box, and turned in tightly to the second pair', [{ to: [-95, 90], stop: true }, ...TIGHT.map(to => ({ to, v: 4 })), ...PAIRS.slice(1), ...BACK], 1],
+    ['stopped short of the box and drove back to the ring', [{ to: [-95, 78], stop: true }, { to: [-100, 84], v: 4 }, { to: [-108, 80], v: 4 }, { to: [-108, 40] }, { to: RING }], 6],
+    ['went on past the box without stopping, round and through all the pairs', [{ to: [-95, 96] }, ...ROUND, ...PAIRS, ...BACK], 0],
+    ['turned the wrong way at the cones: through them toward the box, and then home beside them', [{ to: [-95, 96], stop: true }, { to: [-100, 105], v: 4 }, { to: [-109, 104], v: 4 }, { to: [-112, 60] }, { to: [-116, 20], v: 5 }, { to: [-122, 22], v: 4 }, ...PAIRS.slice().reverse(), { to: [-130, 108], v: 5 }, { to: [-133, 95] }, { to: [-133, 30] }, ...BACK], 6],
+    ['stopped in the box and backed all the way to the ring', [{ to: [-95, 96], stop: true }, { to: [-95, 60], v: -5 }, { to: [-95, 16], v: -5 }], 6],
+    ['came straight back from the box', [{ to: [-95, 96], stop: true }, { to: [-100, 103], v: 4 }, { to: [-107, 100], v: 4 }, { to: [-106, 60] }, { to: RING }], 6],
+    ['rolled back over the first pair\'s line in the box, then did as meant', [{ to: [-95, 101], stop: true }, { to: [-95, 91], v: -2, stop: true }, ...ROUND, ...PAIRS, ...BACK], 0],
+  ])('ends at the ring for somebody who %s', (_, legs, missed) => {
+    for (const id of ['kanjo', 'brute'] as const) { const r = roam(make(id), legs); expect([id, r.w.stage, r.notes[r.notes.length - 1]]).toEqual([id, 'done', 'done']); expect(resultOf(r.w).missed, id).toBe(missed); expect(far(r.at, RING)).toBeLessThan(WARM.HOME + 1); }
+  });
+  it('has no state it could be left in: for whoever is back in the ring, by whatever way, it is over, and may be begun again', () => {
+    let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; const ended = new Set<string>();
+    for (let n = 0; n < 400; n++) {
+      let been = 0; const w = startWarmup(), C = { x: START.x, z: START.z, h: 0, u: 0 }, go = (to: Pt) => { const rev = rnd() < .3 ? -1 : 1, d = far([C.x, C.z], to), m = Math.max(1, Math.ceil(d / .5)), dx = (to[0] - C.x) / m, dz = (to[1] - C.z) / m; C.h = Math.atan2(dx * rev, dz * rev); C.u = 5 * rev; for (let i = 0; i < m && w.stage !== 'done'; i++) { C.x += dx; C.z += dz; been = Math.max(been, far([C.x, C.z], RING)); stepWarmup(w, C, .1); } if (rnd() < .5) { C.u = 0; stepWarmup(w, C, .1); } };
+      for (let k = 1 + Math.floor(rnd() * 8); k > 0; k--) go([-140 + 74 * rnd(), -8 + 132 * rnd()]); const stage = w.stage; go(RING); ended.add(stage); expect([stage, w.stage]).toEqual([stage, been > NEAR_M ? 'done' : 'launch']); expect(w.missed).toBeLessThanOrEqual(GATES.length);
+    }
+    expect([...ended].sort()).toEqual(expect.arrayContaining(['brake', 'done', 'launch', 'slalom'])); for (const [z, how] of [[20, 'again'], [WARM.LINE + 1, 'done']] as const) { const w = startWarmup(), on = (d: number) => stepWarmup(w, { x: START.x, z: START.z + d, h: 0, u: 3 }, STEP); expect(on(5)).toBeNull(); on(z); expect(on(5)).toBe(how); } // back before the brakes: nothing was done, so there is nothing to tell
+  });
   it('the clock starts with the car, not with the driver\'s reading', () => { const w = startWarmup(), V = { x: START.x, z: START.z, h: 0, u: 0 }; for (let i = 0; i < 600; i++) stepWarmup(w, V, STEP); expect(w.t).toBe(0); V.z += 1; stepWarmup(w, V, STEP); expect(w.t).toBeGreaterThan(0); });
 });
 describe('the first lap', () => {

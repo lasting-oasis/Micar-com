@@ -33,6 +33,8 @@ export function apronPose(x: number, z: number, h: number, free: (x: number, z: 
 /** the gate: the gap between the fence's two ends, driven on the right of the lamp post that stands in its middle */
 const G0 = FENCE[0], G1 = FENCE[FENCE.length - 1], GX = (G0[0] + G1[0]) / 2, GZ = (G0[1] + G1[1]) / 2;
 export const GATE = { x: GX, z: GZ, in: [GX + 3.6, GZ] as Pt, out: [GX - 3.6, GZ] as Pt, road: [GX, GZ + 14] as Pt };
+/** Straight in, straight out: the way over the apron begins and ends this far inside the gate, or it would cut across the other lane right in it. */
+const WELL_IN = GZ - 10;
 
 /** what stands on the apron, as capsules: ax, az, bx, bz, radius (public/strip/hub.glb and scene/world/rentalLot.ts; nav.test.ts holds this list to the model) */
 export type Solid = readonly [number, number, number, number, number];
@@ -75,14 +77,14 @@ export function clearRun(a: Pt, b: Pt): boolean {
   return true;
 }
 
-// ---- the apron's junctions: four round each portal, before and behind the rental bay, round the booth, inside the gate
+// ---- the apron's junctions: four round each portal, before and behind the rental bay and at its corners, round the booth, inside the gate
 type Net = { at: Pt[]; to: { k: number; w: number }[][] };
 let net: Net | undefined;
 function junctions(): Net {
   const R = RING_M + 2, at: Pt[] = [];
   for (const [x, z] of RINGS) at.push([x - R, z - R], [x + R, z - R], [x - R, z + R], [x + R, z + R]);
-  at.push(byBay(9, 0), byBay(-9, 0)); for (const [i, j] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) at.push([kiosk.x + i, kiosk.z + j]);
-  at.push(GATE.in, GATE.out, [GATE.in[0], GZ - 10], [GATE.out[0], GZ - 10]);
+  at.push(byBay(9, 0), byBay(-9, 0), byBay(6.5, 5), byBay(6.5, -5), byBay(-6.5, 5), byBay(-6.5, -5)); for (const [i, j] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) at.push([kiosk.x + i, kiosk.z + j]);
+  at.push(GATE.in, GATE.out, [GATE.in[0], WELL_IN], [GATE.out[0], WELL_IN]);
   const to: Net['to'] = at.map(() => []);
   for (let i = 0; i < at.length; i++) for (let k = i + 1; k < at.length; k++) if (clearRun(at[i], at[k])) { const w = Math.hypot(at[i][0] - at[k][0], at[i][1] - at[k][1]); to[i].push({ k, w }); to[k].push({ k: i, w }); }
   return { at, to };
@@ -107,8 +109,8 @@ export function across(a: Pt, b: Pt): Pt[] {
 export function planRoute(from: Pt, to: Pt): Pt[] {
   const a = onApron(from[0], from[1]), b = onApron(to[0], to[1]), mouth = !a && Math.abs(from[0] - GX) < 8 && from[1] >= GZ && from[1] < GATE.road[1];
   const p = a && b ? across(from, to)
-    : b ? [from, ...(mouth ? [] : shortestPath(from, GATE.road)), ...across(GATE.in, to)]
-    : a ? [...across(from, GATE.out), ...shortestPath(GATE.road, to), to]
+    : b ? [from, ...(mouth ? [] : shortestPath(from, GATE.road)), GATE.in, ...across([GATE.in[0], WELL_IN], to)]
+    : a ? [...(from[1] < WELL_IN ? across(from, [GATE.out[0], WELL_IN]) : [from]), GATE.out, ...shortestPath(GATE.road, to), to]
     : [from, ...shortestPath(from, to), to];
   return p.filter((q, i) => !i || i === p.length - 1 || Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) > .5).map((q): Pt => [q[0], q[1]]);
 }

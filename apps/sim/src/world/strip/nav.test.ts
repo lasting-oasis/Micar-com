@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import hubJson from './hub.json';
 import { HUB, RENTAL, SPAWN, TRACKS, type Pt } from './district';
-import { across, APRON, apronPose, CLEAR_M, NEAR_M, OFF_M, planRoute, segDist, segGap, SOLIDS, startNav, stepNav, type Nav } from './nav';
+import { across, APRON, apronPose, CLEAR_M, GATE, NEAR_M, OFF_M, planRoute, segDist, segGap, SOLIDS, startNav, stepNav, type Nav } from './nav';
+import { WARM } from './warmup';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from '../data';
 import { STEP } from '../driver';
 import { carParams, makeVehicle, NO_INPUT, resetVehicle, stepVehicle } from '../physics';
@@ -58,6 +59,16 @@ describe('the way to a portal', () => {
       const p = planRoute(a, b), g = gaps(p, 1), on = gaps(p, 2); n++; if (g.wall < .9 || on.solid < 1 || far(p[0], a) > .01 || far(p[p.length - 1], b) > .01) bad.push([a, b, g, on]);
     }
     expect(bad).toEqual([]);
+  });
+  it('in or out, it keeps to its own side of the gate and goes over to the other well inside: not across the cars that come the other way', () => {
+    const road: Pt[] = [[-150, 160], [150, 160]], ring: Pt = [WARM.START.x, WARM.START.z], spots: Pt[] = [ring, [95, 12], spawn, bay, ...Object.values(HUB.portals)], bad: unknown[] = [];
+    for (let x = -150; x <= 150; x += 25) for (let z = -100; z <= 100; z += 25) if (SOLIDS.every(S => segDist(x, z, S[0], S[1], S[2], S[3]) > S[4] + CLEAR_M)) spots.push([x, z]);
+    /** how far inside the gate it goes over, and the sharpest corner from the road to there */
+    const over = (p: Pt[], side: 1 | -1) => { for (let i = 1; i < p.length; i++) { const [ax, az] = p[i - 1], [bx, bz] = p[i]; if (Math.max(az, bz) > GATE.z + .1 || ax * side <= 0 || bx * side > 0) continue; return GATE.z - (az + (bz - az) * ax / (ax - bx)); } return Infinity; };
+    const turn = (p: Pt[]) => { let most = 0; for (let i = 1; i + 1 < p.length; i++) if (Math.abs(p[i][0]) < 8 && Math.abs(p[i][1] - GATE.z) < 12) { const t = Math.atan2(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) - Math.atan2(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); most = Math.max(most, Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) * 180 / Math.PI); } return most; };
+    for (const q of spots) for (const r of road) { const into = planRoute(r, q), out = [...planRoute(q, r)].reverse(); for (const [n, p, side] of [['in', into, 1], ['out', out, -1]] as const) if (over(p, side) < 10 || turn(p) > 85) bad.push([n, q, +over(p, side).toFixed(1), Math.round(turn(p))]); }
+    expect(bad).toEqual([]);
+    expect(planRoute([GATE.out[0], GATE.z - 4], road[0])[1]).toEqual(GATE.out); // from right before the gate: out, not back in first
   });
   it('a straight line on the open apron, a bend round what is in the way', () => {
     expect(across([60, 60], [90, 100]).length).toBe(2);

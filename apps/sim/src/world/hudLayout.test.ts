@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { DRIVE_STRINGS } from './strings/drive';
-import { WIDE, centreRegion, goalFoot, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
+import { WIDE, centreRegion, goalFoot, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, sideBySide, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
 import { raceLayout } from './raceHud';
 import { WITHDRAW_S } from './away';
 
@@ -72,5 +72,17 @@ describe('the driving screen on a phone: nothing covers the road ahead, nothing 
   it('says what the race asks for on the grid wherever there is room: on every phone on its side, and on one of 844 upright', () => {
     for (const [W, H] of [...LAND, [390, 844] as [number, number]]) for (const event of ['lap', 'drift', 'drag'] as const) for (const sticks of YN) for (const gears of YN)
       expect(goalFoot({ W, H }, { sticks, gears, nos: true, drift: event !== 'drag' }, event), `${W}x${H} ${event}`).not.toBeNull();
+  });
+});
+
+describe('words side by side on the big map', () => {
+  const w = (s: string) => s.length, at = (...rows: [number, string][]) => sideBySide(rows.map(([x, s]) => ({ x, parts: s.split(' · ') })), ' · ', w, 2);
+  it('one line each where they keep clear of each other; of two that would meet the wider takes two lines, broken where they are shortest', () => {
+    expect(at([0, 'aaaa · bbbb'], [20, 'cc'])).toEqual([['aaaa · bbbb'], ['cc']]);
+    expect(at([0, 'aaaa · bbbb · cc'], [10, 'dd'])).toEqual([['aaaa ·', 'bbbb · cc'], ['dd']]); expect(at([0, 'dd'], [10, 'aaaa · bbbb · cc'], [40, 'ee'])).toEqual([['dd'], ['aaaa ·', 'bbbb · cc'], ['ee']]);
+    expect(at([0, 'aaaa · bbbb'], [9, 'cccc · dddd · ee'])).toEqual([['aaaa ·', 'bbbb'], ['cccc ·', 'dddd · ee']]); // both, if one is not enough
+  });
+  it('words that cannot be broken stay whole: the other one gives way, or neither can', () => {
+    expect(at([0, 'aaaaaaaa'], [8, 'cc · dd'])).toEqual([['aaaaaaaa'], ['cc ·', 'dd']]); expect(at([0, 'aaaaaaaa'], [4, 'cccccc'])).toEqual([['aaaaaaaa'], ['cccccc']]); expect(at()).toEqual([]);
   });
 });

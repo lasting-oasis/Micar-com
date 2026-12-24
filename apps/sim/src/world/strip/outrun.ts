@@ -4,6 +4,7 @@
    behind, second over the finish, or off the road for OUTRUN.OFF_S seconds (contact lost). */
 import { sendOn, type AI } from './ai';
 import type { EventFx } from './events';
+import { eyes, type Eyes } from './eyes';
 import { paceOf, type Reach } from './pace';
 import { roadAhead } from './roadGraph';
 import { buildRoute, routeProgress, type Pt, type Route } from './routes';
@@ -15,6 +16,8 @@ import { buildRoute, routeProgress, type Pt, type Route } from './routes';
 export const OUTRUN = { LEAD: 300, LEN: 1500, BACK: 40, RUNOUT: 250, OFF_M: 12, OFF_S: 8, JOIN_S: 12, SHORTEST: 600, SKIP: 1.5, SLACK: 10 };
 export type Outrun = {
   A: AI; t: number; state: 'run' | 'done'; t2: number;
+  /** what the rival sees of the others on the road, and means to do about it */
+  eyes: Eyes;
   /** the agreed road, and how far along it the finish is */
   route: Route; finish: number;
   /** the player: metres along the road (null before the first step), metres of short cut taken off them, seconds off the road (0: on it; it starts below 0, with longer to get onto it) and metres driven since */
@@ -46,7 +49,7 @@ export function startOutrun(A: AI, topMs: number, accel: number, stage: number, 
   sendOn(A, route, s); A.lane = 0; // down the middle: between the two lanes of the traffic
   A.pace = paceOf(route, r); A.vmax = r.top; A.acc = r.acc; A.brk = r.brk + 2; A.v = Math.max(A.v, Math.min(o.v ?? 0, A.pace.at(s)));
   fx?.banner('Outrun: get 300 m ahead'); fx?.sfx('go');
-  return { A, t: 0, state: 'run', t2: 0, route, finish: Math.max(0, Math.min(route.len - 50, s + OUTRUN.LEN)), at: null, cut: 0, off: OUTRUN.OFF_S - OUTRUN.JOIN_S, drove: 0, gap: 0 };
+  return { A, t: 0, state: 'run', t2: 0, eyes: eyes(), route, finish: Math.max(0, Math.min(route.len - 50, s + OUTRUN.LEN)), at: null, cut: 0, off: OUTRUN.OFF_S - OUTRUN.JOIN_S, drove: 0, gap: 0 };
 }
 /** 'won' or 'lost' on the step that decides it, 'done' 2.2 s later (the scene then sends the rival on its way), 'run' otherwise. */
 export function updateOutrun(o: Outrun, PV: { x: number; z: number; vx: number; vz: number }, dt: number, fx?: Fx): 'run' | 'won' | 'lost' | 'done' {

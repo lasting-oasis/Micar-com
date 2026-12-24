@@ -17,6 +17,8 @@ export type AI = {
   kind: 'traffic' | 'rival' | 'racer'; name: string; score: number; hold: boolean; parked: boolean; steer: number; cool: number;
   /** the speed it keeps to along its route (pace.ts); without one it slows for the bends it sees */
   pace?: Pace;
+  /** no faster than this: somebody is in its way (an outrun's rival: eyes.ts) */
+  cap?: number;
   /** a car of the hub's traffic: where it is going (traffic.ts drives it), and how long it stays in a portal */
   trip?: Trip; rest: number;
   /** the player is passing it closely: a near miss, if they part without touching */
@@ -42,7 +44,12 @@ export function parkAI(A: AI): void { A.parked = true; A.x = -1e4; A.z = -1e4; A
 const STEP = 1 / 120;
 /** A car slower than CRAWL m/s that it runs into is in its way: it goes round it at that speed, ROOM m clear, and no further than EDGE m from the middle of the road if the other side has room.
  *  Held by it, or by a wall, for HELD s, it first backs off for BACK_S at up to BACK_V m/s, and leaves WIDER m more the next time. */
-const CRAWL = 5, EDGE = 4.5, ROOM = .8, HELD = .4, BACK_S = 2, BACK_V = 3, WIDER = 1;
+const CRAWL = 5, EDGE = 4.5, ROOM = .8, HELD = .4, BACK_S = 2, WIDER = 1;
+export const BACK_V = 3;
+/** How far ahead (m) the point lies that an outrun's rival steers for: nearer at walking pace, to get out from behind somebody. */
+export const aimFor = (v: number): number => 2 + 5 * Math.min(1, v * v / 100) + v * .5;
+/** And how far its nose is turned (radians to the right of the road) while it backs off to get `by` m further right: out as from a parking space. */
+const noseTo = (by: number): number => clamp(Math.atan2(by, 3), -.6, .6);
 /** Whether a push of (px, pz) is from something that stands before it. */
 const ahead = (A: AI, px: number, pz: number): boolean => px * Math.sin(A.h) + pz * Math.cos(A.h) < -.5 * Math.hypot(px, pz);
 function heldBy(A: AI): void { if (A.jam >= 0 && A.v < CRAWL && !A.hold && !A.done) A.jam += 2 * STEP; }
@@ -54,28 +61,30 @@ function goRound(A: AI, V: Vehicle): void {
 }
 
 const body: Body = { x: 0, z: 0, h: 0, vx: 0, vz: 0, w: 0, P: { mass: 1, Iz: Infinity } }, felt = noTouch();
-/** The walls hold it as they hold the player's car: out of them and along them, slower by what that cost. */
-function wallsHold(A: AI): void {
-  const fx = Math.sin(A.h), fz = Math.cos(A.h); body.x = A.x; body.z = A.z; body.h = A.h; body.vx = fx * A.v + A.sx; body.vz = fz * A.v + A.sz; body.w = 0;
-  const hit = hitWalls(body, A.hull, zoneHash, noTouch(felt)); A.x = body.x; A.z = body.z; if (!(hit > 0)) return;
+/** The walls hold it as they hold the player's car: out of them and along them, slower by what that cost. Or another car does (`B`: one of the traffic, rammed into the next), which takes its part of the shove. */
+export function wallsHold(A: AI, B?: AI): void {
+  const fx = Math.sin(A.h), fz = Math.cos(A.h); body.x = A.x; body.z = A.z; body.h = A.h; body.vx = fx * A.v + A.sx; body.vz = fz * A.v + A.sz; body.w = 0; body.P.mass = B ? A.mass : 1; noTouch(felt);
+  const hit = B ? boxPair(body, A.hull, B, 1 / B.mass, CAR_MU, felt) : hitWalls(body, A.hull, zoneHash, felt); A.x = body.x; A.z = body.z; if (!(hit > 0)) return;
   const on = body.vx * fx + body.vz * fz; A.v = clamp(on, Math.min(0, A.v), Math.max(0, A.v)); A.sx = body.vx - fx * A.v; A.sz = body.vz - fz * A.v; if (ahead(A, felt.jx, felt.jz)) heldBy(A);
 }
 
-/** A car somebody else moves (traffic.ts): only the shove it has had, as far as a wall. */
-export function shove(A: AI, dt: number): void { if (!A.sx && !A.sz) return; slideCar(A, dt); wallsHold(A); }
+/** A car somebody else moves (traffic.ts): only the shove it has had, as far as a wall; `rolls`: rammed off the road, so nobody does, and it also goes where its wheels take it. */
+export function shove(A: AI, dt: number, rolls = false): void {
+  if (!A.sx && !A.sz && !(rolls && A.v)) return; slideCar(A, dt); if (rolls) { A.x += Math.sin(A.h) * A.v * dt; A.z += Math.cos(A.h) * A.v * dt; } wallsHold(A);
+}
 
 export function stepAI(A: AI, dt: number): void {
   if (A.parked) return; slideCar(A, dt);
   if (A.hold || A.done || !A.route) return wallsHold(A);
   if (A.jam > HELD) { A.jam = -BACK_S; A.wide += WIDER; } else A.jam = A.jam > 0 ? Math.max(0, A.jam - dt) : Math.min(0, A.jam + dt); const back = A.jam < 0, round = A.round > 0;
-  const rt = A.route, la = (round ? 2 : 7) + A.v * .5;
+  const rt = A.route, la = round ? 2 + A.v * .5 : A.cap === undefined ? 7 + A.v * .5 : aimFor(A.v);
   const p = routePoint(rt, A.s + la); let lane = round ? A.by : A.lane;
   if (!round && A.kind === 'rival') { const o = routePoint(rt, A.s); lane += clamp(Math.atan2(o.tz * p.tx - o.tx * p.tz, o.tx * p.tx + o.tz * p.tz) * (la / 2 - 1.44), -4, 4); } // aiming at a point ahead cuts the bend by this much: past the traffic it keeps to the middle
   const tx = p.x - p.tz * lane, tz = p.z + p.tx * lane;
-  const want = back ? Math.atan2(p.tx, p.tz) : Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+  const want = back ? Math.atan2(p.tx, p.tz) - (A.cap === undefined ? 0 : noseTo(A.lane - (A.z - p.z) * p.tx + (A.x - p.x) * p.tz)) : Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
   const steer = clamp(dh * 1.8, -.6, .6) * (back ? -1 : 1); A.steer += (steer - A.steer) * Math.min(1, dt * 8); A.h += clamp(A.v * Math.tan(A.steer) / 2.6, -2.5, 2.5) * dt;
   let vT = A.vmax; let pa = Math.atan2(p.tx, p.tz);
-  if (A.pace) vT = Math.min(vT, A.pace.at(A.s + A.v * dt));
+  if (A.pace) vT = Math.min(vT, A.pace.at(A.s + A.v * dt), A.cap ?? Infinity);
   else for (let d = 10; d <= 150; d += 10) {
     const q = routePoint(rt, A.s + la + d); const qa = Math.atan2(q.tx, q.tz); let turn = qa - pa; turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))); pa = qa;
     if (turn > .12) { const vc = Math.sqrt(150 / turn) + 1.5; vT = Math.min(vT, Math.sqrt(vc * vc + 2 * A.brk * .85 * Math.max(0, d - 8))); }

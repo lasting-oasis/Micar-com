@@ -2,12 +2,13 @@
    time by the step of the player's car (`drive`). So nothing here depends on the frame rate: a race of the same presses
    ends on the same step at 30 frames a second and at 240. StripScene wraps it and draws what it finds; the driving lab
    (world/lab) runs it with no scene at all. Metres; no THREE, no DOM. */
-import type { Touch } from '../contact';
+import { boxGap, HULL_BOX, type Touch } from '../contact';
 import type { Input, Params, Vehicle } from '../physics';
 import { STEP, type DriveOpts } from '../driver';
 import { axlesOf, standOn, type GroundMap } from '../surface';
 import type { RoadData } from './routes';
 import { collideCar, collideWalls, parkAI, separateAIs, stepAI, type AI } from './ai';
+import { look } from './eyes';
 import { touch, Traffic } from './traffic';
 import { EventRunner, updateOutrun, type ActiveEvent, type EventFx, type EventResults, type Outrun, type Racer } from './events';
 
@@ -79,9 +80,9 @@ export class StripSim {
     // the hub's traffic stays parked on a circuit (back in the hub it is scattered anew)
     if (!hub) { if (!(a && a.type === 'drag')) for (const A of this.ais) if (A.kind !== 'racer' && !A.parked) { A.hold = true; parkAI(A); } }
     else {
-      const lent = this.outrun?.A ?? null;
-      if (lent) { lent.cool = Math.max(0, lent.cool - dt); stepAI(lent, dt); for (const B of this.ais) if (B !== lent && B.kind !== 'racer' && touch(lent, B, 2.1)) { this.pair[0] = lent; this.pair[1] = B; separateAIs(this.pair); } }
-      this.traffic.step(dt, o.entered() ? PV : null, lent);
+      const O = this.outrun, lent = O?.A ?? null;
+      if (lent) { lent.cool = Math.max(0, lent.cool - dt); look(O!.eyes, lent, O!.route, o.entered() ? PV : null, this.ais, dt); stepAI(lent, dt); for (const B of this.ais) if (B !== lent && B.kind !== 'racer' && touch(lent, B, 2.1)) { this.pair[0] = lent; this.pair[1] = B; separateAIs(this.pair); } }
+      this.traffic.step(dt, o.entered() ? { x: PV.x, z: PV.z, h: PV.h, vx: PV.vx, vz: PV.vz, hull: PV.P.hull } : null, lent);
       if (!a && o.entered()) this.nearMiss(PV, dt);
     }
     run.update(dt, behind);
@@ -99,10 +100,11 @@ export class StripSim {
   settle(): void { const a = this.runner.active; if (!a || a.state !== 'done' || a.net) return; this.runner.results(); this.report(); }
   /** A close pass at speed counts when it is over, and only if the two never touched (`collide`). */
   private nearMiss(PV: Vehicle, dt: number): void {
+    const me = { x: PV.x, z: PV.z, h: PV.h, hull: PV.P.hull }, fx = Math.sin(PV.h), fz = Math.cos(PV.h);
     for (const A of this.ais) {
-      if (A.kind !== 'traffic' || A.parked) continue; const d = Math.hypot(A.x - PV.x, A.z - PV.z); A.nm = Math.max(0, A.nm - dt);
+      if (A.kind !== 'traffic' || A.parked) continue; A.nm = Math.max(0, A.nm - dt); const dx = A.x - PV.x, dz = A.z - PV.z, d = Math.abs(dx) > 12 || Math.abs(dz) > 12 ? Infinity : boxGap(me, A) + 2 * HULL_BOX.hw; // from middle to middle of two of the usual width, side by side
       if (A.pass) { if (d > NEAR_MISS.OUT) { A.pass = false; A.nm = NEAR_MISS.REST; this.opts.onNearMiss?.(); this.opts.fx.sfx('cp'); } }
-      else if (A.nm <= 0 && d < NEAR_MISS.IN && Math.abs(PV.u) > NEAR_MISS.V) A.pass = true;
+      else if (A.nm <= 0 && d < NEAR_MISS.IN && Math.abs(dx * fx + dz * fz) < me.hull.hl && Math.abs(PV.u) > NEAR_MISS.V) A.pass = true;
     }
   }
 
@@ -110,5 +112,5 @@ export class StripSim {
   run(dt: number): void { this.acc += dt; while (this.acc >= STEP - 1e-9) { this.acc -= STEP; this.tick(STEP, this.acc); } }
 
   /** Drop the outrun, also in its wind-down: the rival gets its pace back and a rest, and drives on from where it is. */
-  endOutrun(): void { const o = this.outrun; if (!o) return; o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; o.A.pace = undefined; this.traffic.onward(o.A); this.outrun = null; this.opts.onOutrunOver?.(); }
+  endOutrun(): void { const o = this.outrun; if (!o) return; o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; o.A.pace = o.A.cap = undefined; this.traffic.onward(o.A); this.outrun = null; this.opts.onOutrunOver?.(); }
 }

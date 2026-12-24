@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { noTouch } from '../contact';
+import { HULL_BOX, noTouch, type Hull } from '../contact';
+import { hullFor } from '../hull';
 import { Driver, STEP, type DriveOpts } from '../driver';
 import { NO_INPUT, resetVehicle, type Input } from '../physics';
 import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
@@ -53,8 +54,8 @@ describe('the Strip runs on the physics step', () => {
     const want = go(120); for (const hz of [30, 144]) expect(go(hz)).toEqual(want);
   });
   /** One car standing in the hub, the player's driven by hand past it: `lat` m to its side at v m/s, from 40 m before it to 40 m after. */
-  const passes = (lat: number, v: number, times = 1, gap = 0) => {
-    const w = world(5); w.S.ais.length = 0; let n = 0, after = 0, touched = false; const A = makeAI({ kind: 'traffic', x: 400, z: 0, h: 0, hold: true }), V = w.D.V; w.S.ais.push(A);
+  const passes = (lat: number, v: number, times = 1, gap = 0, hull?: Hull, turn = 0) => {
+    const w = world(5); w.S.ais.length = 0; let n = 0, after = 0, touched = false; const A = makeAI({ kind: 'traffic', x: 400, z: 0, h: turn, hold: true }), V = w.D.V; if (hull) V.P.hull = hull; w.S.ais.push(A);
     const S = new StripSim(V, { fx: fx([]), params: () => V.P, roads: () => zoneRoads(w.zone), hub: () => true, entered: () => true, onNearMiss: () => { n++; after = V.z; } }); S.ais.push(A);
     for (let k = 0; k < times; k++) { for (let z = -40; z < 40; z += v * STEP) { Object.assign(V, { x: 400 + lat, z, h: 0, u: v, vx: 0, vz: v }); S.collide(V); if (V.x !== 400 + lat) touched = true; S.tick(STEP); } for (let t = 0; t < gap; t += STEP) { V.x = 500; S.tick(STEP); } }
     return { n, after, touched };
@@ -64,6 +65,10 @@ describe('the Strip runs on the physics step', () => {
     const scrape = passes(1.9, 30); expect(scrape.touched).toBe(true); expect(scrape.n).toBe(0); // it used to be told before the scrape
     expect(passes(3, 20).n).toBe(0); expect(passes(3.6, 30).n).toBe(0);
     expect(passes(3, 30, 2).n).toBe(1); expect(passes(3, 30, 2, NEAR_MISS.REST).n).toBe(2); // to and fro past the same car: once in 3 s
+  });
+  it('it is as near as the two bodies come, not their middles: of a pickup, a small car, and past the tail of one that stands across', () => {
+    const [pickup, small] = ['toyota-tundra', 'smart-fortwo'].map(meshId => hullFor({ meshId })), air = (h: Hull, m: number) => HULL_BOX.hw + h.hw + m;
+    for (const h of [pickup, small, HULL_BOX]) { expect(passes(air(h, 1.42), 30, 1, 0, h).n).toBe(1); expect(passes(air(h, 1.48), 30, 1, 0, h).n).toBe(0); expect(passes(HULL_BOX.hl + h.hw + .6, 30, 1, 0, h, Math.PI / 2)).toMatchObject({ n: 1, touched: false }); }
   });
   it('a car of the traffic that is rammed is shoved aside, without a jump, and goes on to where it was going', () => {
     for (const [how, turn, v] of [['from behind', 0, 25], ['from the side', Math.PI / 2, 30], ['from the other side', -Math.PI / 2, 15], ['head on', Math.PI, 15], ['a glancing blow', .35, 25]] as const) {

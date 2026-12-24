@@ -56,8 +56,8 @@ type DriveUi = {
   hasNos: boolean;
   /** the live event's type (null: none), for the controls that make no sense in it (no Drift button in a drag) */
   evType: EventType | null;
-  /** the Strip's full-screen map is open (the phone's buttons change) */
-  mapOpen: boolean;
+  /** the Strip's full-screen map is open (the phone's buttons change), and there is something to choose on it (not on a circuit) */
+  mapOpen: boolean; mapList: boolean;
   /** px from the top the HUD's arrow clears: the bottom of App's car panel (DriveLayer measures it) */
   topInset: number;
   /** the car panel's left and right edges (page px), 0 when not measured */
@@ -110,7 +110,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, loading: false, warmup: false, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, ahead: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, loading: false, warmup: false, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, mapList: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, ahead: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

@@ -219,3 +219,13 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
   const goal = s.goal && s.event !== 'free' && !(s.event === 'lap' && (s.banner || s.staging)) ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
   return out;
 }
+
+/** Words side by side on the big map (each portal's name, and its list of races), their middles at `x`: `parts` joined on one line where that keeps `gap` clear of the next one's; of two that would meet
+ *  the wider takes two lines, broken where they are shortest. `width`: of a line, in the units of `x`. */
+export function sideBySide(row: readonly { x: number; parts: readonly string[] }[], join: string, width: (line: string) => number, gap: number): string[][] {
+  const out = row.map(q => [q.parts.join(join)]), wide = (lines: string[]): number => Math.max(...lines.map(width)), meet = (i: number): boolean => (wide(out[i]) + wide(out[i + 1])) / 2 + gap > row[i + 1].x - row[i].x;
+  for (;;) {
+    const k = row.slice(1).flatMap((_, i) => meet(i) ? [i, i + 1] : []).filter(i => out[i].length < 2 && row[i].parts.length > 1).sort((a, b) => wide(out[b]) - wide(out[a]))[0]; if (k === undefined) return out;
+    const p = row[k].parts; out[k] = p.slice(1).map((_, n) => [p.slice(0, n + 1).join(join) + join.trimEnd(), p.slice(n + 1).join(join)]).reduce((a, b) => wide(b) < wide(a) ? b : a);
+  }
+}

@@ -184,6 +184,7 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'kit.bottleTouch': { en: 'Its button fires it.', es: 'Se dispara con su botón.' },
   'kit.unset': { en: 'With the kit on your car, pause on The Strip and choose in {options} › {card} what to press for: {act}.', es: 'Con el kit en su auto, haga una pausa en La Pista y elija en {options} › {card} qué presionar para: {act}.' },
   'map.help': { en: '{move} choose · {ok} set GPS · {shut} close', es: '{move} elegir · {ok} poner GPS · {shut} cerrar' },
+  'map.shut': { en: '{shut} close', es: '{shut} cerrar' },
   'act.prev': { en: 'previous', es: 'anterior' },
   'act.next': { en: 'next', es: 'siguiente' },
   'stamp.first': { en: 'First win', es: 'Primera victoria' },

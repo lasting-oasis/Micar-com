@@ -337,6 +337,14 @@ describe('the best run and the outrun on the HUD', () => {
     const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: 25 } as unknown as Outrun, draw = (off: number, lang: 'en' | 'es') => { const { canvas, texts } = stubCanvas(); new Hud(canvas).draw(state({ outrun: { ...o, off } as Outrun, lang })); return texts; };
     expect(draw(0, 'en')).toContain('FINISH · 500 m'); expect(draw(0, 'es')).toContain('META · 500 m'); expect(backIn({ ...o, off: 3 } as Outrun)).toBe(5); expect(draw(3, 'en').some(x => x.startsWith('BACK TO THE ROUTE: 5 · '))).toBe(true); expect(draw(3, 'es').some(x => x.startsWith('VUELVA A LA RUTA: 5 · '))).toBe(true); expect(draw(0, 'en').some(x => x.startsWith('OUTRUN KIRA'))).toBe(true);
   });
+  it('the minimap shows what is left of its road, not the way to the goal the GPS had: that comes back afterwards', () => {
+    const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: 25 } as unknown as Outrun, gps = { label: 'WARM-UP', target: [-95, 12] as [number, number], path: [[-200, -157], [-95, 12]] as [number, number][] };
+    /** the line in the GPS's colour on the radar */
+    const line = (outrun: Outrun | null, phone = false) => { const log: unknown[][] = [], { canvas } = stubCanvas(phone ? 844 : 1280, phone ? 326 : 720, phone ? 64 : 0, log); new Hud(canvas).draw(state({ outrun, gps, small: phone, touch: phone, sticks: phone })); const at = log.findIndex((c, i) => c[0] === 'set:lineWidth' && c[1] === 7 && log[i - 1][1] === '#ffd23f'), out: unknown[][] = []; if (at >= 0) for (let i = at + 1; log[i][0] !== 'stroke'; i++) if (/To$/.test(String(log[i][0]))) out.push(log[i].slice(1)); return out; };
+    for (const phone of [false, true]) { const q = line(o, phone); expect(q[0]).toEqual([0, 300]); expect(q[q.length - 1]).toEqual([0, 800]); expect(q.every(([x, z]) => x === 0 && (z as number) >= 300 && (z as number) <= 800)).toBe(true); expect(line(null, phone)).toEqual(gps.path); }
+    expect(line({ ...o, at: null, A: { ...o.A, s: 100 } } as Outrun)[0]).toEqual([0, 100]); // before the player is on it: from the rival's place
+    expect(line({ ...o, state: 'done' } as Outrun)).toEqual([]); // decided: neither, for its last two seconds
+  });
   it('the lead is under the car panel; on a phone the way is in the same panel and nothing of it lies over the road', () => {
     // the canvas starts 64 px down the page, the car panel ends 100 px down it (topInset 92): 36 px down the canvas
     const o = { A: makeAI({ name: 'Kira', x: 0, z: 100 }), t: 5, state: 'run', t2: 0, route: r, finish: 800, at: 300, cut: 0, off: 0, drove: 0, gap: -25 } as unknown as Outrun;

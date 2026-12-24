@@ -32,6 +32,7 @@ import { nearestRoadPoint, routePoint, type Pt, type RoadData, type Route } from
 import { clearOf } from './reset';
 import { RacerField } from './field';
 import type { Look } from './fieldRules';
+import { sideBySide } from '../hudLayout';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
@@ -594,6 +595,7 @@ export class StripScene {
    *  which tells the server to hand a guest's rental back. With nothing to wait for it has begun when this returns: the page counts on that for a restart, which has a live run and so never waits. */
   async startEvent(ev: EventDef, o: StartOpts = {}): Promise<void> {
     const c: Coming = this.coming = { id: trackOfEvent(ev.id), ev, on: 'road' }, late = o.net ? new Promise<void>(ok => { setTimeout(ok, GRID_MS); }) : null;
+    this.endWarmup(true);
     try {
       // the driver of a race of people cannot ask again for a road that did not come, and the room waits for them: it is asked for until the server takes the car back (race.ts, LOAD_TIMEOUT_MS)
       while (!this.isOn(c.id) && !await this.mount(c)) { if (!o.net || this.coming !== c) return; await new Promise(ok => { setTimeout(ok, AGAIN_MS); }); if (this.coming !== c) return; }
@@ -660,19 +662,21 @@ export class StripScene {
   }
   /** The warm-up ends unfinished (the driver went elsewhere); `all`: and the first pass is forgotten with it. */
   private endWarmup(all = false): void {
-    if (this.warm) { this.warm = null; this.warmView?.stand(); if (this.gpsTarget?.label === 'Warm-up') this.setGps(null); this.opts.onBanner('Warm-up ended'); }
+    if (this.warm) { this.warm = null; this.warmView?.stand(); if (this.gpsTarget?.label === 'Warm-up') this.setGps(null); this.opts.onBanner(this.loading ? '' : 'Warm-up ended'); } // (no line of it over the wait for a race they have chosen)
     if (all && this.firstRun) { this.firstRun = null; this.warmView?.trace(null); } if (all && this.told > 0) { this.told = 0; this.opts.onBanner(''); }
   }
+  /** The GPS is the warm-up's to use: the driver has not chosen a goal of their own on the map meanwhile. */
+  private free(): boolean { return !this.gpsTarget || this.gpsTarget.label === 'Warm-up'; }
   /** After the box the GPS leads round and through the gates, and home; on the second pass the first one's line does. */
   private leadOn(w: Warmup): void { this.gpsTarget = Object.assign(startNav(this.PV.x, this.PV.z, [WARM.START.x, WARM.START.z], wayOn(w, this.PV)), { label: 'Warm-up' }); this.drawWay(); }
   private stepWarm(dt: number): void {
-    const w = this.warm, V = this.PV; if (this.told > 0) { if (w || this.runner.active || this.outrun) this.told = 0; else if ((this.told -= dt) <= 0) this.opts.onBanner(''); }
+    const w = this.warm, V = this.PV; if (this.told > 0) { if (w || this.runner.active || this.outrun) this.told = 0; else if (this.loading || (this.told -= dt) <= 0) { this.told = 0; this.opts.onBanner(''); } }
     if (!w) return; if (this.runner.active || this.outrun || leftWarmup(V)) { this.endWarmup(true); return; }
     const n = w.down.size, note = stepWarmup(w, V, dt); if (w.down.size > n) { for (const i of [...w.down].slice(n)) this.warmView?.fall(i, V.h); this.opts.onSfx('no'); }
-    if (note) this.warmSays(note); if (note === 'slalom' && !this.firstRun) this.leadOn(w); if (note !== 'done') return;
+    if (note === 'again') { this.endWarmup(); return; } if (note) this.warmSays(note); if (note === 'slalom' && !this.firstRun && this.free()) this.leadOn(w); if (note !== 'done') return;
     const r = resultOf(w), first = this.firstRun, line = (first ? 'Second pass ' : 'First pass ') + r.t.toFixed(1) + ' s' + (r.cones ? ' · cones down ' + r.cones : '') + (r.missed ? ' · gates missed ' + r.missed : '') + (first ? ' · first ' + first.t.toFixed(1) + ' s' : ''); this.warm = null; this.told = WARM.TOLD_S; this.opts.onBanner(line, false, true); this.opts.onSfx('finish');
     if (!first) { this.firstRun = r; this.warmView?.trace(r.line); return; }
-    this.firstRun = null; this.warmView?.trace(null); this.goTo('lap');
+    this.firstRun = null; this.warmView?.trace(null); if (this.free()) this.goTo('lap');
   }
 
   // ------------------------------------------------------------------------------ frame
@@ -690,7 +694,8 @@ export class StripScene {
       run.people();
       this.lightGantry();
       const g = this.gpsTarget, at = g && !run.active ? stepNav(g, PV.x, PV.z, PV.u, dt) : null;
-      if (at === 'there' && !this.outrun) this.arrived(); else if (at === 'new' && this.warm?.stage === 'slalom' && g!.label === 'Warm-up') this.leadOn(this.warm); // strayed: on through the gates that are left
+      if (at === 'there' && (this.lap >= 0 || !this.outrun)) this.arrived(); // (an outrun that runs along the first lap drives its legs too)
+      else if (at === 'new' && this.warm?.stage === 'slalom' && g!.label === 'Warm-up') this.leadOn(this.warm); // strayed: on through the gates that are left
       this.drawWay(); this.stepWarm(dt);
     }
     const d = live ? dt : 0;
@@ -753,10 +758,11 @@ export class StripScene {
     (at.array as Float32Array).set(quad(g.path[0], g.path[1], GPS_W, GPS_Y), k * 12); at.needsUpdate = true; geo.setDrawRange(k * 6, Infinity);
   }
   toggleMap(force?: boolean): void { this.mapOpen = force ?? !this.mapOpen; if (this.mapOpen) this.mapSel = 0; }
-  mapItems(): MapItem[] { const st = this.stage(); return [{ n: 'Clear GPS', clear: true }, ...(this.zone.kind === 'hub' ? [{ n: 'Warm-up', goal: 'warmup' as const }, { n: 'First lap', goal: 'lap' as const }] : []), ...EVENTS.filter(e => e.stage <= st).map(e => ({ n: EV_NAME[e.type] + ': ' + e.name, ev: e }))]; }
-  mapMove(dir: -1 | 1): void { const n = this.mapItems().length; this.mapSel = (this.mapSel + dir + n) % n; }
-  /** Enter on the map: set (or clear) the GPS and close the map. */
-  mapActivate(): void { const it = this.mapItems()[this.mapSel]; if (it?.goal) this.goTo(it.goal); else this.setGps(it && !it.clear && it.ev ? it.ev : null); this.toggleMap(false); this.opts.onSfx('ok'); }
+  /** What can be chosen on the map: a goal in the city. On a circuit nothing: the GPS leads nowhere from there. */
+  mapItems(): MapItem[] { const st = this.stage(); return this.zone.kind !== 'hub' ? [] : [{ n: 'Clear GPS', clear: true }, { n: 'Warm-up', goal: 'warmup' }, { n: 'First lap', goal: 'lap' }, ...EVENTS.filter(e => e.stage <= st).map(e => ({ n: EV_NAME[e.type] + ': ' + e.name, ev: e }))]; }
+  mapMove(dir: -1 | 1): void { const n = this.mapItems().length || 1; this.mapSel = (this.mapSel + dir + n) % n; }
+  /** Enter on the map: set (or clear) the GPS and close the map (all it does where there is nothing to choose). */
+  mapActivate(): void { const it = this.mapItems()[this.mapSel]; this.toggleMap(false); if (!it) return; if (it.goal) this.goTo(it.goal); else this.setGps(it.ev ?? null); this.opts.onSfx('ok'); }
   /** The zone's map into a 2D context sized w x h (CSS pixels; the caller sets up the device-pixel transform and clears). */
   drawMapInto(g: CanvasRenderingContext2D, w: number, h: number): void {
     const PV = this.PV, st = this.stage(), z = this.zone;
@@ -787,7 +793,12 @@ export class StripScene {
     const gps = this.gpsTarget;
     if (gps && gps.path.length) { g.strokeStyle = ACCENT; g.lineWidth = 5; g.setLineDash([10, 8]); g.beginPath(); gps.path.forEach((n, i) => i ? g.lineTo(n[0], n[1]) : g.moveTo(n[0], n[1])); g.stroke(); g.setLineDash([]); }
     if (z.kind === 'hub') { // what each portal leads to: all of them where there is room, else the chosen one
-      for (const m of this.markers) { const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 11 : 7; if (m.kind !== 'portal' || (!hot && sc < 1.3)) continue; const [name, sub, grey] = this.signOf(m.id); g.fillStyle = grey ? '#9aa6b8' : ACCENT; g.font = `700 ${px(12)}px ` + MAP_FONT; words(name, m.x, m.z - r - px(5)); g.fillStyle = 'rgba(223,231,242,.8)'; g.font = `600 ${px(10)}px ` + MAP_FONT; words(sub, m.x, m.z + r + px(13)); }
+      const chosen = sel?.ev && trackOfEvent(sel.ev.id), signs = this.markers.filter(m => m.kind === 'portal' && (m.id === chosen || sc >= 1.3)).map(m => ({ x: m.x, z: m.z, r: m.id === chosen ? 11 : 7, sign: this.signOf(m.id as TrackId) })).sort((a, b) => a.x - b.x);
+      for (const z of new Set(signs.map(q => q.z))) { // side by side in two rows of five, 60 m apart
+        const row = signs.filter(q => q.z === z), set = (font: string, k: 0 | 1, by: string, join: string) => { g.font = font + MAP_FONT; return sideBySide(row.map(q => ({ x: q.x, parts: q.sign[k].split(by) })), join, s => g.measureText(s).width, px(6)); };
+        set(`700 ${px(12)}px `, 0, ' ', ' ').forEach((lines, i) => { const q = row[i]; g.fillStyle = q.sign[2] ? '#9aa6b8' : ACCENT; lines.forEach((s, n) => words(s, q.x, z - q.r - px(5 + 12 * (lines.length - 1 - n)))); });
+        g.fillStyle = 'rgba(223,231,242,.8)'; set(`600 ${px(10)}px `, 1, ' · ', ' · ').forEach((lines, i) => lines.forEach((s, n) => words(s, row[i].x, z + row[i].r + px(13 + 11 * n))));
+      }
     }
     for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); if (c.kind === 'rival' && c.trip) { g.font = `600 ${px(11)}px ` + MAP_FONT; words(c.name + ' ' + this.bound(c), c.x, c.z + 7 + px(14)); } }
     g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();

@@ -167,7 +167,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const gears = useDriveUi(s => s.gears);
   const hasNos = useDriveUi(s => s.hasNos);
   const drag = useDriveUi(s => s.evType === 'drag');
-  const mapOpen = useDriveUi(s => s.mapOpen), panelEnd = useDriveUi(s => s.topInset); // 8 px over the panel's lower edge (measure)
+  const mapOpen = useDriveUi(s => s.mapOpen), choose = useDriveUi(s => s.mapOpen && s.mapList), panelEnd = useDriveUi(s => s.topInset); // 8 px over the panel's lower edge (measure)
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
   const returned = useDriveUi(s => s.returned), onHand = useGameStore(s => s.gameState?.players[s.playerId ?? '']?.money); // (live: the prize may come after the rental went back)
@@ -424,9 +424,9 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
             <TapBtn t="reset" label="R" aria={t(lang, district === 'town' ? 'town.reset' : 'act.reset')} hidden={mapOpen} />
             <TapBtn t="map" label={t(lang, 'act.map')} aria={t(lang, 'act.map')} hidden={district !== 'strip' || (eventLive && !mapOpen)} />
             <TapBtn t="races" label={<Flag />} aria={t(lang, 'races.title')} hidden={racesBlocked || mapOpen} />
-            <TapBtn t="mapUp" label="▲" aria={t(lang, 'act.prev')} hidden={!mapOpen} />
-            <TapBtn t="mapDown" label="▼" aria={t(lang, 'act.next')} hidden={!mapOpen} />
-            <TapBtn t="enter" label="GPS" aria={t(lang, 'act.gps')} hidden={!mapOpen} />
+            <TapBtn t="mapUp" label="▲" aria={t(lang, 'act.prev')} hidden={!choose} />
+            <TapBtn t="mapDown" label="▼" aria={t(lang, 'act.next')} hidden={!choose} />
+            <TapBtn t="enter" label="GPS" aria={t(lang, 'act.gps')} hidden={!choose} />
           </div>
         </div>, document.body)}
       <OptionsPanel />

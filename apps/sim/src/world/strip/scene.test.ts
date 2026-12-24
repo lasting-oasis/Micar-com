@@ -32,11 +32,12 @@ const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
 const { roadRoute, routePoint } = await import('./routes');
 const { bodyOf, parkAI } = await import('./ai');
+const { startOutrun } = await import('./outrun');
 const { makeVehicle, carParams, resetVehicle } = await import('../physics');
 const { ARCHETYPES, STOCK_CFG, TUNE_DEF } = await import('../data');
 const { RENTAL_CAM } = await import('../rental');
 const { WORLD_PER_M } = await import('../units');
-const { HUB, TRACKS, offsetOf, forgetTrack } = await import('./district');
+const { HUB, TRACKS, offsetOf, forgetTrack, trackOfEvent } = await import('./district');
 const { setTrackDir, readTrackSync } = await import('./districtNode');
 const { promptLine, say } = await import('../words');
 const { CONES, LAP, WARM } = await import('./warmup');
@@ -418,6 +419,22 @@ describe('StripScene', () => {
     }
     S.dispose();
   });
+  it('nor do the portals\' names and lists of races run into each other, at any stage, in either language, on any page; no word of them is lost', () => {
+    let stage = 1, lang: 'en' | 'es' = 'en'; const { S, PV, car } = setup({ stage: () => stage, lang: () => lang }), bad = new Set<string>(); S.enter(PV, car); S.toggleMap(true); for (const A of S.ais) A.parked = true; // (a rival's name goes where it goes)
+    // the pages of hudLayout.test.ts, and desktops down to the smallest one that names them all; the map's canvas starts 64 px down the page and leaves 40 for the line under it
+    const pages: [number, number][] = [[667, 331], [720, 360], [740, 304], [812, 375], [844, 340], [896, 414], [932, 430], [340, 700], [360, 604], [375, 553], [390, 844], [430, 932], [886, 700], [1024, 768], [1280, 720], [1366, 768], [1920, 1080]];
+    type Box = { t: string; x0: number; x1: number; y0: number; y1: number };
+    for (lang of ['en', 'es'] as const) for (stage = 1; stage <= 5; stage++) for (const [W, H] of pages) for (const id of [null, ...Object.keys(HUB.portals)]) {
+      const w = W, h = H - 104, texts: Box[] = [], squares: Box[] = [], o: Record<string, unknown> = {}, at = `${lang} stage ${stage} ${W}x${H} ${id ?? '-'}: `; S.mapSel = id ? S.mapItems().findIndex(i => i.ev && trackOfEvent(i.ev.id) === id) : 0; if (S.mapSel < 0) continue; let k = [1, 0, 0]; const keep: number[][] = [];
+      const px = () => Number(/([\d.]+)px/.exec(String(o.font))![1]), wide = (t: string) => t.length * px() * .5, box = (t: string, x: number, y: number, ww: number, up: number, down: number): Box => ({ t, x0: k[1] + k[0] * (x - ww / 2), x1: k[1] + k[0] * (x + ww / 2), y0: k[2] + k[0] * (y - up), y1: k[2] + k[0] * (y + down) });
+      S.drawMapInto(new Proxy(o, { get: (_t, n: string) => n === 'measureText' ? (t: string) => ({ width: wide(t) }) : n === 'fillText' ? (t: string, x: number, y: number, most = Infinity) => { texts.push(box(t, x, y, Math.min(most, wide(t)), .72 * px(), .2 * px())); if (wide(t) > most * 1.001) bad.add(at + t + ' is squeezed'); } : n === 'fillRect' ? (x: number, y: number, ww: number, hh: number) => { if (ww < 40) squares.push(box('its square', x + ww / 2, y, ww, 0, hh)); }
+        : n === 'save' ? () => { keep.push(k); } : n === 'restore' ? () => { k = keep.pop()!; } : n === 'translate' ? (x: number, y: number) => { k = [k[0], k[1] + k[0] * x, k[2] + k[0] * y]; } : n === 'scale' ? (s: number) => { k = [k[0] * s, k[1], k[2]]; } : n in o ? o[n] : () => {}, set: (_t, n: string, v) => { o[n] = v; return true; } }) as unknown as CanvasRenderingContext2D, w, h);
+      const hit = (a: Box, b: Box) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > .5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > .5, all = w / 680.6 >= 1.3 && h / 400.6 >= 1.3;
+      texts.forEach((a, i) => { if (a.x0 < 0 || a.x1 > w || a.y0 < 0 || a.y1 > h) bad.add(at + a.t + ' is off the page'); for (const b of texts.slice(i + 1)) if (hit(a, b)) bad.add(at + `"${a.t}" on "${b.t}"`); if (all || id) for (const q of squares) if (hit(a, q) && (all || Math.abs(a.x0 + a.x1 - q.x0 - q.x1) < 1)) bad.add(at + `"${a.t}" on a square`); });
+      const said = texts.map(q => q.t).join(' ').replace(/ · /g, ' ').replace(/ ·/g, ''); for (const p of all ? Object.keys(HUB.portals) : id ? [id] : []) for (const s of S.signOf(p as never).slice(0, 2) as string[]) if (!said.includes(s.replace(/ · /g, ' '))) bad.add(at + s + ' is not on it');
+    }
+    expect([...bad].slice(0, 12)).toEqual([]); S.dispose();
+  });
 
   it('R on the paddock\'s apron stops the car where it stands; on the loop it goes back to the road', () => {
     const { S, PV, car } = setup(); S.enter(PV, car);
@@ -632,14 +649,19 @@ describe('practice goals', () => {
   /** put the player's car at (x, z) doing u, and draw a frame */
   const at = (S: InstanceType<typeof StripScene>, PV: ReturnType<typeof makeVehicle>, x: number, z: number, u = 0) => { PV.x = x; PV.z = z; PV.u = u; S.draw(1 / 60, true); };
   const pass = (S: InstanceType<typeof StripScene>, PV: ReturnType<typeof makeVehicle>) => {
-    const { START, LINE, BOX, GATES } = WARM; for (let d = 0; d <= LINE; d += 2) at(S, PV, START.x, START.z + d, 12); at(S, PV, BOX.x, BOX.z, 0); at(S, PV, -110, 118, 6);
+    const { START, LINE, BOX, GATES } = WARM; for (let d = 0; d <= LINE; d += 2) at(S, PV, START.x, START.z + d, 12); at(S, PV, BOX.x, BOX.z, 0); at(S, PV, -110, 118, 6); PV.h = Math.PI;
     for (const [x, z] of GATES) { at(S, PV, x, z + 3, 6); at(S, PV, x, z - 1, 6); } at(S, PV, START.x, START.z, 5);
   };
   it('are the first things on the map, in the driver\'s language, and lead the way there; on a circuit there are none', async () => {
     const { S, PV, car } = setup(); S.enter(PV, car); const names = S.mapItems().map(i => i.n); expect(names.slice(0, 3)).toEqual(['Clear GPS', 'Warm-up', 'First lap']); expect(names.slice(1, 3).map(n => say('es', n))).toEqual(['Calentamiento', 'Primera vuelta']);
     S.toggleMap(true); S.mapSel = 1; S.mapActivate(); expect(S.gpsTarget).toMatchObject({ target: [WARM.START.x, WARM.START.z], label: 'Warm-up' }); expect(S.mapOpen).toBe(false);
-    S.setGps(ev('harbour_drift')); expect(S.gpsTarget!.label).toMatch(/^DRIFT/); await S.enterTrack('monza'); expect(S.mapItems().some(i => i.goal)).toBe(false); S.goTo('warmup'); expect(S.gpsTarget).toBeNull();
+    S.setGps(ev('harbour_drift')); expect(S.gpsTarget!.label).toMatch(/^DRIFT/); await S.enterTrack('monza'); expect(S.mapItems()).toEqual([]); S.goTo('warmup'); expect(S.gpsTarget).toBeNull();
     expect(S.scene.getObjectByName('warmup')!.visible).toBe(true); S.draw(1 / 60, true); expect(S.scene.getObjectByName('warmup')!.visible).toBe(false); S.dispose();
+  });
+  it('on a circuit the map has nothing to choose, for the GPS leads nowhere from there: up, down and Enter do no harm, and Enter only shuts it', async () => {
+    const heard: string[] = [], { S, PV, car } = setup({ onSfx: (n: string) => { heard.push(n); } }); S.enter(PV, car); expect(S.mapItems().length).toBeGreaterThan(10); await S.enterTrack('monza'); heard.length = 0; S.toggleMap(true); expect(S.mapItems()).toEqual([]);
+    for (const d of [-1, 1, 1, -1, -1] as const) { S.mapMove(d); expect(S.mapSel).toBe(0); S.drawMapInto(ctxStub().ctx, 800, 600); } expect(S.mapOpen).toBe(true); S.mapActivate(); expect([S.mapOpen, S.gpsTarget, heard]).toEqual([false, null, []]);
+    S.returnToHub(); S.toggleMap(true); S.mapMove(-1); expect(S.mapSel).toBe(S.mapItems().length - 1); S.mapMove(1); expect(S.mapSel).toBe(0); S.mapMove(1); S.mapActivate(); expect([S.gpsTarget?.label, heard.at(-1)]).toEqual(['Warm-up', 'ok']); S.dispose(); // back in the city all of it again
   });
   it('the warm-up: Enter in its ring, stage by stage to the end, a second pass beside the first line, then the first lap; nothing is recorded', () => {
     const heard: string[] = [], note = (n: string) => () => { heard.push(n); }, { S, PV, car, banners } = setup({ onEventStart: note('start'), onResults: note('results'), onBeforeStart: note('before'), onMark: note('mark'), onOutrun: note('outrun'), onPlayerFinish: note('finish') }); S.enter(PV, car);
@@ -660,7 +682,7 @@ describe('practice goals', () => {
   });
   it('after the box the GPS leads through the gates that are left and home, on the first pass; the ring shows again for the way back', () => {
     const { S, PV, car } = setup(), { START, LINE, BOX, GATES } = WARM, ring = () => S.scene.getObjectByName('warmup')!.children[0].visible, through = (g: readonly number[]) => S.gpsTarget!.path.slice(1).some((q, i) => { const p = S.gpsTarget!.path[i], t = (g[1] - p[1]) / (q[1] - p[1]); return t >= 0 && t <= 1 && Math.abs(p[0] + (q[0] - p[0]) * t - g[0]) < 1; }); S.enter(PV, car);
-    at(S, PV, START.x, START.z); expect(ring()).toBe(true); S.pressEnter(); at(S, PV, START.x, START.z + LINE, 12); expect([ring(), S.gpsTarget]).toEqual([false, null]); at(S, PV, BOX.x, BOX.z, 0); expect(S.gpsTarget).toMatchObject({ target: [START.x, START.z], label: 'Warm-up' }); for (const g of GATES) expect(through(g)).toBe(true);
+    at(S, PV, START.x, START.z); expect(ring()).toBe(true); S.pressEnter(); at(S, PV, START.x, START.z + LINE, 12); expect([ring(), S.gpsTarget]).toEqual([false, null]); at(S, PV, BOX.x, BOX.z, 0); expect(S.gpsTarget).toMatchObject({ target: [START.x, START.z], label: 'Warm-up' }); for (const g of GATES) expect(through(g)).toBe(true); PV.h = Math.PI;
     for (const [x, z] of GATES.slice(0, 2)) { at(S, PV, x, z + 2, 6); at(S, PV, x, z - 1, 6); } for (let i = 0; i < 90; i++) at(S, PV, -100, 80, 3); expect(through(GATES[1])).toBe(false); for (const g of GATES.slice(2)) expect(through(g)).toBe(true); // strayed after two of them
     for (const [x, z] of GATES.slice(2)) { at(S, PV, x, z + 2, 6); at(S, PV, x, z - 1, 6); } expect(ring()).toBe(true); at(S, PV, START.x, START.z + 10, 5); expect(S.gpsTarget).toBeNull(); at(S, PV, START.x, START.z, 5);
     S.pressEnter(); at(S, PV, START.x, START.z + LINE, 12); at(S, PV, BOX.x, BOX.z, 0); expect(S.gpsTarget).toBeNull(); S.dispose(); // the second pass has the first one's line
@@ -671,6 +693,23 @@ describe('practice goals', () => {
     expect(banners[banners.length - 1]).toBe('Warm-up ended'); expect(S.scene.getObjectByName('firstLine')).toBeUndefined(); at(S, PV, WARM.START.x, WARM.START.z); expect(S.promptText()).toBe('Enter · Warm-up · free');
     S.pressEnter(); S.exit(); expect(banners[banners.length - 1]).toBe('Warm-up ended'); S.dispose();
   });
+  it('whoever is back in its ring too early can begin it again: before the brakes nothing is told, after them what was left out is missed', () => {
+    const { START, LINE, BOX, GATES } = WARM, back = (go: (S: InstanceType<typeof StripScene>, PV: ReturnType<typeof makeVehicle>) => void) => {
+      const { S, PV, car, banners } = setup(), last = () => banners[banners.length - 1]; S.enter(PV, car); at(S, PV, START.x, START.z); S.pressEnter(); go(S, PV); at(S, PV, START.x + 12, START.z, 6); PV.h = Math.PI; at(S, PV, START.x + 3, START.z, 6);
+      const how = [last(), S.promptText(), S.scene.getObjectByName('warmup')!.children[0].visible, S.gpsTarget]; S.draw(1 / 60, true); expect(S.pressEnter()).toBe(true); expect(last()).toBe('Full throttle to the white line'); pass(S, PV); expect(last()).toMatch(/pass [\d.]+ s( · first [\d.]+ s)?$/); S.dispose(); return how;
+    };
+    expect(back((S, PV) => at(S, PV, START.x, START.z + 30, 12))).toEqual(['Warm-up ended', 'Enter · Warm-up · free', true, null]); // turned round before the line
+    const second = 'Enter · Second pass, beside your first line'; expect(back((S, PV) => { at(S, PV, START.x, START.z + LINE, 12); at(S, PV, BOX.x, BOX.z - BOX.l, 0); })).toEqual([expect.stringMatching(/^First pass [\d.]+ s · gates missed 6$/), second, true, null]); // short of the box
+    expect(back((S, PV) => { at(S, PV, START.x, START.z + LINE, 12); at(S, PV, BOX.x, BOX.z - 6, 0); PV.h = Math.PI; for (const [x, z] of GATES.slice(1)) { at(S, PV, x, z + 3, 6); at(S, PV, x, z - 1, 6); } })).toEqual([expect.stringMatching(/^First pass [\d.]+ s · gates missed 1$/), second, true, null]); // in the box, but beside the first pair
+  });
+  it('a goal the driver chooses on the map meanwhile stays: neither the way through the cones nor the first lap takes its place', () => {
+    const { START, LINE, BOX } = WARM, choose = (S: InstanceType<typeof StripScene>, n: number) => { S.toggleMap(true); S.mapSel = n; S.mapActivate(); };
+    const { S, PV, car } = setup(), race = S.mapItems().findIndex(i => i.ev?.id === 'royal_gp'), mine = () => expect(S.gpsTarget).toMatchObject({ target: HUB.portals.monza, label: 'CIRCUIT: ROYAL PARK GP' }); S.enter(PV, car); at(S, PV, START.x, START.z); S.pressEnter(); at(S, PV, START.x, START.z + 20, 12); choose(S, race); mine();
+    at(S, PV, START.x, START.z + LINE, 12); at(S, PV, BOX.x, BOX.z, 0); mine(); pass(S, PV); mine(); S.pressEnter(); at(S, PV, START.x, START.z + 20, 12); choose(S, race); pass(S, PV); mine(); S.dispose(); // after either pass
+    const b = setup(); b.S.enter(b.PV, b.car); at(b.S, b.PV, START.x, START.z); b.S.pressEnter(); at(b.S, b.PV, START.x, START.z + 20, 12); choose(b.S, 2); pass(b.S, b.PV); expect(b.S.gpsTarget).toMatchObject({ target: LAP[0], label: 'First lap' }); // from its first leg on
+    at(b.S, b.PV, LAP[0][0], LAP[0][1], 10); expect(b.S.gpsTarget!.target).toEqual(LAP[1]); b.S.dispose();
+    const c = setup(); c.S.enter(c.PV, c.car); at(c.S, c.PV, START.x, START.z); c.S.pressEnter(); at(c.S, c.PV, START.x, START.z + 20, 12); choose(c.S, 1); at(c.S, c.PV, START.x, START.z + LINE, 12); at(c.S, c.PV, BOX.x, BOX.z, 0); expect(c.S.gpsTarget!.path.length).toBeGreaterThan(8); c.S.dispose(); // the warm-up itself, chosen there: that is its own way still
+  });
   it('a cone that is hit falls, once', () => {
     const { S, PV, car } = setup(); S.enter(PV, car); at(S, PV, WARM.START.x, WARM.START.z); S.pressEnter(); const cones = S.scene.getObjectByName('warmup')!.children.find(o => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh, up = new THREE.Matrix4(), now = new THREE.Matrix4(); cones.getMatrixAt(0, up);
     const [x, z] = CONES[0]; at(S, PV, x, z, 5); cones.getMatrixAt(0, now); expect(now.equals(up)).toBe(false); expect(new THREE.Vector3(0, 1, 0).transformDirection(now).y).toBeLessThan(1e-6); at(S, PV, x, z + .5, 5); const then = new THREE.Matrix4(); cones.getMatrixAt(0, then); expect(then.equals(now)).toBe(true); S.dispose();
@@ -678,6 +717,12 @@ describe('practice goals', () => {
   it('the first lap goes from leg to leg round the loop and ends at the ring', () => {
     const { S, PV, car, banners } = setup(); S.enter(PV, car); S.goTo('lap'); for (const [i, p] of LAP.entries()) { expect(S.gpsTarget).toMatchObject({ target: p, label: 'First lap' }); at(S, PV, p[0], p[1], 10); expect(!!S.gpsTarget).toBe(i < LAP.length - 1); }
     expect(banners[banners.length - 1]).toBe('First lap done: the races are on the map'); S.dispose();
+  });
+  it('an outrun along the first lap drives its legs too: afterwards it goes on from there', () => {
+    const { S, PV, car } = setup(); S.enter(PV, car); S.goTo('lap'); const R = S.ais.find(a => a.kind === 'rival')!, [x0, z0] = LAP[0]; at(S, PV, x0 - 60, z0, 30);
+    S.outrun = startOutrun(Object.assign(R, { x: x0, z: z0, parked: false }), 60, 5, 1); at(S, PV, x0, z0, 40); expect(S.gpsTarget!.target).toEqual(LAP[1]); at(S, PV, LAP[1][0], LAP[1][1], 40); expect(S.gpsTarget!.target).toEqual(LAP[2]);
+    S.outrun = null; at(S, PV, LAP[1][0], LAP[1][1], 20); expect(S.gpsTarget).toMatchObject({ target: LAP[2], label: 'First lap' });
+    S.setGps(ev('royal_gp')); S.outrun = startOutrun(R, 60, 5, 1); at(S, PV, ...HUB.portals.monza, 20); expect(S.gpsTarget!.target).toEqual(HUB.portals.monza); S.dispose(); // (another goal stays until Enter can answer at it)
   });
   it('costs at most six draw calls in the hub and few triangles', () => {
     const { S, PV, car } = setup(); S.enter(PV, car); S.draw(1 / 60, true); let calls = 0, tris = 0; S.scene.getObjectByName('warmup')!.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Sprite).isSprite) return; calls++; const g = m.geometry; tris += (g.index ? g.index.count : g.getAttribute('position').count) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1); });
@@ -713,6 +758,15 @@ describe('a circuit on its way', () => {
   it('the count waits for the scenery, and the page can say so until then, whatever else is said meanwhile', async () => {
     const { S, said, come } = slow({ model: 'waits' }), p = S.startEvent(ev('royal_gp')); await vi.waitFor(() => expect(S.zone.kind).toBe('track'));
     expect([S.starting, S.loading, S.runner.active]).toEqual([true, true, null]); come(); await p; expect(S.runner.active?.state).toBe('count'); expect([S.starting, S.loading]).toEqual([false, false]); expect(said).toEqual([]); S.dispose(); // (it is no banner, which the next one would take down for good)
+  });
+  it('a race chosen in the middle of the warm-up, or while its result stands, ends that at once: no line of it covers the word that the circuit is loading', async () => {
+    for (const when of ['the warm-up', 'its result']) {
+      const q = gated({ 'monaco.json': 'waits', 'monaco.glb': 'waits' }), { S, PV } = q, { START, LINE } = WARM, at = (d: number) => { PV.z = START.z + d; S.draw(1 / 60, true); }; resetVehicle(PV, START.x, START.z, 0); S.pressEnter(); if (when === 'its result') for (const d of [LINE, 30, 5]) at(d);
+      expect(q.said.at(-1), when).toEqual([when === 'its result' ? expect.stringMatching(/^First pass/) : 'Full throttle to the white line', false, true]); const p = S.startEvent(ev('harbour_gp')); expect([q.said.at(-1)![0], S.warming, S.loading], when).toEqual(['', false, true]);
+      const n = q.said.length; for (let i = 0; i < 400; i++) at(5); expect(S.loading).toBe(true); await q.let('monaco.json'); S.draw(1 / 60, true); await q.let('monaco.glb'); await p; expect([q.said.slice(n), S.runner.active?.state], when).toEqual([[], 'count']);
+    }
+    const q = gated({ 'spa.json': 'waits' }), { S, PV } = q, { START, LINE } = WARM; resetVehicle(PV, START.x, START.z, 0); S.pressEnter(); for (const d of [LINE, 30, 5]) { PV.z = START.z + d; S.draw(1 / 60, true); } expect(S.warming).toBe(true); // and at a gate reached while the result stands
+    q.at('portal', 'spa'); S.pressEnter(); S.draw(1 / 60, true); expect([S.loading, S.warming, q.said.at(-1)![0]]).toEqual([true, false, '']); await q.let('spa.json');
   });
   it('scenery that does not come holds a race back for eight seconds and no longer', async () => {
     const { S } = slow({ model: 'waits' }); vi.useFakeTimers(); try { const p = S.startEvent(ev('royal_gp')); await vi.advanceTimersByTimeAsync(7900); expect(S.runner.active).toBeNull(); await vi.advanceTimersByTimeAsync(200); await p; expect(S.runner.active?.state).toBe('count'); } finally { vi.useRealTimers(); } S.dispose();

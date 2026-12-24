@@ -1238,9 +1238,9 @@ export function VanillaThreeScene() {
             const w = hudCanvas.clientWidth || window.innerWidth, h = hudCanvas.clientHeight || window.innerHeight, d = Math.min(2, window.devicePixelRatio || 1);
             g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.textBaseline = 'alphabetic'; // (the HUD leaves it at 'top': the line under the map was cut off by the screen's edge)
             S.drawMapInto(g, w, h - 40);
-            const items = S.mapItems(), it = items[S.mapSel];
+            const it = S.mapItems()[S.mapSel]; // (none on a circuit: there the line only says how to close it)
             const l = getLang(), k = menuNames(im.device, padKind(im.padId), l); // whatever "start, confirm" and "map" were put on: the InputMap keeps these for a menu
-            mapFoot(g, w, h, it ? inWords(l, it.n) : '', im.device === 'touch' ? '' : t(l, 'map.help').replace('{move}', im.device === 'pad' ? '✚↑↓' : '↑↓').replace('{ok}', k.ok).replace('{shut}', k.back));
+            mapFoot(g, w, h, it ? inWords(l, it.n) : '', im.device === 'touch' ? '' : t(l, it ? 'map.help' : 'map.shut').replace('{move}', im.device === 'pad' ? '✚↑↓' : '↑↓').replace('{ok}', k.ok).replace('{shut}', k.back));
         };
         /** `delta`: the frame's time, at most a tenth of a second (what the clocks on the screen run on); `real`: all of it. */
         const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
@@ -1391,8 +1391,8 @@ export function VanillaThreeScene() {
             waited = inStrip && strip!.loading ? waited + 1 : 0; // (a circuit that is there already comes before the next frame: that is no wait, and its line would only flash)
             // a challenge: no restart in the pause menu; and on its grid before the count, the layer says who is ready
             const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act), loading = waited > 1, warmup = inStrip && strip!.warming;
-            const pausing = paused !== ui.paused, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses
-            if (pausing || live !== ui.eventLive || loading !== ui.loading || warmup !== ui.warmup || goal !== ui.goal || evType !== ui.evType || gearsOn !== ui.gears || hasNos !== ui.hasNos || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, loading, warmup, goal, evType, gears: gearsOn, hasNos, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
+            const begun = live !== ui.eventLive, pausing = paused !== ui.paused || paused && begun, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses, or begins under a pause
+            if (pausing || begun || loading !== ui.loading || warmup !== ui.warmup || goal !== ui.goal || evType !== ui.evType || gearsOn !== ui.gears || hasNos !== ui.hasNos || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, loading, warmup, goal, evType, gears: gearsOn, hasNos, mapOpen: mapOn, mapList: mapOn && strip!.mapItems().length > 0, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
 
             // ---- fuel gauge 5x/s, the tank and the car's spot to the server
             fuelUiAccum += delta; fuelNetAccum += delta; carSyncAccum += delta;
