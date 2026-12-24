@@ -72,12 +72,14 @@ export const driftCeiling = (len: number): number => Math.ceil(RATE * MAX_ANG * 
 /** The slip angle (the nose to the left of the way it goes: +) and the score so far, each GRID metres of the route; what the run is worth. */
 export type DriftPlan = { slip: Float32Array; pts: Float32Array; total: number };
 const WIDEST = .95; // the widest angle a computer driver holds, rad
-/** What the stage's drivers aim at: a share of what the road is worth to one who holds the widest slide through the whole of every bend. driftEvent.test.ts holds the two ends of it: one clean slide through
- *  each bend, in the lent car, beats the first of them up to stage 3; a car swung by a clock is behind the last of them at stage 5. And how much of it the first, second and third of them do. */
-export const driftAim = (stage: number): number => .46 / 1.5 ** (5 - stage);
+/** What the stage's drivers aim at: a share of what the road is worth to one who holds the widest slide through the whole of every bend. A lent car held in one clean slide through each bend makes a quarter to a third of that, but
+ *  half of it at Figure Eight, whose four bends lie far apart: there they do MORE of it. driftEvent.test.ts holds the two ends: that car beats the first of them up to stage 3; one swung by a clock is behind the last of them at
+ *  stage 5. And how much of it the first, second and third of them do. */
+const MORE: Record<string, number> = { figure8_drift: 1.5 };
+export const driftAim = (stage: number, ev = ''): number => .46 / 1.5 ** (5 - stage) * (MORE[ev] ?? 1);
 export const DRIFT_RANK = [1.02, .93, .84];
 export const driftSeed = (ev: string, stage: number, seed: number, i: number): number => hashString(`${ev}|${stage}|${seed}|${i}`);
-export function planDrift(route: Route, stage: number, seed: number, rank = 0): DriftPlan {
+export function planDrift(route: Route, stage: number, seed: number, rank = 0, ev = ''): DriftPlan {
   const { k, bend } = roadOf(route), n = k.length - 1, rnd = mulberry32(seed), v = new Float32Array(n + 1), top = 50 * (.74 + .06 * stage), slip = new Float32Array(n + 1), pts = new Float32Array(n + 1);
   // a speed for the road (the shape of the computer cars' own: ai.ts)
   for (let i = 0; i <= n; i++) v[i] = Math.min(top, Math.sqrt(15 / Math.max(1e-4, Math.abs(k[i]))) + 1.5);
@@ -89,7 +91,7 @@ export function planDrift(route: Route, stage: number, seed: number, rank = 0): 
     bankDrift(D); return pts[n] = D.score;
   };
   for (let j = 0; j <= n; j++) slip[j] = Math.sign(bend[j]) * WIDEST;
-  const goal = driftAim(stage) * DRIFT_RANK[Math.min(rank, 2)] * (1 + .03 * (2 * rnd() - 1)) * worth();
+  const goal = driftAim(stage, ev) * DRIFT_RANK[Math.min(rank, 2)] * (1 + .03 * (2 * rnd() - 1)) * worth();
   // the slides: one through each bend; the lower the stage, the sooner it is over
   const legs: { a: number; b: number; sg: number; w: number }[] = [], held = .5 + .1 * stage;
   for (let i = 0; i <= n;) { const a = i, sg = Math.sign(bend[i]); while (i <= n && Math.sign(bend[i]) === sg) i++; if (sg) legs.push({ a: a - 1, b: a - 1 + Math.ceil((i - a + 1) * held), sg, w: .85 + .3 * rnd() }); }

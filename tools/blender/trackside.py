@@ -24,6 +24,7 @@ KERB_REACH = 0.3        # a kerb block or edge-line piece reaching further than 
 FOLD_PTS = 15           # a barrier's pieces that cross within this many points: its line folds over itself (45 m of road)
 FOLD_END = 3.0          # a fold reaching further than this is the closed end of a barrier between a hairpin's two legs: it stays
 MIN_PIECE = 1.1         # a barrier's pieces are at least this long (1 m in the game's file, whose points are rounded to 0.1 m)
+TIP = 0.4               # a corner's tip may stand out this far past where its two sides would meet: further, and it catches a car's nose
 MARSHAL_BACK = 3.0      # marshal posts stand this far behind the barrier
 TREE_CLEAR = 25.0       # no tree nearer the centreline than this
 K_SMOOTH = 6            # curvature averaged over 2 * 6 + 1 points (about 40 m)
@@ -141,6 +142,19 @@ def crossing(a, b, c, d):
     u = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den; v = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
     return (a[0] + rx * u, a[1] + ry * u) if 0 < u < 1 and 0 < v < 1 else None
 
+def on(p, q):
+    """The end of the piece p-q if it ran on by MIN_PIECE."""
+    return lerp(p, q, 1 + MIN_PIECE / (dist(p, q) or 1))
+
+def spur(P, k):
+    """Whether P[k] is the tip of a corner whose other side stops short of it by less than MIN_PIECE: where the two sides
+    would meet if that one ran on, when the tip stands out past there by more than TIP. Else None."""
+    for s in (1, -1):
+        if not (0 <= k - 2 * s < len(P) and 0 <= k + s < len(P)): continue
+        a, b, c, d = P[k - 2 * s], P[k - s], P[k], P[k + s]; x = crossing(a, on(a, b), c, d) if dist(b, c) <= FOLD_END else None
+        if x and dist(x, c) > TIP: return x
+    return None
+
 def cut(P, i, j, x):
     """What unfold puts in a loop's place: from point a up to point b of P, these points. Here none: the pieces that crossed at x become one."""
     return i + 1, j + 1, []
@@ -152,17 +166,21 @@ def drop(P, k):
         return abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / L
     del P[min((q for q in (k, k + 1) if 0 < q < len(P) - 1), key=missed)]
 
-def unfold(P, corner=cut, join=drop, least=MIN_PIECE):
+def unfold(P, corner=cut, join=drop, least=MIN_PIECE, end=FOLD_END):
     """A barrier's line (points that begin with x, y) without the loops it makes on the inside of a bend that is tighter
     than the line is off the road's middle: a car sliding along the wall ran into them nose-on. The closed end of a
-    barrier between a hairpin's legs crosses itself too: that one stays, turned round. Then the pieces under `least` m go."""
+    barrier between a hairpin's legs crosses itself too: that one stays, turned round. Then the tips that stand out past
+    their corner go (spur), and the pieces under `least` m."""
     P = list(P); i = 0
     while i < len(P) - 3:
         j = next((j for j in range(min(len(P) - 2, i + FOLD_PTS), i + 1, -1) if crossing(P[i], P[i + 1], P[j], P[j + 1])), None)
         if j is None: i += 1; continue
         x = crossing(P[i], P[i + 1], P[j], P[j + 1]); a, b, put = i + 1, j + 1, P[j:i:-1]
-        if max(dist(p, x) for p in put) <= FOLD_END: a, b, put = corner(P, i, j, x)
+        if max(dist(p, x) for p in put) <= end: a, b, put = corner(P, i, j, x)
         P[a:b] = put; i = max(0, a - FOLD_PTS)
+    for k in range(len(P) - 2, 0, -1):
+        x = spur(P, k)
+        if x: a, b, put = corner(P, k - 1, k, x); P[a:b] = put
     while len(P) > 3:
         k = min(range(len(P) - 1), key=lambda q: dist(P[q], P[q + 1]))
         if dist(P[k], P[k + 1]) >= least: break
@@ -175,7 +193,8 @@ def wall_run_idx(pts, closed, d, width):
     barrier, as it always has. Where only its own stretch of road is that near (the inside of a bend tighter than |d|
     folds the offset line back over the road) the run bridges the fold instead, straight from the last point before
     it to the first after it, when that chord keeps width/2 + 1 off every part of the centreline. So no barrier stands
-    on the road, and a fold leaves no hole a car fits through. What still folds further out is left out too (unfold)."""
+    on the road, and a fold leaves no hole a car fits through. What still folds further out is left out too (unfold). A
+    barrier that closes begins at the start line, which is straight: unfold does not look over its joint."""
     off = offset_polyline(pts, d, closed); n = len(pts); lim = width / 2 + 2; road = width / 2 + 1
     G = Grid([(p[0], p[1], j) for j, p in enumerate(pts)], cell=max(8.0, lim))
     far = [False] * n; own = [False] * n
@@ -214,7 +233,7 @@ def wall_run_idx(pts, closed, d, width):
     if closed and bridge(groups[-1][-1], groups[0][0]):        # the hole that holds the first dropped point
         if len(groups) == 1: loop = True
         else: groups[0] = groups.pop() + groups[0]
-    return [(clear(g, loop), loop) for g in groups if len(g) >= 3]
+    return [(clear(sorted(g) if loop else g, loop), loop) for g in groups if len(g) >= 3]
 
 def clear_runs(P, closed, G, need):
     """The runs of polyline P whose points and segment middles all keep `need` off every point in G: [(indices, True)]
@@ -237,9 +256,16 @@ def clear_runs(P, closed, G, need):
     return runs
 
 def wall_runs(pts, closed, d, width):
-    """Offset polyline split into runs, dropping points that would fall on another part of the track."""
-    off = offset_polyline(pts, d, closed)
-    return [([off[i] for i in ix], c) for ix, c in wall_run_idx(pts, closed, d, width)]
+    """Offset polyline split into runs (a point for each index of wall_run_idx), dropping points that would fall on another
+    part of the track. Where the end of one runs over the end of another, on either side of the road (at a crossing's
+    corners, where a hairpin's legs part), both stop there: the tips stood in the way of a car sliding along the other."""
+    L = [(s, [off[i] for i in ix], c) for s in (d, -d) for off in [offset_polyline(pts, s, closed)] for ix, c in wall_run_idx(pts, closed, s, width)]
+    ends = [(P, e, n) for _, P, c in L if not c for e, n in ((0, 1), (-1, -2))]
+    for k, (P, e, n) in enumerate(ends):
+        for Q, f, m in ends[:k]:
+            x = crossing(P[n], P[e], Q[m], Q[f])
+            if x: P[e] = Q[f] = x
+    return [(P, c) for s, P, c in L if s == d]
 
 def longest_straight(pts, cum, total, need):
     """(s0, s1) of the window of length `need` whose points deviate least from its chord."""

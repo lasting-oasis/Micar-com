@@ -122,18 +122,19 @@ describe('a car along the walls of the circuits', () => {
     }
     expect(hits).toBeGreaterThan(300);
   }, 60000);
-  // on the inside of a bend tighter than the wall stands off the road the wall's line folded over itself: 21 m/s came down to 4 at the Nurburgring, to .5 at Spa (tools/tracks/walls.py)
-  it('a car that leans on the inside of a tight bend is not caught at its corner', () => {
+  // on the inside of a bend tighter than the wall stands off the road the wall's line folded over itself, and where two roads cross or a hairpin's legs part two ends ran over each other: 21 m/s came down to 4 at the Nurburgring, to .5 at Spa (tools/tracks/walls.py)
+  it('a car that leans on the wall is not caught at a corner of it', () => {
     const P = stock(FLEET_SPECS.ronin), T = noTouch(), caught: string[] = []; let leant = 0;
-    for (const [id, at, from] of [['nurburgring', 1003, 60], ['nurburgring', 871, 60], ['monaco', 1826, 60], ['spa', 6695, 60], ['suzuka', 318, 16]] as const) {
-      const zone = { kind: 'track', track: readTrackSync(id) } as const, R = zoneRoads(zone)[0], route = roadRoute(R), G = zoneGround(zone), W = hashWalls(zoneWalls(zone)), aim = { x: 0, z: 0 }, wide = -R.width / 2;
+    const L = -1, X = 1, left = [['nurburgring', 1003, 60], ['nurburgring', 871, 60], ['monaco', 1826, 60], ['spa', 6695, 60], ['suzuka', 318, 16]] as const, ends = [['silverstone', X, 1646], ['suzuka', L, 840], ['suzuka', X, 851], ['suzuka', X, 3220], ['suzuka', L, 3231], ['monaco', X, 1921], ['monaco', L, 1142], ['nurburgring', X, 1370]] as const;
+    for (const [id, side, at, from] of [...left.map(([id, at, from]) => [id, L, at, from] as const), ...ends.map(([id, side, at]) => [id, side, at, 60] as const)]) {
+      const zone = { kind: 'track', track: readTrackSync(id) } as const, R = zoneRoads(zone)[0], route = roadRoute(R), G = zoneGround(zone), W = hashWalls(zoneWalls(zone)), aim = { x: 0, z: 0 }, wide = side * R.width / 2;
       for (const v of [12, 16, 20]) for (let s0 = at - from; s0 < at - from / 2; s0 += from / 10) {
-        const p = routePoint(route, s0), V = launch(p.x - p.tz * (wide - 2.2), p.z + p.tx * (wide - 2.2), Math.atan2(p.tx, p.tz), v, P), I = { ...NO_INPUT }; let s = s0, was = v, since = 99; V.gear = 3;
+        const p = routePoint(route, s0), V = launch(p.x - p.tz * (wide + side * 2.2), p.z + p.tx * (wide + side * 2.2), Math.atan2(p.tx, p.tz), v, P), I = { ...NO_INPUT }; let s = s0, was = v, since = 99; V.gear = 3;
         for (let i = 0; i < 120 * 8 && s < at + 9; i++) {
-          s = routeProgress(route, V.x, V.z, s, 40).s; const c = routePoint(route, s + 5 + speed(V) * .35), on = s > at - 9; aim.x = c.x - c.tz * (wide - 6); aim.z = c.z + c.tx * (wide - 6); // the wheel towards a place behind the wall
+          s = routeProgress(route, V.x, V.z, s, 40).s; const c = routePoint(route, s + 5 + speed(V) * .35), on = s > at - 9; aim.x = c.x - c.tz * (wide + side * 6); aim.z = c.z + c.tx * (wide + side * 6); // the wheel towards a place behind the wall
           I.steer = Math.max(-1, Math.min(1, steerFor(P, V, 2 * Math.sin(Math.atan2(aim.x - V.x, aim.z - V.z) - V.h) / Math.max(4, Math.hypot(aim.x - V.x, aim.z - V.z))))); I.fwd = V.u < v ? .6 : .1;
           standOn(V, G, axlesOf(P)); stepVehicle(V, I, D, false); const hit = hitWalls(V, P.hull, W, noTouch(T)) > 0; if (hit) { syncBody(V); if (on) leant++; }
-          if (on && since < 12 && was > 8 && speed(V) < was / 2) caught.push(`${id} at ${s.toFixed(0)} m: ${was.toFixed(1)} to ${speed(V).toFixed(1)} m/s`); since = hit ? 0 : since + 1; was = speed(V);
+          if (on && since < 12 && was > 8 && speed(V) < was / 2) caught.push(`${id} ${side < 0 ? 'left' : 'right'} at ${s.toFixed(0)} m: ${was.toFixed(1)} to ${speed(V).toFixed(1)} m/s`); since = hit ? 0 : since + 1; was = speed(V);
         }
       }
     }

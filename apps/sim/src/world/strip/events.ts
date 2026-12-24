@@ -209,7 +209,7 @@ export class EventRunner {
         if (i === a.slot) continue; const q = gridPlace(ev.id, i), cfg = randomCfg(), style = RACER_STYLES[cfg.front % 2], m = fx.spawnRacerMesh(cfg, undefined, style);
         const A: Racer = makeAI({ m, ...bodyOf(style), kind: 'racer', route, lane: (i % 2 ? GRID_LANE_M : -GRID_LANE_M) * .9, vmax: top * (.74 + .06 * st) * (.96 + rnd() * .08), acc: acc * 1.1, brk: 10, name: AI_NAMES[(i * 2 + rnd() * 2) | 0], hold: true });
         A.key = 'r' + i; A.color = cfg.color; A.x = A.px = q.x; A.z = A.pz = q.z; A.h = q.h; A.s = q.s; A.ft = null; A.laps = 0; A.done = false;
-        if (ev.type === 'drift') { const k = a.racers.length; A.plan = planDrift(route, st, driftSeed(ev.id, st, a.round, k), (k + a.round) % DRIFT_RANK.length); }
+        if (ev.type === 'drift') { const k = a.racers.length; A.plan = planDrift(route, st, driftSeed(ev.id, st, a.round, k), (k + a.round) % DRIFT_RANK.length, ev.id); }
         a.racers.push(A); this.ais.push(A);
       }
       if (!net) { const road = zoneRoads({ kind: 'track', track: trackLoaded(trackOfEvent(ev.id))! })[0]; a.close = !!opts.close; a.pack = new Pack(courseOf(route, road.width, roadRoute(road)), a.racers.map(R => seat(R, PV.P, st)), { catchUp: a.close, ground: V => standOn(V, this.ground(), axlesOf(V.P)) }); }

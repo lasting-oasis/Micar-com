@@ -16,7 +16,8 @@ import { createFurnitureKit } from './scene/world/furniture';
 import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
-import { inGateway } from './scene/world/gateway';
+import { lotGate } from './scene/world/gateway';
+import { hullFor } from './world/hull';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
@@ -1569,7 +1570,8 @@ export function VanillaThreeScene() {
             // --- Secured automatic gate ----------------------------------------
             // Opens automatically from the inside (exit sensor). From the outside
             // it stays locked until the owner enters their code (the React keypad
-            // calls window.__authorizeGate() on success). Other lots' gates stay shut.
+            // calls window.__authorizeGate() on success), and it never shuts on a car
+            // of theirs (scene/world/gateway.ts). Other lots' gates stay shut.
             const activeObj = (isDriving && localDrivingCarId && carMeshes[localDrivingCarId])
                 ? carMeshes[localDrivingCarId] : avatar;
             const gatePos = district === 'strip' ? FAR_AWAY : activeObj.position; // in the Strip: nowhere near a lot
@@ -1579,24 +1581,13 @@ export function VanillaThreeScene() {
             dealershipGates.forEach(g => {
                 let open = false;
                 if (g.ownerId === current.playerId) {
-                    const dx = gatePos.x - g.x;
-                    const dz = gatePos.z - g.z;
-                    const near = Math.hypot(dx, dz) < 24 && Math.abs(dx) < 26;
-                    const inside = gatePos.z < g.z - 0.5;
                     const customerAtGate = Object.keys(aiDriveSequence).some(id => {
                         const m = carMeshes[id];
                         return !!m && Math.abs(m.position.x - g.x) < 20 && Math.abs(m.position.z - g.z) < 30;
                     });
-                    if (customerAtGate) open = true;
-                    if (near && inside) {
-                        open = true;                          // exit sensor: opens from inside
-                        gateExitGraceUntil = now + 1500;      // let them fully clear the gate
-                    } else if (near && (now < gateExitGraceUntil || g.barrier.isEmpty() && inGateway(g, gatePos, driver?.V))) {
-                        open = true;                          // still passing through on the way out, or standing in it: it does not shut on a car
-                    } else if (near && !inside) {
-                        if (authorized) open = true;          // valid code entered
-                        else showGateKeypad = true;           // locked from the outside
-                    }
+                    const cars = (me?.inventory ?? []).flatMap(c => { const m = carMeshes[c.id]; return m && c.id !== localDrivingCarId && Math.abs(m.position.z - g.z) < 12 ? [{ x: m.position.x, z: m.position.z, h: headingOf(m), hull: hullFor({ ...c, bodyStyle: styleOf(c) }) }] : []; });
+                    const s = lotGate(g, { open: g.barrier.isEmpty(), until: gateExitGraceUntil }, { x: gatePos.x, z: gatePos.z, h: driver?.V.h, hull: driver?.V.P.hull }, cars, now, authorized, customerAtGate);
+                    open = s.open; gateExitGraceUntil = s.until; if (s.ask) showGateKeypad = true;
                 }
                 const lt = open ? Math.PI / 2 : 0;
                 const rt = open ? -Math.PI / 2 : 0;

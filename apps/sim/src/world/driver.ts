@@ -23,7 +23,7 @@ export const MAX_FRAME_NET = 0.25;
 export const CRASH_MS = 3;
 /** One crash is a few steps of hitting, or a long scrape: the next is told apart from it only this many steps (0.15 s) after its last hit. */
 export const CRASH_STEPS = 18;
-/** A circuit's wall is made of straight pieces and a car leaning on it comes off it at every joint: this many steps (0.3 s) after the last touch it still counts as on it, so that a scrape is one sound; and only a knock this hard (m/s) is then a crash. */
+/** A circuit's wall is made of straight pieces and a car leaning on it comes off it at every joint: this many steps (0.3 s) after the last touch it still counts as on it, so that a scrape is one sound; and once it has been on it for as long, only a knock this hard (m/s) is a crash. */
 export const LEAN_STEPS = 36, LEAN_CRASH_MS = 6;
 /** Fuel: 0.0009 of the 100-unit tank per second at full throttle, plus 0.00004 units per second per m/s. */
 export const FUEL_PER_THR = 0.0009 * 100, FUEL_PER_MS = 0.00004;
@@ -81,8 +81,9 @@ export class Driver {
   private placed: number;
   /** steps since the last hard hit */
   private sinceHit = CRASH_STEPS;
-  /** steps since it last touched anything, and how fast it slid along it then (m/s) */
+  /** steps since it last touched anything, and since it first did (0: off it for LEAN_STEPS); how fast it slid along it at the last touch (m/s) */
   private sinceTouch = LEAN_STEPS;
+  private leant = 0;
   private slide = 0;
   /** a recording of the drive, when one is being made (lab/trace.ts) */
   trace: DriveTrace | null = null;
@@ -110,7 +111,7 @@ export class Driver {
   place(x: number, z: number, h: number): void { resetVehicle(this.V, x, z, h); this.restart(); }
 
   /** The car has been put somewhere (here, or by whoever holds it): nothing pressed before that reaches it. */
-  private restart(): void { this.placed = this.V.placed; this.acc = 0; this.sinceHit = CRASH_STEPS; this.sinceTouch = LEAN_STEPS; this.actions.clear(); const E = this.edge; E.up = E.dn = E.hop = false; }
+  private restart(): void { this.placed = this.V.placed; this.acc = 0; this.sinceHit = CRASH_STEPS; this.sinceTouch = LEAN_STEPS; this.leant = 0; this.actions.clear(); const E = this.edge; E.up = E.dn = E.hop = false; }
 
   /** Step the frame's worth of fixed 1/120 s sub-steps. The result is one reused object. */
   stepFrame(dtFrame: number, input: Input, opts: DriveOpts): FrameResult {
@@ -141,10 +142,10 @@ export class Driver {
       if (Q.refused > refused) ev.push({ kind: 'refused', at, v: Q.refused - refused });
       if (V.bov > bov) ev.push({ kind: 'bov', at, v: boost });
       if (V.nosFires !== fires) ev.push({ kind: 'nos', at, v: 1 });
-      const C = noTouch(this.touch), leans = this.sinceTouch < LEAN_STEPS, imp = opts.collide(V, C); if (imp > impact) impact = imp;
+      const C = noTouch(this.touch), most = this.leant - this.sinceTouch < LEAN_STEPS ? CRASH_MS : LEAN_CRASH_MS, imp = opts.collide(V, C); if (imp > impact) impact = imp;
       if (imp > 0 || C.slide > 0) { this.sinceTouch = 0; this.slide = C.slide; } else this.sinceTouch++;
-      if (this.sinceTouch < LEAN_STEPS && this.slide > scrape) scrape = this.slide;
-      if (imp > (leans ? LEAN_CRASH_MS : CRASH_MS)) { if (this.sinceHit >= CRASH_STEPS) ev.push({ kind: 'crash', at, v: imp }); this.sinceHit = 0; } else this.sinceHit++;
+      if (this.sinceTouch < LEAN_STEPS) { this.leant++; if (this.slide > scrape) scrape = this.slide; } else this.leant = 0;
+      if (imp > most) { if (this.sinceHit >= CRASH_STEPS) ev.push({ kind: 'crash', at, v: imp }); this.sinceHit = 0; } else this.sinceHit++;
       V.hit = imp; steps++; this.ticks++;
       if (T) { T.step(this.ticks, J, V, imp); for (let i = n; i < ev.length; i++) T.event(ev[i].kind, ev[i].v); }
       opts.after?.(V, STEP, this.acc);

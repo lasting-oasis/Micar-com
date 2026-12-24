@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveEvent, type DriveOpts } from './driver';
+import { CRASH_MS, Driver, LEAN_STEPS, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveEvent, type DriveOpts } from './driver';
 import { ARCHETYPES, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { hashWalls, hitWalls, type Hull } from './contact';
 import { hullFor } from './hull';
@@ -60,6 +60,22 @@ describe('Driver', () => {
       const first = frames.findIndex(f => f.on), lean = frames.slice(first, frames.map(f => f.on).lastIndexOf(true) + 1), touches = lean.filter(f => f.on).length; expect(touches, name).toBeGreaterThan(20); expect(touches, name).toBeLessThan(lean.length); // on it and off it
       if (steady) expect(lean.filter(f => !(f.scrape > 5)).length, `${name}: frames without a sound in ${lean.length} of leaning`).toBe(0); expect(lean.slice(9).reduce((n, f) => n + f.crash, 0), `${name}: crashes after the first touch`).toBe(0);
     }
+  });
+  // the nose touches, and the tail comes round and hits: 4 or 5 m/s of it was neither heard nor felt, because it came within .3 s of the touch
+  it('a knock is a crash whatever was touched just before it: only at a wall that has been leaned on for .3 s it takes 6 m/s', () => {
+    const drive = (hits: Record<number, number>) => { const d = new Driver(ARCHETYPES.sedan, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), told: number[] = []; for (let i = 0; i < 200; i++) if (d.stepFrame(STEP, NO_INPUT, { drift: false, fuel: () => 50, burn: () => {}, collide: (_, T) => { const v = hits[i] ?? 0; if (v > 0) T.slide = 10; return v; } }).events.some(e => e.kind === 'crash')) told.push(i); return told; };
+    const lean = (from: number, to: number) => Object.fromEntries(Array.from({ length: Math.ceil((to - from) / 9) }, (_, k) => [from + 9 * k, .5]));
+    expect(drive({ 20: .5, 32: 4 })).toEqual([32]); expect(drive({ 20: .5, 21: 5, 40: 4 })).toEqual([21, 40]); expect(drive({ ...lean(20, 50), 52: 4 })).toEqual([52]); expect(drive({ 20: .5, [20 + LEAN_STEPS]: 5 })).toEqual([20 + LEAN_STEPS]); // a touch, and the knock after it
+    expect(drive({ ...lean(20, 90), 91: 5, 120: 3.5 })).toEqual([]); expect(drive({ ...lean(20, 90), 91: 6.5 })).toEqual([91]); expect(drive({ ...lean(20, 90), [84 + LEAN_STEPS]: 4 })).toEqual([84 + LEAN_STEPS]); // on it; and off it again
+    // a car that slides along a straight wall with its tail out: the hardest it hits it in the first .3 s is told
+    const W = hashWalls([[[0, -400], [0, 400]]]), deg = Math.PI / 180; let slaps = 0;
+    for (const u of [20, 30, 42]) for (const at of [2, 4, 6]) for (const out of [10, 20, 30]) for (const steer of [-1, 0, 1]) {
+      const h = -(at + out) * deg, d = new Driver(FLEET_SPECS.civet, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h }), V = d.V, H = V.P.hull, hits: number[] = []; let told = 0;
+      d.place(H.hl * Math.sin(-h) + H.hw * Math.cos(h) + .05, 0, h); V.vx = -Math.sin(at * deg) * u; V.vz = Math.cos(at * deg) * u; V.gear = 3; syncBody(V);
+      for (let i = 0, first = Infinity; i < 120 && i < first + LEAN_STEPS; i++) { const r = d.stepFrame(STEP, { ...NO_INPUT, steer, fwd: 1 }, { drift: false, fuel: () => 50, burn: () => {}, collide: (Q, T) => { const v = hitWalls(Q, Q.P.hull, W, T); if (v > 0) syncBody(Q); return v; } }); if (r.impact > 0) { first = Math.min(first, i); hits.push(r.impact); } if (r.events.some(e => e.kind === 'crash')) told++; }
+      if (!hits.length) continue; const most = Math.max(...hits); if (hits[0] < CRASH_MS && most > CRASH_MS) slaps++; expect(told > 0, `${u} m/s at ${at} degrees, tail ${out} out, wheel ${steer}: ${hits[0].toFixed(1)}, then up to ${most.toFixed(1)} m/s`).toBe(most > CRASH_MS);
+    }
+    expect(slaps).toBeGreaterThan(3);
   });
   it('the walls of the town stop each car at its own size', () => {
     const near = [new THREE.Box3(new THREE.Vector3(1.8, 0, -20), new THREE.Vector3(6, 10, 20)), new THREE.Box3(new THREE.Vector3(-20, 0, 4.2), new THREE.Vector3(20, 10, 8))].map(b => townCollider([b])); // 0.9 m beside it, 2.1 m ahead

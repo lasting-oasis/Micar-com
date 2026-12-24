@@ -425,8 +425,8 @@ def scenery(tid, pts, width, seed=11):
             B.quad(m, (a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z0 + h), (a[0], a[1], z0 + h), ((0, 0), (w, 0), (w, h), (0, h)))
             s += every
     for side in (1, -1):
-        for ix, run_closed in ts.wall_run_idx(pts, closed, side * e, width):
-            idx = ix + [ix[0]] if run_closed else ix
+        for (ix, run_closed), (run, _c) in zip(ts.wall_run_idx(pts, closed, side * e, width), ts.wall_runs(pts, closed, side * e, width)):
+            idx = ix + [ix[0]] if run_closed else ix; at = dict(zip(ix, run))      # where two of them cross both end
             kinds = [ts.barrier_kind(pts, width, closed, i % n, side) for i in idx]
             groups = []
             for i, kind in zip(idx, kinds):
@@ -436,7 +436,7 @@ def scenery(tid, pts, width, seed=11):
                     groups.append((kind, [i]))
             for kind, gi in groups:
                 if len(gi) < 2: continue
-                P = [off_at(i, side * e) for i in gi]
+                P = [at[i] for i in gi]
                 if kind == 'armco':
                     B.wall('trk_armco', P, 0.34, False, 0.42); posts(P, 5.0, 0.74, side, 0.14)
                 elif kind == 'wall':

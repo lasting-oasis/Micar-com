@@ -105,13 +105,13 @@ describe('a computer driver\'s slide', () => {
     for (const id of evs) { const r = routeFor(id), p = planDrift(r, 3, driftSeed(id, 3, 0, 1), 1); expect(p.total).toBeGreaterThan(0); expect(p.total).toBeLessThan(driftCeiling(r.len)); expect(planAt(p, r.len)).toBe(p.total); expect(planAt(p, 0)).toBe(0); let was = 0; for (let s = 0; s <= r.len; s += 10) { const v = planAt(p, s); expect(v).toBeGreaterThanOrEqual(was - 1); was = v; expect(Math.abs(slipAt(p, s))).toBeLessThanOrEqual(.96); } }
   });
   it('does the share it aims at of what the road is worth, at every stage and on every road', () => {
-    for (const id of evs) { const r = routeFor(id), worth: number[] = []; for (let st = 1; st <= 5; st++) for (let k = 0; k < 3; k++) for (let round = 0; round < 6; round++) worth.push(planDrift(r, st, driftSeed(id, st, round, k), k).total / (driftAim(st) * DRIFT_RANK[k])); expect(Math.max(...worth) / Math.min(...worth), id).toBeLessThan(1.08); } // (3% of chance either way)
+    for (const id of evs) { const r = routeFor(id), worth: number[] = []; for (let st = 1; st <= 5; st++) for (let k = 0; k < 3; k++) for (let round = 0; round < 6; round++) worth.push(planDrift(r, st, driftSeed(id, st, round, k), k, id).total / (driftAim(st, id) * DRIFT_RANK[k])); expect(Math.max(...worth) / Math.min(...worth), id).toBeLessThan(1.08); } // (3% of chance either way)
   });
   it('slides through the bends and nowhere else, with the nose to their inside', () => {
     for (const id of evs) { const r = routeFor(id), p = planDrift(r, 3, driftSeed(id, 3, 0, 0)); let slid = 0; for (let s = 0; s <= r.len; s += 2) { const a = slipAt(p, s); if (Math.abs(a) > .17) { slid++; expect(a * bendAt(r, s), `${id} at ${s} m`).toBeGreaterThan(0); } } expect(slid, id).toBeGreaterThan(30); }
   });
   it('is harder by the stage, and the three stand in order', () => {
     for (const id of evs) { const r = routeFor(id), of = (st: number, k: number) => planDrift(r, st, driftSeed(id, st, 0, k), k).total; for (let st = 2; st <= 5; st++) expect(of(st, 0)).toBeGreaterThan(of(st - 1, 0)); expect(of(3, 0)).toBeGreaterThan(of(3, 1)); expect(of(3, 1)).toBeGreaterThan(of(3, 2)); }
-    expect(DRIFT_RANK).toHaveLength(3); expect(driftAim(5)).toBeCloseTo(.46, 9); expect(driftAim(3) / driftAim(2)).toBeCloseTo(1.5, 9);
+    expect(DRIFT_RANK).toHaveLength(3); expect(driftAim(5)).toBeCloseTo(.46, 9); expect(driftAim(3) / driftAim(2)).toBeCloseTo(1.5, 9); for (const id of evs) expect(driftAim(5, id), id).toBeCloseTo(id === 'figure8_drift' ? .69 : .46, 9);
   });
 });

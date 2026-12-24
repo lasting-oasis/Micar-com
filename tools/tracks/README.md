@@ -53,11 +53,13 @@ does it by itself.
 ## The walls
 
     python3 tools/tracks/walls.py               # all ten; or name some
-    python3 tools/tracks/walls.py --check       # writes nothing, exits 1 when a wall crosses itself or has a piece under 1 m
+    python3 tools/tracks/walls.py --check       # writes nothing, exits 1 when a wall crosses itself or another, a corner's tip stands out or a piece is under 1 m
 
 The barriers, and the walls cars run into, stand 4 m off the road's edge. On the inside of a bend tighter than that the
-line folds over itself, and a car sliding along the wall was stopped by the loop. The builder leaves the folds out
-(`unfold` in `tools/blender/trackside.py`); the circuits' models were built before it did, so a few barriers are still
-drawn with them. `walls.py` takes the folds out of `walls` in the game's files and leads the wall round what is drawn
-there, so that no car is seen more than about half a metre inside a barrier (the most is 0.7 m, at one place at the
-Nürburgring). `export_strip.py` does it by itself, and stops when a wall still crosses itself.
+line folds over itself, and where two roads cross, or a hairpin's legs part, the ends of two barriers run over each
+other: a car sliding along the wall was stopped there. The builder leaves both out (`unfold` and `wall_runs` in
+`tools/blender/trackside.py`); the circuits' models were built before it did, so a few barriers are still drawn with
+them. `walls.py` takes them out of `walls` in the game's files and leads the wall round what is drawn there: no car is
+seen more than about half a metre inside a barrier, and next to such a corner it slides along up to 1.6 m in front of one
+(the most is at Silverstone's hairpin). `export_strip.py` does it by itself, and stops when a wall still crosses itself or
+another.
