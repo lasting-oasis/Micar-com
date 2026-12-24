@@ -13,6 +13,7 @@ const SAID: Readonly<Record<string, string>> = {
   'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',
 };
 const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] = [
+  [/^Back on the road · (\d)$/, (m, l) => t(l, 'msg.backOn') + ' · ' + m[1]],
   [/^Lap (\d+\/\d+)$/, (m, l) => t(l, 'msg.lap').replace('{n}', m[1])],
   [/^Split (\d) · (.+)$/, (m, l) => t(l, 'res.split').replace('{n}', m[1]) + ' · ' + m[2]],
   [/^1\/(8|4) mile · (.+)$/, (m, l) => t(l, m[1] === '8' ? 'res.eighth' : 'res.quarter') + ' · ' + m[2]],

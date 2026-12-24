@@ -22,7 +22,6 @@ import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyS
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
 import { StripScene, STRIP_SPAWN } from './world/strip/scene';
-import { routePoint } from './world/strip/routes';
 import { countBegun, countProgress, type ActiveEvent, type NetField } from './world/strip/events';
 import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
@@ -586,7 +585,7 @@ export function VanillaThreeScene() {
                   const s = (performance.now() - hiddenAt) / 1000, what = a?.net && driver ? afterAway(s) : 'drive';
                   if (what === 'withdraw') withdraw(); // (a browser may freeze the timer of a page it has put to sleep)
                   // on the grid the car still stands in its place; a drag runs on, as there is no way back onto its strip
-                  else if (what === 'rejoin' && a!.state === 'race' && a!.type !== 'drag') { respawn(strip!, driver!); say(t(getLang(), 'strip.away.back').replace('{s}', String(Math.round(s)))); }
+                  else if (what === 'rejoin' && a!.state === 'race' && a!.type !== 'drag') { respawn(strip!, driver!, 0); say(t(getLang(), 'strip.away.back').replace('{s}', String(Math.round(s)))); }
              }
         };
         window.addEventListener('blur', releaseAllKeys);
@@ -820,7 +819,8 @@ export function VanillaThreeScene() {
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
             remotePose: (pid, route) => remotes.get(pid)?.pose(serverNow(), route) ?? null,
             remoteQuiet: pid => remotes.get(pid)?.quiet(serverNow()) ?? null,
-            onOutrun: won => emitRun('finish_outrun', { won }),
+            // one won with no connection is not paid, and the driver is told (socket.io would send it before the join: enterRun)
+            onOutrun: won => { if (useGameStore.getState().socket?.connected) emitRun('finish_outrun', { won }); else if (won && !drivingPractice) say(t(getLang(), 'res.noEntry'), true); },
             // Night Tuner's near-miss cash is not ported (onNearMiss)
         });
         // a drag can blow the engine: it is fixed when the run is over (the event's cleanup does not touch the car)
@@ -959,16 +959,11 @@ export function VanillaThreeScene() {
             sendPlayerPos();
             return true;
         };
-        /** Night Tuner's respawn(): in a live event, back onto the route where you got to (a drag: nothing;
-         *  the countdown and a finished run: nothing, so R never throws a race or a win away); else onto the nearest road. */
-        const respawn = (S: StripScene, D: Driver) => {
-            const a = S.runner.active, V = D.V;
-            if (a) {
-                if (a.type === 'drag' || a.state !== 'race' || a.results) return;
-                const p = routePoint(a.route, a.pS);
-                D.place(p.x, p.z, Math.atan2(p.tx, p.tz));
-            } else { S.snap(V); mendEngine(); }
-            chase.reset(V);
+        /** Back on the road (R; `still` 0: after a while away, which cost its time already): in a live event where the race has got to
+         *  (EventRunner.putBack: nothing in a drag, the count or after the end, so R never throws a race or a win away), else onto the nearest road. */
+        const respawn = (S: StripScene, D: Driver, still?: number) => {
+            if (!S.runner.active) { S.snap(D.V); mendEngine(); } else if (!S.runner.putBack(still)) return;
+            chase.reset(D.V);
         };
         /** Our position to the server: in the Strip, the car's pose in the Strip's scene (world units, district 'strip'),
          *  which the server keeps apart from our town position (the gate spot), so Strip players see each other. */
@@ -1263,7 +1258,7 @@ export function VanillaThreeScene() {
                     if (E.laneL) S.runner.dragLane(-1);
                     if (E.laneR) S.runner.dragLane(1);
                     if (free && !visitor() && stripExit.isOnExit(V.x, V.z)) { prompt = '[Enter] BACK TO TOWN'; if (enter) leave = true; }
-                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) S.pressEnter(); }
+                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) S.pressEnter({ falseStart: getOptions().falseStart }); }
                 }
                 mapFwd = fwdK; mapBack = backK;
             } else if (!garageOpen) {

@@ -467,10 +467,10 @@ export class StripScene {
     const q = this.offered(); if (q) return 'Enter · Outrun ' + q.r.name;
     return '';
   }
-  /** Enter pressed while driving: start the event, take the portal or the way back, or start an outrun with the rival alongside. */
-  pressEnter(): boolean {
+  /** Enter pressed while driving: start the event (`o`: how), take the portal or the way back, or start an outrun with the rival alongside. */
+  pressEnter(o: { falseStart?: boolean } = {}): boolean {
     if (!this.entered || this.runner.active || this.outrun) return false;
-    const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) { void this.startEvent(ev); return true; }
+    const ev = nearEvent(this.PV, this.hudMarkers(), this.stage()); if (ev) { void this.startEvent(ev, o); return true; }
     const p = this.nearMarker('portal'); if (p) { void this.enterTrack(p.id); return true; }
     if (this.nearMarker('return')) { this.returnToHub(); return true; }
     const q = this.offered(); if (q) { const P = this.PV.P; this.outrun = startOutrun(q.r, playerTopMs(P), playerAccel(P), this.stage(), this.fx, { mu: P.mu, v: this.PV.u, route: q.route }); this.markOutrun(this.outrun); return true; }

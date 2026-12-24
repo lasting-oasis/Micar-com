@@ -2,10 +2,11 @@
    A pure state machine in metres: no THREE, no DOM. Banners, sounds, racer meshes, the checkpoint mark,
    the career stage and the style rating come in through `EventFx`. Racer meshes are opaque handles;
    the renderer places them from the AI / drag-car state. Payout is not here (server side, later). */
-import { clamp, makeVehicle, NO_INPUT, simStats, startVehicle, stepVehicle, type Input, type Params, type Vehicle } from '../physics';
+import { clamp, makeVehicle, NO_INPUT, resetVehicle, simStats, startVehicle, stepVehicle, type Input, type Params, type Vehicle } from '../physics';
 import { rnd } from '../random';
 import { CATS, PALETTE, STOCK_CFG, type CarCfg, type EventDef, type EventType, type VisualCfg } from '../data';
 import { STEP } from '../driver';
+import { fmtTime } from '../fmtTime';
 import { raceCapS, type FailWhy, type Outcome } from '../raceResult';
 import { outOfTouch } from './fieldRules';
 import { GRID_PLACES, gridPlace, type GridPlace } from './grid';
@@ -41,7 +42,7 @@ export type EventFx = {
 };
 
 /** `key`: the car in the race's timing ('me', 'r0'.., 'p:<pid>'); `best`: its best lap (s); `gap`: seconds to the leader (null: the leader, or not known) */
-export type Standing = { name: string; me?: boolean; /** a drag: when the car left, seconds from the green */ rt?: number | null; ft?: number | null; s?: number; score?: number; estimated?: boolean; key?: string; color?: string; best?: number | null; gap?: number | null; /** a person still racing whose browser has gone quiet (fieldRules.outOfTouch) */ lost?: boolean };
+export type Standing = { name: string; me?: boolean; /** a drag: when the car left, seconds from the green */ rt?: number | null; ft?: number | null; s?: number; score?: number; estimated?: boolean; /** a person who left the race */ out?: boolean; key?: string; color?: string; best?: number | null; gap?: number | null; /** a person still racing whose browser has gone quiet (fieldRules.outOfTouch) */ lost?: boolean };
 /** `remote`: a person in a challenge (`pid`), whose state comes from the network: never stepped, never estimated.
  *  `num`: their number (their grid place, 1 is pole); `quiet`: how long ago their newest pose was made (ms; the scene).
  *  `plan`: a computer driver's slide in a drift event (drift.ts). `px`, `pz`: where the last step left it (the line is checked from there). */
@@ -69,7 +70,9 @@ export type ActiveEvent = {
   gates: Gate[]; line: Gate | null;
   drift: DriftState;
   drag: { lane: number; trafficA: DragTraffic[]; ai: DragCar[]; dir: number; fwd: [number, number]; right: [number, number]; p0: { x: number; z: number } | null; perfSeen?: number; slip: Slip };
-  startX?: number; startZ?: number; lastB?: string; wrongShown?: boolean;
+  startX?: number; startZ?: number; startH?: number; lastB?: string; wrongShown?: boolean;
+  /** after R: the race time until which the car stands (0: it may go), and the second of it that is on the screen */
+  still: number; stillN: number;
   /** a challenge (the other cars are people), and its green light once the count has begun */
   net: NetField | null; go: number | null;
   /** a lap race's start lights: how many are on (null: a challenge still waiting for its green), seconds to the
@@ -103,12 +106,13 @@ const REACH = 45;
 const ACROSS = 200;
 /** Progress stops this far short of a gate that has not been crossed. */
 const HOLD = 1e-3;
+/** After R the car stands this long while the race runs, so that no reset is quicker than the brakes; and it is put this far short of the next gate (m), which it then drives through. */
+export const STILL_S = 3; const SHORT = 5;
 /** A crossing time, to the microsecond: a lane's rounding error never splits a tie. */
 const us = (t: number): number => Math.round(t * 1e6) / 1e6;
-/** What the runner calls out (English ids: world/words.ts has the words): how a run failed, a drag's marks, a split's time (41.32, 1:41.32). */
+/** What the runner calls out (English ids: world/words.ts has the words): how a run failed, a drag's marks. */
 export const FAIL_TXT: Record<FailWhy, string> = { engine: 'Engine blown', traffic: 'Crashed into traffic', foul: 'False start' };
 const MARK_TXT: Partial<Record<MarkId, string>> = { eighth: '1/8 mile', quarter: '1/4 mile' };
-const fmtS = (t: number): string => t >= 60 ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2);
 const AI_NAMES = ['Rico', 'Nadia', 'Vince', 'Tam', 'Lola', 'Jet', 'Suki', 'Bram'];
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
@@ -123,10 +127,11 @@ export function randomCfg(): CarCfg {
 export function playerTopMs(P: Params): number { return simStats(P).top / 3.6; }
 export function playerAccel(P: Params): number { const st = simStats(P); return st.t100 ? 100 / 3.6 / st.t100 : 3; }
 
+/** The order: by points or by time, then by the way come so far; whoever is out of the race stands behind everyone in it. */
 export function sortStandings<T extends Standing>(list: T[], type: EventType): T[] {
-  if (type === 'drift') list.sort((p, q) => (q.score ?? 0) - (p.score ?? 0));
-  else list.sort((p, q) => { const pf = p.ft == null ? Infinity : p.ft, qf = q.ft == null ? Infinity : q.ft; if (pf !== qf) return pf - qf; return (q.s || 0) - (p.s || 0); });
-  return list;
+  const out = (p: T) => p.out ? 1 : 0;
+  if (type === 'drift') return list.sort((p, q) => out(p) - out(q) || (q.score ?? 0) - (p.score ?? 0));
+  return list.sort((p, q) => { if (out(p) !== out(q)) return out(p) - out(q); const pf = p.ft == null ? Infinity : p.ft, qf = q.ft == null ? Infinity : q.ft; if (pf !== qf) return pf - qf; return (q.s || 0) - (p.s || 0); });
 }
 
 export class EventRunner {
@@ -143,7 +148,7 @@ export class EventRunner {
     if (this.active) this.cleanup();
     const route = routeFor(ev.id);
     const a: ActiveEvent = this.active = { ev, route, laps: ev.laps || 1, type: ev.type, state: 'count', t: 3.6, time: 0, racers: [], pS: 0, pMax: 0, pLap: 0, pCp: 1, wrong: 0, pFt: null, results: null, quick: !!opts.quick, retT: 0, fail: null, target: 0, outcome: null, why: null, gates: [], line: null,
-      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
+      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
     const net = a.net, within = (slot: number, n: number) => clamp(Math.floor(slot) || 0, 0, n - 1), laneOf = (slot: number) => NET_LANES[within(slot, 4)];
     a.target = route.loop ? route.len * a.laps : route.len;
     a.timing = usesLights(ev.type) ? new RaceTiming(route.len, route.loop) : null;
@@ -221,13 +226,14 @@ export class EventRunner {
   input(I: Input, _dt: number): Input {
     const a = this.active; if (!a) return I;
     if (a.state === 'count') { this.thr = I.fwd; return Object.assign({}, I, { steer: 0, hb: false, nos: false }); }
+    if (a.still) return Object.assign({}, I, { fwd: 0, back: 0, steer: 0, hb: false, nos: false });
     if (a.type === 'drag') { const S = a.drag.slip; if (S.rt == null && I.fwd > .1 && a.state === 'race') S.rt = us(a.time + this.tau); return Object.assign({}, I, { steer: 0, hb: false, manual: true }); }
     return a.type === 'streetx' && I.nos ? Object.assign({}, I, { nos: false }) : I; // Street X: no nitrous
   }
   /** After each physics step of the player's car; `hit`: the hardest contact in it, m/s. */
   postStep(dt: number, hit = 0): void {
     const a = this.active, PV = this.PV; if (!a) return;
-    if (a.state === 'count') { PV.u = PV.v = PV.w = PV.vx = PV.vz = 0; PV.x = a.startX != null ? a.startX : (a.startX = PV.x); PV.z = a.startZ != null ? a.startZ : (a.startZ = PV.z); return; }
+    if (a.state === 'count') { PV.u = PV.v = PV.w = PV.vx = PV.vz = 0; PV.x = a.startX != null ? a.startX : (a.startX = PV.x); PV.z = a.startZ != null ? a.startZ : (a.startZ = PV.z); a.startH ??= PV.h; return; }
     if (a.type === 'drag' && a.state === 'race') {
       const d = a.drag; PV.h = d.dir; PV.v = 0; PV.w = 0; PV.vx = d.fwd[0] * PV.u; PV.vz = d.fwd[1] * PV.u;
       const lat = this.dragLat(), tgt = DRAG_LANES[d.lane]; const nl = lat + clamp(tgt - lat, -7 * dt, 7 * dt); PV.x += d.right[0] * (nl - lat); PV.z += d.right[1] * (nl - lat);
@@ -243,7 +249,23 @@ export class EventRunner {
     return a.pLap * r.len + (a.pCp < r.cps.length ? r.cps[a.pCp] : r.len);
   }
   private home(): boolean { const a = this.active!; return a.pLap >= (a.route.loop ? a.laps : 1); }
-  /** The car's path since it was last seen, against the gates in their order: only the next one counts. (A car put back on the road, R, is put where its progress is: behind the gate it has not crossed.) */
+  /** R, or back at the wheel after a while away: the car stands on the road where the race has got to, short of the gate it has not driven through (before the start line: on its own grid place), and
+   *  stays there for `still` seconds of the race. Whether there was anything to put back: not in the count, a drag, after the end, or while it stands already. */
+  putBack(still = STILL_S): boolean {
+    const a = this.active, V = this.PV; if (!a || a.type === 'drag' || a.state !== 'race' || a.still) return false;
+    const s = Math.min(a.pS, this.gateS() - SHORT), p = routePoint(a.route, s);
+    if (s <= 0 && a.startX != null) resetVehicle(V, a.startX, a.startZ!, a.startH!); else resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz));
+    a.pS = a.pMax = this.sx = s; this.at.x = V.x; this.at.z = V.z; a.wrong = 0; a.wrongShown = false; // (it did not drive there)
+    if (a.type === 'drift') this.loseChain();
+    a.still = still && a.time + still; a.stillN = 0; if (still) this.countStill();
+    return true;
+  }
+  /** The seconds the car still stands, on the screen. */
+  private countStill(): void {
+    const a = this.active!, n = Math.max(0, Math.ceil(a.still - a.time - 1e-6)); if (n === a.stillN) return;
+    a.stillN = n; if (!n) a.still = 0; this.fx.banner(n ? 'Back on the road · ' + n : '', false, true);
+  }
+  /** The car's path since it was last seen, against the gates in their order: only the next one counts. */
   private sweep(dt: number, hit: number): void {
     const a = this.active!, p = this.at, { x, z } = this.PV;
     if (a.type === 'drag') { const s0 = this.dragS(p.x, p.z), s1 = this.dragS(x, z); for (const k of a.drag.slip.marks) if (s0 < k.m && s1 >= k.m && k.t == null) this.hits.push({ s: k.m, tau: this.tau + (k.m - s0) / (s1 - s0) * dt, lap: false, mark: k }); }
@@ -262,7 +284,7 @@ export class EventRunner {
   /** The gates crossed since the last update, on the race clock; the time of the finish when one of them was it. */
   private crossed(dt: number, t0: number): number | null {
     const a = this.active!, H = this.hits;
-    if (this.tau === 0) this.sweep(dt, this.PV.hit); // moved without a step (a test)
+    if (this.tau === 0 && !(a.type === 'drag' && this.PV.blown)) this.sweep(dt, this.PV.hit); // moved without a step (a test); an engine that went in the last step ends its run short of the line
     let end: number | null = null;
     for (const h of H) {
       const t = us(Math.max(t0, a.time - (this.tau - h.tau)));
@@ -297,7 +319,7 @@ export class EventRunner {
     if (a.state === 'race') {
       // a challenge is timed on the wall clock from the shared green light: a pause or a slow frame costs real time
       const t0 = a.time, cap = a.net ? Infinity : raceCapS(a.target); a.time = a.net && a.go != null ? (a.net.now() - this.lag - a.go) / 1000 : a.time + dt; // a challenge is closed by its room, not by a cap here
-      a.trace?.step(a.time, this.PV.x, this.PV.z, this.PV.h);
+      a.trace?.step(a.time, this.PV.x, this.PV.z, this.PV.h); if (a.still) this.countStill();
       const end = this.crossed(dt, t0); if ((end ?? a.time) > cap) return this.finish('timedOut', null);
       if (a.type === 'drag') this.updateDrag(dt, end); else this.updateRace(dt, end); return;
     }
@@ -325,13 +347,15 @@ export class EventRunner {
   /** `end`: when the player crossed the finish, if they did in this step. The others are moved up to the same instant first, so a photo finish is in crossing order. */
   private updateRace(dt: number, end: number | null): void {
     const a = this.active!, fx = this.fx;
-    // progress never runs past a gate that has not been crossed: sectors, standings and R all stay behind it
+    // progress never runs past a gate that has not been crossed: sectors, standings and R all stay behind it. A place read across a gap beyond one moves
+    // nothing: a short cut over the grass leaves it where the road was left, and R puts the car there and not at the gate
     const next = end != null ? a.target : this.gateS(), raw = this.along(dt);
-    a.pS = Math.min(raw, next - HOLD); this.sx = raw;
+    if (raw <= next || raw - a.pS <= REACH) a.pS = Math.min(raw, next - HOLD);
+    this.sx = raw;
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;
     this.callSplit();
-    const missed = raw - next > 14; a.wrong = missed || a.pMax - a.pS > 14 ? a.wrong + dt : 0; // past a gate it went round, or going back
+    const missed = raw - next > 14; a.wrong = missed || (a.pMax - a.pS > 14 && this.goingBack()) ? a.wrong + dt : 0; // past a gate it went round, or on the way back
     if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner(missed ? 'Checkpoint missed' : 'Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
     // racers
     for (const R of a.racers) {
@@ -346,11 +370,16 @@ export class EventRunner {
     if (!a.net) separateAIs(a.racers);
     if (end != null) this.finish('finished', end);
   }
+  /** Whether the car is driving back along the route, or stands facing that way: one that has turned round again is told no more. */
+  private goingBack(): boolean {
+    const { vx, vz, h } = this.PV, p = routePoint(this.active!.route, this.active!.pS), v = vx * p.tx + vz * p.tz;
+    return Math.abs(v) > 1 ? v < 0 : Math.sin(h) * p.tx + Math.cos(h) * p.tz < 0;
+  }
   /** A sprint's splits are called as they come, with the gap to the best rival so far. */
   private callSplit(): void {
     const a = this.active!, T = a.timing, k = a.split + 1, mine = a.route.loop || k >= SECTORS ? null : T?.split('me', k) ?? null; if (!T || mine == null) return;
     a.split = k; const rival = Math.min(...a.racers.map(R => T.split(R.key ?? '', k) ?? Infinity));
-    this.fx.banner('Split ' + k + ' · ' + fmtS(mine) + (rival < Infinity ? ' · ' + (mine >= rival ? '+' : '-') + Math.abs(mine - rival).toFixed(2) : ''));
+    this.fx.banner('Split ' + k + ' · ' + fmtTime(mine) + (rival < Infinity ? ' · ' + (mine >= rival ? '+' : '-') + Math.abs(mine - rival).toFixed(2) : ''));
   }
   /** The people in a challenge were just placed from the network: how far they have come goes into the timing, as of now. */
   people(): void {
@@ -383,9 +412,11 @@ export class EventRunner {
   private slide(dt: number, hit: number): void {
     const a = this.active!, PV = this.PV, D = a.drift, fx = this.fx, { s } = routeProgress(a.route, PV.x, PV.z, a.pS, 6), p = routePoint(a.route, s);
     const what = stepDrift(D, { s, u: PV.u, vs: PV.vx * p.tx + PV.vz * p.tz, beta: PV.beta, hit, moved: Math.hypot(PV.vx, PV.vz) * dt }, dt);
-    if (what === 'crash') { fx.banner('Crash: drift lost', true); fx.sfx('no'); }
-    else if (what === 'bank' && D.lastBank) { fx.sfx('ok'); fx.banner('+' + D.lastBank.toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : '')); }
+    if (what === 'crash') { this.loseChain(); fx.banner('Crash: drift lost', true); fx.sfx('no'); }
+    else if (what === 'bank' && D.lastBank) { fx.sfx('ok'); fx.banner('+' + D.lastBank.toLocaleString('en-US') + (D.lastMult > 1 ? '  x' + D.lastMult : '')); }
   }
+  /** The chain that is on is worth nothing (a wall, R), nor is it in the sectors it was counted into on the way. */
+  private loseChain(): void { const { drift: D, splits } = this.active!; D.cur = 0; D.mult = 1; D.dT = 0; splits.lose(D.score); }
   private updateDrag(dt: number, end: number | null): void {
     const a = this.active!, d = a.drag, PV = this.PV, fx = this.fx, p0 = d.p0!;
     const s = this.dragS(PV.x, PV.z); a.pS = s;
@@ -409,10 +440,10 @@ export class EventRunner {
   }
 
   standings(): Standing[] {
-    const a = this.active; if (!a) return []; let list: Standing[];
-    if (a.type === 'drag') list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, rt: a.drag.slip.rt }, ...a.drag.ai.map(o => ({ name: o.name, ft: o.ft, s: o.s, estimated: o.estimated, rt: o.rt })), ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s }))];
-    else if (a.type === 'drift') list = [{ name: 'You', me: true, score: Math.round(a.drift.score + a.drift.cur * a.drift.mult) }, ...a.racers.map(r => ({ name: r.name, score: Math.round(r.score) }))];
-    else list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, key: 'me' }, ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s, estimated: r.estimated, key: r.key, color: r.color, lost: outOfTouch(r.quiet, r.done) }))];
+    const a = this.active; if (!a) return []; let list: Standing[]; const gone = (r: { done: boolean; ft: number | null }) => r.done && r.ft == null ? { out: true } : {}; // a person who left the race
+    if (a.type === 'drag') list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, rt: a.drag.slip.rt }, ...a.drag.ai.map(o => ({ name: o.name, ft: o.ft, s: o.s, estimated: o.estimated, rt: o.rt })), ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s, ...gone(r) }))];
+    else if (a.type === 'drift') list = [{ name: 'You', me: true, score: Math.round(a.drift.score + a.drift.cur * a.drift.mult) }, ...a.racers.map(r => ({ name: r.name, score: Math.round(r.score), ...gone(r) }))];
+    else list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, key: 'me' }, ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s, estimated: r.estimated, key: r.key, color: r.color, lost: outOfTouch(r.quiet, r.done), ...gone(r) }))];
     const sorted = sortStandings(list, a.type); if (a.outcome && a.outcome !== 'finished') sorted.push(...sorted.splice(sorted.findIndex(p => p.me), 1)); // a run without a finish is behind everyone
     return a.timing ? withTiming(sorted, a.timing, a.time) : sorted;
   }

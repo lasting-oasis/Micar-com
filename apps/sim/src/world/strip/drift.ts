@@ -8,8 +8,8 @@ import { routePoint, type Route } from './routes';
 /** The scoring rule's version, part of every record's stamp (world/rules.ts): one up when a number below changes. */
 export const DRIFT_RULES = 1;
 export type DriftState = {
-  /** points of the chain that is on, before its multiplier; banked points; the multiplier; seconds slid in this chain; seconds since; the last chain's worth */
-  cur: number; score: number; mult: number; dT: number; idle: number; lastBank: number;
+  /** points of the chain that is on, before its multiplier; banked points; the multiplier; seconds slid in this chain; seconds since; the last chain's worth, and its multiplier */
+  cur: number; score: number; mult: number; dT: number; idle: number; lastBank: number; lastMult: number;
   /** the furthest the car has been along the route, m; seconds since it last got further */
   far: number; stall: number;
 };
@@ -18,14 +18,14 @@ export type DriftSample = { s: number; u: number; vs: number; beta: number; hit:
 
 /** points for a metre gained at an angle of 1 rad; the least speed along the route (25 km/h) and the angles that count, rad */
 const RATE = 12.24, MIN_V = 25 / 3.6, MIN_ANG = .17, MAX_ANG = 1;
-/** seconds without a slide after which a chain is banked, and its multiplier is gone; seconds of sliding for one more on it, and the most */
-const HOLD = .7, COOL = 3, GROW = 2.5, MAX_MULT = 6;
+/** seconds without a slide after which a chain is banked, and its multiplier with it; seconds of sliding for one more on it, and the most */
+const HOLD = .7, GROW = 2.5, MAX_MULT = 6;
 /** contact (m/s) that earns nothing while it lasts, and that loses the chain; seconds without getting further after which the slide is over */
 const TOUCH = .5, CRASH = 4, STALL = .15;
 
-export const freshDrift = (s = 0): DriftState => ({ cur: 0, score: 0, mult: 1, dT: 0, idle: 0, lastBank: 0, far: Math.max(0, s), stall: 0 });
+export const freshDrift = (s = 0): DriftState => ({ cur: 0, score: 0, mult: 1, dT: 0, idle: 0, lastBank: 0, lastMult: 1, far: Math.max(0, s), stall: 0 });
 /** The chain into the score; returns what it was worth. */
-export function bankDrift(D: DriftState): number { const b = Math.round(D.cur * D.mult); D.score += b; if (b) D.lastBank = b; D.cur = 0; D.dT = 0; return b; }
+export function bankDrift(D: DriftState): number { const b = Math.round(D.cur * D.mult); D.score += b; if (b) { D.lastBank = b; D.lastMult = D.mult; } D.cur = 0; D.dT = 0; D.mult = 1; return b; }
 export function stepDrift(D: DriftState, p: DriftSample, dt: number): 'bank' | 'crash' | null {
   // new ground only, and no more of it than was driven: a place read further on (a short cut, a reset) is not a slide
   const gain = Math.max(0, Math.min(p.s - D.far, 1.5 * p.moved + .5)); if (p.s > D.far) D.far = p.s;
@@ -33,7 +33,7 @@ export function stepDrift(D: DriftState, p: DriftSample, dt: number): 'bank' | '
   if (p.hit > CRASH) { const had = D.cur > 0; D.cur = 0; D.mult = 1; D.dT = 0; return had ? 'crash' : null; }
   const ang = Math.abs(p.beta);
   if (p.u > 0 && p.vs > MIN_V && ang > MIN_ANG && p.hit <= TOUCH && D.stall < STALL) { D.cur += RATE * Math.min(ang, MAX_ANG) * gain; D.dT += dt; D.idle = 0; D.mult = 1 + Math.min(MAX_MULT - 1, Math.floor(D.dT / GROW)); return null; }
-  D.idle += dt; if (D.idle > COOL) D.mult = 1;
+  D.idle += dt;
   return D.idle > HOLD && D.cur > 0 && bankDrift(D) >= 0 ? 'bank' : null;
 }
 /** The most a run can score: every metre at the best angle under the highest multiplier (and the step's half metre). */

@@ -79,6 +79,12 @@ describe('a drag: false starts', () => {
     r.start(ev('royal_drag'), { falseStart: true, net: { slot: 0, others: [], goAt: () => null, now: () => 0 } }); expect(r.active!.falseStart).toBe(false);
     r.start(ev('harbour_gp'), { falseStart: true }); expect(r.active!.falseStart).toBe(false);
   });
+  it('an engine that goes in the very step that reaches the line is a blown engine, and no finish', () => {
+    const at = (blown: boolean) => { const d = new Driver(FLEET_SPECS.ronin, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), r = new EventRunner(d.V, [], stub(), () => d.V.P); r.start(ev('royal_drag'), { slot: 1 }); const a = r.active!; while (a.state === 'count') { r.postStep(STEP); r.update(STEP); }
+      const { fwd, p0 } = a.drag, go = (s: number, over = 0) => { d.V.x = p0!.x + fwd[0] * s + a.drag.right[0] * -2; d.V.z = p0!.z + fwd[1] * s + a.drag.right[1] * -2; d.V.u = 50; d.V.overRev = over; r.postStep(STEP); r.update(STEP); };
+      for (let s = 0; s < a.route.len - .2; s += 50 * STEP) go(s); expect(a.state).toBe('race'); go(a.route.len + .2, blown ? 1.6 : 0); return [a.state, a.outcome, a.pFt !== null]; };
+    expect(at(false)).toEqual(['done', 'finished', true]); expect(at(true)).toEqual(['done', 'failed', false]);
+  });
   it('the line and a blown engine are told apart by the tick, whatever the frame rate', () => {
     const got = [30, 60, 120].map(fps => { const q = drag('royal_drag', 'ronin', 1, fps, { hold: true }); return [q.res.outcome, q.res.why, q.a.pFt]; });
     for (const g of got) expect(g).toEqual(got[0]); expect(got[0].slice(0, 2)).toEqual(['failed', 'engine']);

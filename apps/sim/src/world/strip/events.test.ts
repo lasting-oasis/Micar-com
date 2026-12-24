@@ -320,6 +320,11 @@ describe('a challenge: the other cars are people', () => {
     r.remoteDone('nobody', 1);
     expect(r.standings().map(p => [p.name, p.ft ?? null])).toEqual([['Ana', 31.2], ['You', null], ['Bo', null]]);
   });
+  it('someone who is out has no place: the leader who quits is behind everyone, in a drift with all their points', () => {
+    const r = racing(sprint), [ana, bo] = people(r); ana.s = 900; bo.s = 40; r.active!.pS = 300; expect(r.standings().map(p => p.name)).toEqual(['Ana', 'You', 'Bo']);
+    r.remoteDone('p2', null); expect(r.standings().map(p => p.name)).toEqual(['You', 'Bo', 'Ana']);
+    const d = racing(EVENTS.find(e => e.type === 'drift')!), [eva] = people(d); eva.score = 9000; d.active!.drift.score = 500; expect(d.standings()[0].name).toBe('Eva'.replace('Eva', eva.name!)); d.remoteDone(eva.pid!, null); expect(d.standings().at(-1)!.name).toBe(eva.name); expect(d.standings()[0].name).toBe('You');
+  });
   it("a drag's standings list the people", () => {
     const r = racing(drag);
     expect(r.standings().map(p => p.name).sort()).toEqual(['Ana', 'Bo', 'You']);

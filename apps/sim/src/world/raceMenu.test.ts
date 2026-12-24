@@ -3,7 +3,8 @@ import tracksJson from './strip/tracks.json';
 import maps from './strip/circuitMaps.json';
 import { EVENTS, freshStrip, STAGE_REP, type StripRecord } from './data';
 import { stampNow } from './rules';
-import { CIRCUITS, bestView, quickBests, circuitView, eventViews, firstCircuit, fmtTime, labelRadiusPx, menuKey, menuKeydown, racesAllowed, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuState, type RacesGate } from './raceMenu';
+import { fmtTime } from './fmtTime';
+import { CIRCUITS, bestView, quickBests, circuitView, eventViews, firstCircuit, labelRadiusPx, menuKey, menuKeydown, racesAllowed, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuState, type RacesGate } from './raceMenu';
 
 const M = maps as unknown as CircuitMaps;
 const rec = (o: Partial<StripRecord> = {}): StripRecord => ({ ...freshStrip(), ...o });

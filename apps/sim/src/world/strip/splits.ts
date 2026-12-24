@@ -28,6 +28,8 @@ export class Splits {
     for (let c = this.cuts[had]; c && c.s <= s; c = this.cuts[this.at.length]) this.at.push(this.v + (v - this.v) * (s > this.s ? Math.max(0, Math.min(1, (c.s - this.s) / (s - this.s))) : 1));
     this.s = s; this.v = v; return this.at.length - had;
   }
+  /** Points that were counted are lost again (a drift's chain): nothing up to here is worth more than `v`. */
+  lose(v: number): void { this.at.forEach((p, i) => { this.at[i] = Math.min(p, v); }); this.v = Math.min(this.v, v); }
   /** The run is home with the result `v`, which is what the last cut says. */
   home(v: number): void { this.step(Math.max(this.s, this.cuts[this.cuts.length - 1].s), v); this.at[this.cuts.length - 1] = v; }
   /** The three sectors; null until the run is home. */

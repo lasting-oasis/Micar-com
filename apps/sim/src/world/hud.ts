@@ -14,6 +14,7 @@ import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
 import { HUD_TXT, drawDash, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
 import { cueY, dashBox, infoX, mirrored, outrunBox, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
+import { fmtTime } from './fmtTime';
 import { bendCue, type BendCue } from './strip/bends';
 import { drawLabels, type Label } from './raceLabels';
 
@@ -91,7 +92,7 @@ export const spdNum = (kmh: number, units: 'kmh' | 'mph'): number => Math.round(
 export const spdUnit = (units: 'kmh' | 'mph'): string => units === 'mph' ? 'MPH' : 'KM/H';
 export const distStr = (m: number, units: 'kmh' | 'mph'): string => units === 'mph' ? Math.round(m * 3.281) + ' ft' : Math.round(m) + ' m';
 export const moneyStr = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
-export const fmtT = (s: number | null | undefined): string => { if (s == null || !isFinite(s)) return '--'; const m = Math.floor(s / 60), r = s - m * 60; return m ? m + ':' + r.toFixed(2).padStart(5, '0') : r.toFixed(2); };
+export const fmtT = (s: number | null | undefined): string => s == null || !isFinite(s) ? '--' : fmtTime(s);
 /** Night Tuner cleared the GPS inside 14 m of its target; the HUD does not mutate state, so the caller checks this. */
 export const gpsReached = (PV: Vehicle, gps: HudGps): boolean => Math.hypot(PV.x - gps.target[0], PV.z - gps.target[1]) < 14;
 

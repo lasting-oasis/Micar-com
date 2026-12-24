@@ -205,6 +205,14 @@ describe('StripScene', () => {
     S.dispose();
   });
 
+  it("pressEnter at a drag's marker starts it as the options say: with false starts called, or not", async () => {
+    for (const falseStart of [true, false]) {
+      const { S, PV, car } = setup({ stage: () => 5 }); S.enter(PV, car); await S.enterTrack('monza');
+      const m = S.markers.find(x => x.id === 'royal_drag')!; resetVehicle(PV, m.x, m.z, 0); expect(S.pressEnter({ falseStart })).toBe(true);
+      expect(S.runner.active).toMatchObject({ type: 'drag', falseStart }); S.dispose();
+    }
+  });
+
   it('returning during a live event abandons it and restores the hub walls', async () => {
     let quits = 0;
     const { S, PV, car } = setup({ onEventQuit: () => { quits++; } }); S.enter(PV, car);

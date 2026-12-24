@@ -36,6 +36,12 @@ describe('an outrun', () => {
       expect([chase(rival(s, d), 36, 34)].map(q => [q.r, q.o.why])).toEqual([['won', 'finish']]); expect([chase(rival(s, d), 34, 36)].map(q => [q.r, q.o.why])).toEqual([['lost', 'finish']]); expect(chase(rival(s, d), 32, 45).r).toBe('lost');
     }
   });
+  it('both over the finish in the same step: the one ahead has it', () => {
+    for (const [ahead, how] of [[.2, 'won'], [-.2, 'lost']] as const) {
+      const A = rival(300), o = startOutrun(A, 60, 5, 1), V = { x: 0, z: 0, vx: 0, vz: 0 }, at = (mine: number, theirs: number) => { const p = routePoint(o.route, mine), q = routePoint(o.route, theirs); V.vx = (p.x - V.x) / DT; V.vz = (p.z - V.z) / DT; V.x = p.x; V.z = p.z; A.x = q.x; A.z = q.z; A.s = theirs; return updateOutrun(o, V, DT); };
+      V.x = A.x; V.z = A.z; for (let s = A.s; s < o.finish - .5; s += .5) at(s, s); expect(at(o.finish + .2 + Math.max(0, ahead), o.finish + .2 + Math.max(0, -ahead)), String(ahead)).toBe(how); expect(o.why).toBe('finish');
+    }
+  });
   it('is not won by a short cut: what it saved is taken off the lead', () => {
     const A = rival(0), o = startOutrun(A, 60, 5, 1), v = 40, V = { x: 0, z: 0, vx: 0, vz: 0 }, at = (s: number) => routePoint(o.route, s); let theirs = A.s, mine = A.s, r = 'run';
     const go = (x: number, z: number) => { V.vx = (x - V.x) / DT; V.vz = (z - V.z) / DT; V.x = x; V.z = z; theirs += v * DT; const q = at(theirs); A.x = q.x; A.z = q.z; A.s = theirs; r = updateOutrun(o, V, DT); };

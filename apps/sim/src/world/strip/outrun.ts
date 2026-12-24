@@ -60,7 +60,7 @@ export function updateOutrun(o: Outrun, PV: { x: number; z: number; vx: number; 
   const mine = o.at! - o.cut, theirs = o.A.s; o.gap = mine - theirs;
   const end = (won: boolean, why: NonNullable<Outrun['why']>) => { o.state = 'done'; o.why = why; fx?.banner(won ? 'Outrun won' : why === 'route' ? 'Outrun lost: off the route' : 'Outrun lost', !won); fx?.sfx(won ? 'finish' : 'no'); return won ? 'won' as const : 'lost' as const; };
   if (o.off === 0 && o.gap >= OUTRUN.LEAD) return end(true, 'lead');
-  if (o.off === 0 && mine >= o.finish && theirs < o.finish) return end(true, 'finish');
+  if (o.off === 0 && mine >= o.finish && (theirs < o.finish || o.gap > 0)) return end(true, 'finish'); // (both in one step: the one ahead was first)
   if (o.gap <= -OUTRUN.LEAD) return end(false, 'lead');
   if (theirs >= o.finish) return end(false, 'finish');
   if (o.off >= OUTRUN.OFF_S) return end(false, 'route');

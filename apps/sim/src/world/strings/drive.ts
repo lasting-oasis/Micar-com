@@ -26,6 +26,7 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'msg.go': { en: 'GO', es: '¡YA!' },
   'msg.lap': { en: 'Lap {n}', es: 'Vuelta {n}' },
   'msg.wrongWay': { en: 'Wrong way', es: 'Sentido contrario' },
+  'msg.backOn': { en: 'Back on the road', es: 'De vuelta en la pista' },
   'msg.missedCp': { en: 'Checkpoint missed', es: 'Punto de control omitido' },
   'msg.finish': { en: 'Finish', es: 'Meta' },
   'msg.outOfTime': { en: 'Out of time', es: 'Se acabó el tiempo' },

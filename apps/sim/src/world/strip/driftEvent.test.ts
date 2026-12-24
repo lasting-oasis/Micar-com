@@ -39,6 +39,11 @@ describe('a drift event', () => {
   it('a crash loses the chain, with the contact of the very step', () => {
     const r = runner(); r.start(ev); toGreen(r); let s = r.active!.pS; for (let i = 0; i < 120; i++) { s += 18 * STEP; put(r, s, 18, .5); r.postStep(STEP); } expect(r.active!.drift.cur).toBeGreaterThan(0); r.postStep(STEP, 6); expect(r.active!.drift.cur).toBe(0); expect(r.log.banners.at(-1)).toBe('Crash: drift lost');
   });
+  it('a chain lost in a crash is lost in the sectors too: none of them is worth less than nothing', () => {
+    const r = runner(); r.start(ev, { slot: 0 }); toGreen(r); const a = r.active!, cut = a.splits.cuts[0].s; let s = a.pS; const go = (to: number, b = .5) => { for (; s < to; s += 18 * STEP) { put(r, s, 18, b); r.postStep(STEP); r.update(STEP); } };
+    go(cut + 30); expect(a.splits.at[0]).toBeGreaterThan(500); r.postStep(STEP, 6); r.update(STEP); expect(a.splits.at[0]).toBe(a.drift.score); go(a.route.len + 5); r.update(1.5);
+    const { sec } = r.results()!.run!; expect(Math.min(...sec)).toBeGreaterThanOrEqual(0); expect(sec.reduce((x, y) => x + y)).toBeCloseTo(a.drift.score, 6);
+  });
   it('leaves its splits, in points, and its trace', () => {
     const r = runner(); r.start(ev, { slot: 2 }); toGreen(r); const a = drive(r, 2), res = (r.update(1.5), r.results()!); expect(a.state).toBe('done'); expect(res.run!.slot).toBe(2); expect(res.run!.sec.reduce((x, y) => x + y)).toBeCloseTo(res.score, 6); expect(res.run!.cuts.at(-1)).toBe(res.score); expect(res.run!.g!.length).toBeGreaterThan(100);
   });

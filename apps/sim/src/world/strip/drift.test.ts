@@ -28,9 +28,9 @@ describe('drift points', () => {
   it('no more ground than was driven: a cut or a reset that lands further on is not a slide', () => {
     const D = freshDrift(0); stepDrift(D, at(40, { moved: V * DT }), DT); expect(D.cur).toBeLessThan(12.24 * B * (1.5 * V * DT + .5) + 1e-9); expect(D.far).toBe(40);
   });
-  it('a chain waits .7 s, then is banked; its multiplier goes after 3 s', () => {
+  it('a chain waits .7 s, then is banked, and its multiplier with it', () => {
     const D = freshDrift(0); let s = slide(D, 2.6); const straight = (sec: number) => { let got: string | null = null; for (let i = 0; i < Math.round(sec / DT); i++) { s += V * DT; got = stepDrift(D, at(s, { beta: 0 }), DT) ?? got; } return got; };
-    expect(straight(.65)).toBeNull(); expect(D.score).toBe(0); expect(straight(.1)).toBe('bank'); expect(D.score).toBe(D.lastBank); expect(D.mult).toBe(2); straight(2.4); expect(D.mult).toBe(1);
+    expect(straight(.65)).toBeNull(); expect(D.score).toBe(0); expect(straight(.1)).toBe('bank'); expect(D.score).toBe(D.lastBank); expect([D.lastMult, D.mult]).toEqual([2, 1]); slide(D, .1, {}, s); expect(D.mult).toBe(1);
   });
   it('a crash loses the chain and not what is banked; a car that leans on a wall earns nothing', () => {
     const D = freshDrift(0); slide(D, 1); D.score = 500; expect(stepDrift(D, at(D.far + .1, { hit: 5 }), DT)).toBe('crash'); expect([D.cur, D.mult, D.score]).toEqual([0, 1, 500]);

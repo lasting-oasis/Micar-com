@@ -7,6 +7,7 @@ import type { TrackId } from './strip/district';
 import { awardFor, raceQuote } from './prizes';
 import { t, type Lang } from '../i18n';
 import { bestsFor } from './bests';
+import { fmtTime } from './fmtTime';
 import { stampNow } from './rules';
 
 /** src/world/strip/circuitMaps.json (tools/blender/circuit_maps.py): outlines in game metres, from the start line */
@@ -46,12 +47,6 @@ const INDEX = tracksJson.tracks as unknown as { id: string; lenM: number; events
 export const eventsOf = (id: TrackId): EventDef[] => EVENTS.filter(e => e.track === id);
 const locked = (ev: EventDef, rec: StripRecord) => ev.stage > stageOf(rec.rep);
 
-/** a time in seconds as the race HUD and the results card show it: m:ss.hh from a minute, else seconds to the
- *  hundredth; rounded once to the hundredth, so 119.997 reads 2:00.00 (never 1:60.00) */
-export const fmtTime = (s: number): string => {
-  const c = Math.round(s * 100), m = Math.floor(c / 6000), r = (c - m * 6000) / 100;
-  return m ? `${m}:${r.toFixed(2).padStart(5, '0')}` : r.toFixed(2);
-};
 const dist = (m: number, units: Units): string => units === 'mph' ? (m / 1609.344).toFixed(1) + ' mi' : (m / 1000).toFixed(1) + ' km';
 const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 

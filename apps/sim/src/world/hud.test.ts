@@ -231,7 +231,7 @@ describe('Hud', () => {
     const s = state(); s.PV.x = 305; s.PV.z = 300;
     expect(gpsReached(s.PV, { label: '', target: [300, 300], path: [] })).toBe(true);
     expect(gpsReached(s.PV, { label: '', target: [400, 300], path: [] })).toBe(false);
-    expect(fmtT(65.5)).toBe('1:05.50'); expect(fmtT(null)).toBe('--');
+    expect(fmtT(65.5)).toBe('1:05.50'); expect(fmtT(119.996)).toBe('2:00.00'); expect(fmtT(59.996)).toBe('1:00.00'); expect(fmtT(59.994)).toBe('59.99'); expect(fmtT(null)).toBe('--');
   });
 });
 

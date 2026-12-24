@@ -19,7 +19,7 @@ describe('the driving layer speaks both languages', () => {
   it('every line said in the code has its own Spanish', () => {
     const L = literals(); expect(L.length).toBeGreaterThan(12); expect(L).toContain('Wrong way');
     for (const x of L) { // (a line with a number in it is below)
-      if (/^(Lap|Split|Outrun: get|Rental returned|\+)/.test(x)) continue; expect(say('en', x).toLowerCase(), x).toBe(x.toLowerCase()); expect(say('es', x), x).not.toBe(say('en', x)); }
+      if (/^(Lap|Split|Outrun: get|Rental returned|Back on the road|\+)/.test(x)) continue; expect(say('en', x).toLowerCase(), x).toBe(x.toLowerCase()); expect(say('es', x), x).not.toBe(say('en', x)); }
   });
   it('lines with a number or a name in them', () => {
     expect(say('es', 'Lap 2/3')).toBe('Vuelta 2/3'); expect(say('en', 'Lap 2/3')).toBe('Lap 2/3'); expect(say('es', 'Rental returned — $1,240 on hand')).toBe('Auto devuelto: tiene $1,240'); expect(say('en', 'Rental returned — $1,240 on hand')).toBe('Rental returned — $1,240 on hand');
@@ -27,7 +27,7 @@ describe('the driving layer speaks both languages', () => {
   });
   it("the runner's lines, the splits and the outrun's", () => {
     const es: Record<string, string> = { GO: '¡YA!', Finish: 'Meta', 'Out of time': 'Se acabó el tiempo', 'False start': 'Salida en falso', 'Wrong way': 'Sentido contrario', 'Checkpoint missed': 'Punto de control omitido', 'Engine blown': 'Motor averiado',
-      'Split 1 · 41.32 · +0.84': 'Parcial 1 · 41.32 · +0.84', 'Split 2 · 1:41.32': 'Parcial 2 · 1:41.32', '1/8 mile · 9.72': '1/8 de milla · 9.72', '1/4 mile · 14.80': '1/4 de milla · 14.80', 'Perfect shift': 'Cambio perfecto',
+      'Split 1 · 41.32 · +0.84': 'Parcial 1 · 41.32 · +0.84', 'Split 2 · 1:41.32': 'Parcial 2 · 1:41.32', '1/8 mile · 9.72': '1/8 de milla · 9.72', '1/4 mile · 14.80': '1/4 de milla · 14.80', 'Perfect shift': 'Cambio perfecto', 'Back on the road · 3': 'De vuelta en la pista · 3',
       'Outrun: get 300 m ahead': 'Persecución: saque 300 m de ventaja', 'Outrun won': 'Persecución ganada', 'Outrun lost': 'Persecución perdida', 'Outrun lost: off the route': 'Persecución perdida: fuera de la ruta' };
     for (const [en, x] of Object.entries(es)) { expect(say('es', en)).toBe(x); expect(say('en', en)).toBe(en); }
   });

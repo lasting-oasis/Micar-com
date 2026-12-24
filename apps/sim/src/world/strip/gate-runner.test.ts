@@ -5,7 +5,7 @@ import { HOLD_MAX_S, soloCountLen } from './lights';
 import { buildRoute, routePoint, routeProgress, type Pt } from './routes';
 import { registerTrack, routeFor, TRACKS, type TrackData } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
-import { makeVehicle, carParams, resetVehicle, NO_INPUT } from '../physics';
+import { makeVehicle, carParams, NO_INPUT } from '../physics';
 import { STEP } from '../driver';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
 
@@ -90,7 +90,7 @@ describe('gates in a race', () => {
       for (let k = 1; k <= 30; k++) { put(r, p.x + (q.x - p.x) * k / 30, p.z + (q.z - p.z) * k / 30, U); r.update(DT); }              // 140 m of road in a second
       go(2075, 2110); expect(log.banners).not.toContain('Wrong way');                                                               // on down the other leg, the right way
       if (off) { expect(a.pS + off).toBeCloseTo(2110, 0); go(2110, off + a.route.len + 1); expect(a).toMatchObject({ state: 'done', outcome: 'finished' }); continue; }
-      expect(a.pCp).toBe(cp); expect(a.pS).toBeCloseTo(2000, 2); expect(log.banners).toContain('Checkpoint missed');
+      expect(a.pCp).toBe(cp); expect(a.pS).toBeGreaterThan(1925); expect(a.pS).toBeLessThan(1940); expect(log.banners).toContain('Checkpoint missed'); // where it left the road, not at the checkpoint
       go(2110, 2360); expect(a.pCp).toBe(cp);                                                                                       // the one after it does not count either
       go(1985, 2010); expect(a.pCp).toBe(cp + 1); expect(log.banners.at(-1)).toBe('');                                              // back, and through it: all is well
     }
@@ -107,12 +107,19 @@ describe('gates in a race', () => {
     go(at + 20, cross + 190); expect(a.pCp).toBe(2);                                                       // through the crossing on the other leg
     go(cross + 190, len + 10); expect(a).toMatchObject({ pLap: 1, pCp: 1 }); expect(a.timing!.laps('me')).toBe(1);
   });
-  it('R lands behind the next gate and never crosses it', () => {
+  it('R lands short of the next gate and never crosses it', () => {
     const { r, a } = racing(synthetic());
     drive(r, t => [t > 2 ? 25 : 12.5 * t, 50 * t], 60, 8.2, 50);                                           // beside the gate, 10 m past it
-    const p = routePoint(a.route, a.pS); resetVehicle(r.PV, p.x, p.z, 0); r.input(NO_INPUT, STEP); r.postStep(STEP); r.update(STEP);
+    r.putBack(); expect([r.PV.x, r.PV.z]).toEqual([0, 395]); r.input(NO_INPUT, STEP); r.postStep(STEP); r.update(STEP);
     expect(a.pCp).toBe(1); expect(a.state).toBe('race');
-    drive(r, t => [0, p.z + 20 * t], 60, 1, 20); expect(a.pCp).toBe(2);                                    // it counts once driven over
+    drive(r, t => [0, 395 + 20 * t], 60, 1, 20); expect(a.pCp).toBe(2);                                    // it counts once driven over
+  });
+  it('the wrong way is said while the car goes it, and no longer once it has turned round', () => {
+    const { r, a, log } = racing(synthetic()), says = () => log.banners.at(-1); let z = 0;
+    const go = (to: number, v: number) => { const d = Math.sign(to - z) * v * STEP; while (Math.sign(to - z) === Math.sign(d)) { z += d; put(r, 0, z, Math.abs(v)); r.PV.vz = Math.sign(d) * v; r.PV.h = d > 0 ? 0 : Math.PI; r.postStep(STEP); r.update(STEP); } };
+    go(300, 40); expect(says()).not.toBe('Wrong way'); go(240, 30); expect(says()).toBe('Wrong way'); go(250, 15); expect(says()).toBe(''); expect(a.pMax - a.pS).toBeGreaterThan(14); // still 50 m short of where it had been
+    r.PV.vz = 0; for (let i = 0; i < 240; i++) { r.postStep(STEP); r.update(STEP); } expect(says()).toBe('');                                                                 // stopped, facing the right way
+    r.PV.h = Math.PI; for (let i = 0; i < 240; i++) { r.postStep(STEP); r.update(STEP); } expect(says()).toBe('Wrong way');                                                    // stopped, facing the wrong way
   });
   it('the back row crosses the start line without a lap', () => {
     vi.spyOn(Math, 'random').mockReturnValue(.99); // the fourth place: 8 m behind the line
