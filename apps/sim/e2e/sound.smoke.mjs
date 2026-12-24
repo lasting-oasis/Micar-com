@@ -2,14 +2,16 @@
 //  1. the built AudioWorklet module loads and the engine model makes sound: an OfflineAudioContext renders one second of it, so no
 //     speakers or gesture are needed;
 //  2. the whole mix (world/audio.ts) rendered the same way: a rival is louder on its side, off its throttle too, the front tyres sound
-//     unlike the rear, one speaker and the quiet room do what they say, and all of it together stays inside its number of nodes;
+//     unlike the rear, one speaker and the quiet room do what they say, and all of it together stays inside its number of nodes. Then a
+//     whole drive of a lent car (CAR=tsubasa: another one), with uneven frames: neither the engine nor a rival falls out, and none is cut off with a click.
+//     e2e/out/drive-<car>.wav is that drive, for ears;
 //  3. one race of a guest's: its rivals are heard, two at most, on the side they are; a pause is silent within half a second; ten
 //     restarts leave nothing behind. PART=mix or PART=race runs that one alone.
 // Nobody listens here: levels, sides and frequencies stand in for ears.
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-const BASE = (process.env.BASE || 'http://localhost:4173/').replace(/\/?$/, '/'), PART = process.env.PART || 'all';
+const BASE = (process.env.BASE || 'http://localhost:4173/').replace(/\/?$/, '/'), PART = process.env.PART || 'all', CAR = process.env.CAR || 'ronin';
 /** nodes with everything on: two rivals, one speaker, the quiet room */ const MOST_NODES = 52;
 const ok = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log('ok  ' + m); };
 const candidates = readdirSync(new URL('../dist/assets/', import.meta.url)).filter(f => /^engine\.worklet-.*\.js$/.test(f));
@@ -93,7 +95,24 @@ const mix = async (browser) => {
   ok(r.slide >= 1.6 * r.scrub && r.lock >= 1.6 * r.scrub, `tyres: the front running wide around ${r.scrub.toFixed(0)} Hz, the rear stepping out around ${r.slide.toFixed(0)}, locked around ${r.lock.toFixed(0)}`);
   ok(Math.abs(r.night[1] - r.day[1]) <= 1.5 && r.day[1] - r.day[0] - (r.night[1] - r.night[0]) >= 5, `the quiet room: flat out ${(r.night[1] - r.day[1]).toFixed(1)} dB, and ${(r.day[1] - r.day[0]).toFixed(1)} dB between coasting and flat out made ${(r.night[1] - r.night[0]).toFixed(1)}`);
   ok(r.nodes <= MOST_NODES, `everything on takes ${r.nodes} nodes (at most ${MOST_NODES})`);
-  ok(r.bad === 0, 'no sample is out of range or not a number'); await page.close();
+  ok(r.bad === 0, 'no sample is out of range or not a number');
+  const d = await page.evaluate(async key => {
+    const SR = 48000, { lap } = window.BENCH, dB = x => 10 * Math.log10(x + 1e-24);
+    /** How much quieter the quietest 5 ms are than the loudest of the 60 before them and of the 60 after (dB), and the sharpest corner of the wave against those of the 5 ms on either side of it: from `from` (s) on. */
+    const flaws = ({ L, R }, from) => {
+      const P = SR / 200, lev = []; for (let a = 0; a + P <= L.length; a += P) { let s = 0; for (const d of [L, R]) for (let i = a; i < a + P; i++) s += d[i] * d[i]; lev.push(dB(s / P / 2)); }
+      let hole = 0, click = 0; for (let k = Math.ceil(from * 200); k < lev.length - 13; k++) hole = Math.max(hole, Math.min(Math.max(...lev.slice(k - 12, k)), Math.max(...lev.slice(k + 1, k + 13))) - lev[k]);
+      for (const d of [L, R]) { const at = i => d[i] - 2 * d[i - 1] + d[i - 2], H = P; let s = 0; for (let i = 2; i < 2 * H + 2; i++) s += at(i) ** 2; for (let i = H + 2; i < d.length - H; i++) { if (i > from * SR) click = Math.max(click, Math.abs(at(i)) / Math.sqrt((s - at(i) ** 2) / (2 * H) + 1e-14)); s += at(i + H) ** 2 - at(i - H) ** 2; } }
+      return { hole, click };
+    };
+    const all = await lap(key), own = await lap(key, { volWorld: 0, volFx: 0 }, 'none'), others = await lap(key, { volEngine: 0, volFx: 0 }, 'none'); let top = 0; for (const c of [all.L, all.R]) for (const v of c) top = Math.max(top, Math.abs(v));
+    const pcm = new Int16Array(all.L.length * 2); for (let i = 0; i < all.L.length; i++) { pcm[2 * i] = all.L[i] / top * 29000; pcm[2 * i + 1] = all.R[i] / top * 29000; } let text = ''; const b = new Uint8Array(pcm.buffer); for (let i = 0; i < b.length; i += 32768) text += String.fromCharCode(...b.subarray(i, i + 32768));
+    return { own: flaws(own, .3), others: flaws(others, 2.2), bad: all.bad + own.bad + others.bad, shifts: all.shifts.length, secs: all.L.length / SR, wav: btoa(text) };
+  }, CAR);
+  const pcm = Buffer.from(d.wav, 'base64'), head = Buffer.alloc(44), dir = new URL('./out/', import.meta.url); head.write('RIFF'); head.writeUInt32LE(36 + pcm.length, 4); head.write('WAVEfmt ', 8); [[16, 16], [24, 48000], [28, 192000], [40, pcm.length]].forEach(([at, v]) => head.writeUInt32LE(v, at)); [[20, 1], [22, 2], [32, 4], [34, 16]].forEach(([at, v]) => head.writeUInt16LE(v, at)); head.write('data', 36);
+  mkdirSync(dir, { recursive: true }); writeFileSync(new URL(`drive-${CAR}.wav`, dir), Buffer.concat([head, pcm]));
+  ok(d.own.hole < 20 && d.others.hole < 20 && d.bad === 0, `${d.secs} seconds at the wheel of the ${CAR} with uneven frames and ${d.shifts} gear changes: the engine never falls out (at its quietest 5 ms are ${d.own.hole.toFixed(1)} dB under what is round them, under 20 allowed), nor do the rivals (${d.others.hole.toFixed(1)})`);
+  ok(d.others.click < 7, `and no rival is cut off with a click: the sharpest corner of the wave is ${d.others.click.toFixed(1)} times those round it (under 7 allowed)`); await page.close();
 };
 
 /** In the page, before any of its own code: what feeds which node, which sources play, and what reaches the speakers. */
@@ -149,7 +168,7 @@ const race = async (browser) => {
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   if (PART === 'all') await model(browser);
-  if (PART !== 'race') await mix(browser);
+  if (PART !== 'race') await mix(browser); // (and the drive)
   if (PART !== 'mix') await race(browser);
   if (!process.exitCode) console.log('SOUND SMOKE PASSED');
 } catch (e) { console.error(String(e && e.stack || e)); process.exitCode = 1; } finally { await browser.close(); }
