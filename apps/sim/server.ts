@@ -687,6 +687,7 @@ const grantStarterCar = (player: Player) => {
     car.daysOnLot = 0;
     car.isRegistered = true;
     car.isDirty = false;
+    car.bodyCondition = Math.max(50, car.bodyCondition); // below that rust tints the paint, and the test compares one bought in the Garage with the car outside
     car.isProcessed = true;
     // the last stall of the right display row (dealership.ts paintParkingRow(10, 28, -30, 78)), nose in: clear of
     // the drop-off line, where the next car bought at the auction lands
