@@ -40,7 +40,7 @@ describe('a circuit on its way', () => {
   it('is said for as long as it is, where the messages go; a word that is said meanwhile only has the place until it fades', () => {
     for (const [W, H] of [...PHONES, [1280, 720]]) {
       expect(drawn(W, H, on).road, `${W}x${H}`).toMatch(new RegExp(`role="status"[^>]*>${line}<`)); expect(drawn(W, H, { ...on, loading: false }).road).not.toContain(line);
-      const q = drawn(W, H, { ...on, banner: { txt: 'Drift mode', bad: false, hold: false, id: 1 } }).road; expect(q).toContain('>Drift mode<'); expect(q).not.toContain(line);
+      const q = drawn(W, H, { ...on, banner: { txt: 'Drift assist on', bad: false, hold: false, id: 1 } }).road; expect(q).toContain('>Drift assist on<'); expect(q).not.toContain(line);
     }
   });
   it('leaves a phone its Enter button, which has the same place, and is said in the arrow\'s row meanwhile: a driver who changes their mind gets out by a ring, and knows what they give up. A desktop has room for both', () => {
@@ -48,19 +48,19 @@ describe('a circuit on its way', () => {
       const panel = panelTop({ W, H }) + 25, ring = { ...on, ...back, topInset: panel - 8 }, b = waitBox({ W, H }, panel), up = new RegExp(`style="top:${b.y}px;max-width:${b.w}px"><div data-wait="true" role="status"[^>]*>${line}<`), q = drawn(W, H, ring), at = `${W}x${H}`;
       expect(q.over, at).toContain(button); expect(q.over, at).toMatch(up); expect(q.road, at).not.toContain('data-banner');
       expect(/data-wait="true"[^>]* class="([^"]*)"/.exec(q.over)![1].split(' '), at + ': over the words that stand there on a low tank (App: "Low fuel"), and solid, so that they do not show through').toContain('bg-night');
-      const word = drawn(W, H, { ...ring, banner: { txt: 'Drift mode', bad: false, hold: false, id: 1 } }); expect(word.over, at).toMatch(up); expect(word.road, at).toContain('>Drift mode<'); // (the place is its own)
+      const word = drawn(W, H, { ...ring, banner: { txt: 'Drift assist on', bad: false, hold: false, id: 1 } }); expect(word.over, at).toMatch(up); expect(word.road, at).toContain('>Drift assist on<'); // (the place is its own)
       for (const o of [{ ...ring, prompt: '' }, { ...ring, loading: false }]) { const n = drawn(W, H, o); expect(n.road + n.over, at).not.toContain('data-wait'); }
     }
     const q = drawn(1280, 720, { ...on, ...back }); expect(q.over).toContain(button); expect(q.road).toContain(line); expect(q.road + q.over).not.toContain('data-wait');
   });
   it('and a word that was just said still has it to itself, until it fades', () => {
-    for (const [W, H] of PHONES) expect(drawn(W, H, { ...on, ...back, banner: { txt: 'Drift mode', bad: false, hold: false, id: 1 } }).over, `${W}x${H}`).not.toContain(button);
+    for (const [W, H] of PHONES) expect(drawn(W, H, { ...on, ...back, banner: { txt: 'Drift assist on', bad: false, hold: false, id: 1 } }).over, `${W}x${H}`).not.toContain(button);
   });
   it('is said in the warm-up too, whose own line is held there as long as it is on: the driver has chosen a race since. It is there again when nothing is waited for, and a word that fades goes before both', () => {
     const now = t('en', 'warm.launch'), warm = { warmup: true, banner: { txt: 'Full throttle to the white line', bad: false, hold: true, id: 1 } };
     for (const [W, H] of [...PHONES, [1280, 720]]) {
       const q = drawn(W, H, { ...on, ...warm }).road, at = `${W}x${H}`; expect(q, at).toMatch(new RegExp(`role="status"[^>]*>${line}<`)); expect(q, at).not.toContain(now); expect(drawn(W, H, { ...on, ...warm, loading: false }).road, at).toContain(`>${now}<`);
-      expect(drawn(W, H, { ...on, ...warm, ...back }).over, at).toContain(button); expect(drawn(W, H, { ...on, ...warm, banner: { ...warm.banner, txt: 'Drift mode', hold: false } }).road, at).toContain('>Drift mode<');
+      expect(drawn(W, H, { ...on, ...warm, ...back }).over, at).toContain(button); expect(drawn(W, H, { ...on, ...warm, banner: { ...warm.banner, txt: 'Drift assist on', hold: false } }).road, at).toContain('>Drift assist on<');
     }
   });
 });

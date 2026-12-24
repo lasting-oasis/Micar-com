@@ -1284,7 +1284,7 @@ export function VanillaThreeScene() {
             if (E.camera) chase.cycle();
             if (E.horn) audio.sfx('horn');
             if (E.lights) V.lights = !V.lights;
-            if (E.drift && !frozen) { driftMode = !driftMode; say(driftMode ? 'Drift mode' : 'Grip mode'); }
+            if (E.drift && !frozen) { driftMode = !driftMode; say(driftMode ? 'Drift assist on' : 'Drift assist off'); }
             chase.lookBack = im.lookBack() && !frozen;
             const enter = (E.enter || tapped === 'enter') && !racesOpen;
             // the phone's buttons (DriveLayer): the same as Esc, M and R

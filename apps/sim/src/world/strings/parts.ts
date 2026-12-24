@@ -63,7 +63,8 @@ export const PART_WORDS: Readonly<Record<string, string>> = {
   'Lower center of gravity: less weight transfer, more grip.': 'Un centro de gravedad más bajo: menos peso que se mueve, más agarre.',
   'Stiff turns in sharper. Soft is calmer when it slides.': 'Dura entra mejor en la curva. Suave es más dócil al derrapar.',
   'How much the wheels turn for a given input.': 'Cuánto giran las ruedas con cada movimiento.',
-  'Short gearing accelerates. Long gearing stretches each gear.': 'Una relación corta acelera más. Una larga estira cada marcha.',
+  'Long gears': 'Marchas largas', 'Short gears': 'Marchas cortas',
+  'Long gears reach further and change less. Short gears pull harder and change sooner.': 'Las marchas largas llegan más lejos y piden menos cambios. Las cortas empujan más y piden el cambio antes.',
 };
 /** One of the Garage's words in the driver's language. */
 export const partWord = (lang: Lang, en: string, part = ''): string => (lang === 'es' ? PART_WORDS[part + '/' + en] ?? PART_WORDS[en] : undefined) ?? en;

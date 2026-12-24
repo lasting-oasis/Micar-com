@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GarageModel, MENU, lenOf } from './garage';
-import { ARCHETYPES, CATS, EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
+import { ARCHETYPES, CATS, EVENTS, FLEET_SPECS, STOCK_CFG, TUNES, TUNE_DEF, specFor, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
 import { awardFor } from './prizes';
 import { CAR_CATALOG } from '../carCatalog';
-import { carParams, type Tune, type VehicleSpec } from './physics';
+import { carParams, type Params, type Tune, type VehicleSpec } from './physics';
 import { MPH, Predictor, predict, predicted } from './predict';
 
 // Array#at is ES2022 (the app targets ES2020); Node runs it, the brief's tests use it.
@@ -41,6 +41,10 @@ describe('GarageModel', () => {
   it('buying a part you cannot afford refuses and changes nothing', () => { const g = model({ money: 100 }); g.enterPath(['visual', 'g_body', 'spoiler']); g.select(4); const before = JSON.stringify(g.car()); g.activate(); expect(g.toasts.at(-1)!.bad).toBe(true); expect(JSON.stringify(g.car())).toBe(before); expect(g.bought).toEqual([]); });
   it('buying a part you can afford calls buy with its price and equips it', () => { const g = model({ money: 10000 }); g.enterPath(['visual', 'g_body', 'spoiler']); g.select(1); g.activate(); expect(g.bought).toEqual([['spoiler', 1, 900]]); });
   it('a stage-locked performance tier refuses', () => { const g = model({ money: 1e6, stage: 1 }); g.enterPath(['perf', 'perf.turbo']); g.select(3); g.activate(); expect(g.bought).toEqual([]); expect(g.toasts.at(-1)!.text).toMatch(/stage 3/i); });
+  it('the words at each end of a slider are what the physics does there', () => { // (the final drive had its two the wrong way round)
+    const more: Record<string, (P: Params) => number> = { 'Low end': P => -P.turbo!.spool, 'High end': P => P.turbo!.gain, Duration: P => P.nos.cap, Power: P => P.nos.pow, 'Top speed': P => -P.cdA, Downforce: P => P.downK, Rear: P => -P.bias, Front: P => P.bias, High: P => P.h, Low: P => -P.h, Soft: P => P.yawDamp, Stiff: P => P.B, Slow: P => -P.steerMul, Quick: P => P.steerMul, 'Long gears': P => 1 / P.fin, 'Short gears': P => P.fin };
+    for (const { k, lo, hi } of TUNES) { const [a, b] = [-1, 1].map(v => carParams(FLEET_SPECS.ronin, { ...STOCK_CFG.perf, turbo: 2, nos: 2 }, { ...TUNE_DEF, [k]: v })); expect(more[lo](a), `${k}: ${lo}`).toBeGreaterThan(more[lo](b)); expect(more[hi](b), `${k}: ${hi}`).toBeGreaterThan(more[hi](a)); }
+  });
   it('dyno adjust moves a slider by 0.1 within -1..1 and saves on back', () => { const g = model({}); g.enterPath(['perf', 'dyno']); g.select(2); for (let i = 0; i < 30; i++) g.adjust(1); expect(g.previewTune().aero).toBe(1); g.back(); expect(g.tuned.at(-1)!.aero).toBe(1); });
   it('stat rows have five bars between 0 and 1', () => { const g = model({}); const rows = g.statRows(g.currentParams()); expect(rows.length).toBe(5); for (const r of rows) { expect(r.v).toBeGreaterThanOrEqual(0); expect(r.v).toBeLessThanOrEqual(1); } });
 });

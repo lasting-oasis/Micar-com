@@ -11,7 +11,7 @@ import { distStr } from './hud';
 const SAID: Readonly<Record<string, string>> = {
   GO: 'msg.go', 'Wrong way': 'msg.wrongWay', 'Checkpoint missed': 'msg.missedCp', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
   'False start': 'msg.falseStart', 'Perfect shift': 'msg.perfect', 'Outrun won': 'msg.outrunWon', 'Outrun lost': 'msg.outrunLost', 'Outrun lost: off the route': 'msg.outrunOff', 'Could not load the circuit': 'msg.noCircuit', 'The scenery did not load. You can race without it.': 'msg.noScenery', 'The scenery is still on its way. You can race without it.': 'msg.lateScenery',
-  'Drift mode': 'msg.driftMode', 'Grip mode': 'msg.gripMode', 'Drive onto the gate ring to leave the Strip': 'msg.leaveStrip',
+  'Drift assist on': 'msg.driftOn', 'Drift assist off': 'msg.driftOff', 'Drive onto the gate ring to leave the Strip': 'msg.leaveStrip',
   'Warm-up': 'warm.name', 'First lap': 'warm.lap', 'Warm-up · free': 'warm.enter', 'Second pass, beside your first line': 'warm.again', 'Warm-up ended': 'warm.ended', 'First lap done: the races are on the map': 'warm.lapDone',
   'Full throttle to the white line': 'warm.launch', 'Brake: stop inside the box': 'warm.brake', 'Too far: back up into the box': 'warm.over', 'Off again: between the cones': 'warm.slalom', 'Back to the ring': 'warm.home',
   'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',

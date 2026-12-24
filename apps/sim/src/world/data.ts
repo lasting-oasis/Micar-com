@@ -100,7 +100,7 @@ export const TUNES: { k: keyof Tune; n: string; lo: string; hi: string; d: strin
   { k: 'ride', n: 'Ride height', lo: 'High', hi: 'Low', d: 'Lower center of gravity: less weight transfer, more grip.' },
   { k: 'stiff', n: 'Suspension', lo: 'Soft', hi: 'Stiff', d: 'Stiff turns in sharper. Soft is calmer when it slides.' },
   { k: 'steer', n: 'Steering', lo: 'Slow', hi: 'Quick', d: 'How much the wheels turn for a given input.' },
-  { k: 'gears', n: 'Final drive', lo: 'Acceleration', hi: 'Top speed', d: 'Short gearing accelerates. Long gearing stretches each gear.' },
+  { k: 'gears', n: 'Final drive', lo: 'Long gears', hi: 'Short gears', d: 'Long gears reach further and change less. Short gears pull harder and change sooner.' },
 ];
 export const TUNE_DEF: Tune = { turbo: 0, nitrous: 0, aero: 0, bias: 0, ride: 0, stiff: 0, steer: 0, gears: 0 };
 

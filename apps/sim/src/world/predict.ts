@@ -7,7 +7,7 @@ import { NO_INPUT, clamp, copyState, makeVehicle, stepVehicle, torqueAt, type Pa
 export const MPH = .44704, FT = .3048;
 /** The game's own drag strip times a car from its first move, over the marks from the start line (strip/dragSlip.ts): what the Garage says. */
 export type Card = { sixty: number; eighth: number; quarter: number };
-/** A drag strip's slip: seconds from the moment the car has rolled its first foot, as a real strip counts them. The published tests are read this way (fit.ts). */
+/** A drag strip's slip: seconds from the moment the car has rolled its first foot, as a real strip counts them. A published test counts from there or from the first move, and seldom says which: a researched car's quarter mile has to hold either way (fit.ts, lab `records`). */
 export type Slip = { /** the first foot itself */ rollout: number; sixty: number; eighth: number; quarter: number; /** over the last 66 feet */ trapMph: number; card: Card };
 /** Times from a standstill (s; null: never), distances to a stop, the top speed (m/s), and the most power and torque with the revs they come at. */
 export type Prediction = {

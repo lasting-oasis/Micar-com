@@ -35,7 +35,7 @@ export type Edges = {
   lights: boolean;
   /** N: horn */
   horn: boolean;
-  /** X: toggle free-roam drift mode */
+  /** X: toggle the drift assist, driving free */
   drift: boolean;
   /** Escape / P / pad Start */
   pause: boolean;
@@ -300,7 +300,7 @@ export class InputMap {
   /** looking back: the key, the pad's button, or a hold button set to it */
   lookBack(): boolean { return !!this.keys.look || this.padLook || touchSticks.look; }
 
-  /** The phone's Drift button is held: the scene drives in drift mode while it is. */
+  /** The phone's Drift button is held: the scene drives with the drift assist while it is. */
   driftHeld(): boolean { return touchSticks.drift; }
 
   /** Night Tuner's buildInput: what is held now (gears and hops are in `actions`). Returns one reused object: copy it if you keep it past the frame. */

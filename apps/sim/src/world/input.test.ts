@@ -145,7 +145,7 @@ describe('InputMap', () => {
       im.keys.right = true; setSteerStick(-.3);
       expect(im.build().steer).toBe(1);
     });
-    it('pressing Drift pulls the hand brake for 0.3 s, holding it keeps drift mode, NOS is held', () => {
+    it('pressing Drift pulls the hand brake for 0.3 s, holding it keeps the drift assist on, NOS is held', () => {
       const im = new InputMap({ manual: () => false, hydraulics: () => false });
       touchSticks.drift = true; touchSticks.nos = true;
       let hb = 0; for (let i = 0; i < DRIFT_KICK_STEPS + 10; i++) { const I = step(im); if (I.hb) hb++; expect(I.nos).toBe(true); }

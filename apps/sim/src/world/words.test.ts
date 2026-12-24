@@ -50,7 +50,7 @@ describe('the driving layer speaks both languages', () => {
 describe('the help line', () => {
   const line = (b: Binds, l: 'en' | 'es', d: 'town' | 'strip' = 'strip') => helpLine('keys', b, c => keyLabel(c, l), l, d), padLine = (l: 'en' | 'es', d: 'town' | 'strip') => helpLine('pad', DEFAULTS.pad, c => padLabel(c, 'xbox', l), l, d);
   it('shows the bound key, in the driver\'s language, with nothing left untranslated', () => {
-    expect(line(DEFAULTS.keys, 'en')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Alt nitrous · Space hand brake · Shift shift up · Ctrl shift down · C camera · B look back · G lights · N horn · X drift mode · M map · T races · Enter start, confirm · R back on the road · Esc pause');
+    expect(line(DEFAULTS.keys, 'en')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Alt nitrous · Space hand brake · Shift shift up · Ctrl shift down · C camera · B look back · G lights · N horn · X drift assist · M map · T races · Enter start, confirm · R back on the road · Esc pause');
     const es = line(DEFAULTS.keys, 'es'); expect(es).toContain('Espacio freno de mano'); expect(es).toContain('Mayús subir marcha'); expect(es).toContain('Intro empezar'); expect(es).not.toMatch(/act\.|help\.|camera|drive/);
   });
   it('over the road of The Strip it says what a first drive needs and no more, so a laptop has room for all of it in one row: the pause card has the rest', () => {
