@@ -115,4 +115,7 @@ export function panelSpecOf(car: CarRef): PanelSpec { const v = resolveVehicle(c
 export const NOT_ELECTRIC: readonly string[] = ['perf.turbo', 'perf.trans', 'perf.nos'], TUNE_NOT_ELECTRIC: readonly (keyof Tune)[] = ['turbo', 'nitrous', 'gears'];
 /** Whether a part does anything for a car. The factory's own always fits. */
 export const partFits = (power: Power, key: string, v: PartValue): boolean => power !== 'electric' || v === 0 || !NOT_ELECTRIC.includes(key);
+/** What a car gives its driver to work besides the wheel and the pedals: a bottle, and gears to change. */
+export type Kit = { nos: boolean; gears: boolean };
+export const kitOf = (power: Power, nosTier: number): Kit => ({ nos: power !== 'electric' && nosTier > 0, gears: power !== 'electric' });
 export const tuneFits = (power: Power, key: keyof Tune): boolean => power !== 'electric' || !TUNE_NOT_ELECTRIC.includes(key);

@@ -7,7 +7,7 @@
    tune is saved once on leaving the dyno (Night Tuner saved on every tick). What the car does comes from
    predict.ts, the road's own physics: its power and top speed at once, its times a little a frame (predictor).
    An electric car's rows say which parts do not fit it, and it has no sliders for what it has not got. */
-import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
+import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, STOCK_CFG, TUNES, getV, isOwned, paintOf, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
 import { carParams, clamp, dynoCurve, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
 import { MPH, peaks, predict, predicted, topSpeed, type Prediction, type Predictor } from './predict';
 import { partFits, tuneFits, type Power } from './vehicle';
@@ -27,8 +27,8 @@ export type CarStateLite = { cfg: CarCfg; tune: Tune; owned: string[] };
 export type GarageCtx = {
   money: () => number;
   stage: () => number;
-  /** `driverKg`: how much of the specification's weight is not the car's. */
-  car: () => { id: string; spec: VehicleSpec; driverKg?: number; state: CarStateLite };
+  /** `driverKg`: how much of the specification's weight is not the car's; `color`: the paint it came with. */
+  car: () => { id: string; spec: VehicleSpec; driverKg?: number; state: CarStateLite; color?: string };
   cars: () => { id: string; name: string; drive?: string }[];
   /** Pay `price` for part `key`=`v`, add it to the car's owned parts and fit it. */
   buy: (key: string, v: unknown, price: number) => void;
@@ -118,7 +118,7 @@ function statsOf(P: Params) {
 type Line = { k: string; main?: boolean; of: (p: Prediction) => number | null; txt: (v: number) => string; more?: boolean };
 const secs = (v: number): string => v.toFixed(2) + ' s';
 const SLIP_STRIP: Line[] = [
-  { k: 'slip.sixty', of: p => p.slip && p.slip.sixty, txt: secs }, { k: 'slip.eighth', of: p => p.slip && p.slip.eighth, txt: secs }, { k: 'slip.quarter', main: true, of: p => p.slip && p.slip.quarter, txt: secs },
+  { k: 'slip.sixty', of: p => p.slip && p.slip.card.sixty, txt: secs }, { k: 'slip.eighth', of: p => p.slip && p.slip.card.eighth, txt: secs }, { k: 'slip.quarter', main: true, of: p => p.slip && p.slip.card.quarter, txt: secs },
 ];
 const SLIP: Record<'mph' | 'kmh', Line[]> = {
   mph: [{ k: 'slip.z60', main: true, of: p => p.t60, txt: secs }, ...SLIP_STRIP, { k: 'slip.trap', of: p => p.slip && p.slip.trapMph, txt: v => Math.round(v) + ' mph', more: true }, { k: 'slip.roll5070', of: p => p.roll5070, txt: secs }, { k: 'slip.stop60', main: true, of: p => p.stop60Ft, txt: v => Math.round(v) + ' ft' }],
@@ -161,6 +161,8 @@ export class GarageModel {
   dynoPanel(): boolean { const t = this.top(), k = this.kind(); return k === 'dyno' || (k === 'cat' && t.cat!.startsWith('perf.')); }
 
   title(): string { const t = this.top(); return t.cat ? this.catName(t.cat) : this.word(MENU[t.id!].n); }
+  /** A bottle is being looked at: the slip, which counts none, has to say so. */
+  onBottle(): boolean { return this.top().cat === 'perf.nos'; }
   crumb(): string { return [this.word('Garage'), ...this.state.stack.slice(1, -1).map(s => s.cat ? this.catName(s.cat) : this.word(MENU[s.id!].n))].join('  ›  '); }
 
   private catLabel(k: string): string { const v = getV(this.cur().cfg, k); const it = CATS[k].items.find(i => i.v === v); return it ? this.word(it.n, k) : ''; }
@@ -179,13 +181,13 @@ export class GarageModel {
   rows(): Row[] {
     const t = this.top(), k = this.kind(), c = this.cur(), stage = this.ctx.stage(), cash = this.ctx.money(), power = this.power();
     if (k === 'cat') {
-      const key = t.cat!;
+      const key = t.cat!, came = this.ctx.car().color ?? STOCK_CFG.color;
       return CATS[key].items.map(r => {
         const eq = getV(c.cfg, key) === r.v, own = isOwned(c.cfg, c.owned, key, r.v), locked = !!r.stage && r.stage > stage;
         let swatch: string | undefined;
         const sv = String(r.v);
-        if (key === 'color' || key === 'vinylColor' || (key === 'neon' && r.v !== 'none') || (key === 'rimColor' && sv.startsWith('#'))) swatch = sv;
-        if (key === 'rimColor' && r.v === 'body') swatch = c.cfg.color;
+        if (key === 'color' || key === 'vinylColor' || (key === 'neon' && r.v !== 'none') || (key === 'rimColor' && sv.startsWith('#'))) swatch = key === 'color' && r.v === STOCK_CFG.color ? came : sv;
+        if (key === 'rimColor' && r.v === 'body') swatch = paintOf(c.cfg, came);
         if (key === 'rimColor' && r.v === 'chrome') swatch = 'linear-gradient(135deg,#fff,#7d8796,#fff)';
         const status: Row['status'] = !partFits(power, key, r.v) ? { text: this.say('part.notElectric'), tone: 'lock' } : eq ? { text: this.say('garage.equipped'), tone: 'eq' } : locked ? { text: this.say('races.stage', { n: String(r.stage) }), tone: 'lock' } : own ? { text: this.say('garage.owned'), tone: 'owned' } : { text: money(r.p), tone: cash < r.p ? 'poor' : 'price' };
         return { id: sv, label: this.word(r.n, key), status, swatch };
@@ -226,7 +228,7 @@ export class GarageModel {
       const r = EVENTS[i], best = this.ctx.best?.()[r.id];
       return [r.loop ? r.laps + ' ' + this.say('races.laps') : '', Math.round(lenOf(r) * (r.laps || 1)) + ' m', best != null ? this.say('garage.best', { v: r.type === 'drift' ? this.say('garage.points', { n: best.toLocaleString('en-US') }) : fmtTime(best) }) : ''].filter(Boolean).join(' · ');
     }
-    return this.word(MENU[t.id!].items![i]?.d || '');
+    const r = MENU[t.id!].items![i]; return r?.to === 'perf' && this.power() === 'electric' ? this.say('garage.perfMotor') : this.word(r?.d || '');
   }
 
   /** Night Tuner's onSel: move the selection and preview the part under it (one that does not fit changes nothing). */

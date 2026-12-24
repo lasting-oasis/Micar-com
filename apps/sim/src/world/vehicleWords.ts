@@ -23,9 +23,10 @@ const published = (rec: VehicleRecord): [word: string, field: FieldKey, figure: 
   return [rec.power === 'electric' ? ['spec.power', 'motorKw', of(Math.round(rec.figures.motorKw[0] / .7457), 'hp')] : ['spec.power', 'hp', of(rec.figures.hp[0], 'hp')], ['spec.weight', 'curbLb', of(Math.round(f.curbLb[0] * .45359237), 'kg')],
     ['spec.gears', 'gears', String(f.gears[0].length)], ['spec.tyres', 'tyreFront', [...new Set([f.tyreFront[0], f.tyreRear[0]])].join(', ')], ['slip.z60', 'sixty', of(f.sixty[0], 's')], ['slip.quarter', 'quarter', of(f.quarter[0], 's')]];
 };
-/** Those figures under what each may be called: the maker's, measured, worked out or an estimate. They stand in the line themselves, because the numbers above it are what this car does here, with whatever is fitted to it. '' for a car that has no record. */
+/** Those figures under what each may be called (and what a reader who holds them against the ones above has to know of the test: which car it was, and where its clock starts): the maker's, measured, worked out or an estimate. They stand in the line themselves, because the numbers above it are what this car does here, with whatever is fitted to it. '' for a car that has no record. */
 export function sourceLine(v: ResolvedVehicle, lang: Lang): string {
   const rec = RECORDS.find(r => r.id === v.recordId), under = new Map<Mark, string[]>(); if (!rec) return '';
   for (const [word, field, figure] of published(rec)) { const mark = v.marks[field] ?? 'estimated'; under.set(mark, [...under.get(mark) ?? [], `${t(lang, word)} ${figure}`]); }
-  return [t(lang, 'spec.stock'), ...[...under].map(([mark, all]) => `${t(lang, 'mark.' + mark)}: ${all.join(' · ')}`)].join('. ');
+  const lb = rec.figures.testLb?.[0];
+  return [t(lang, 'spec.stock'), ...[...under].map(([mark, all]) => `${t(lang, 'mark.' + mark)}: ${all.join(' · ')}`), ...(lb ? [t(lang, 'spec.testedAt').replace('{n} ', Math.round(lb * .45359237) + '\u00a0')] : []), t(lang, 'spec.firstFoot')].join('. ');
 }

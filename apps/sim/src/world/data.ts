@@ -65,7 +65,8 @@ export type Cat = { n: string; cam: string; rmax?: number; flat?: boolean; perf?
 export const PALETTE: [string, string][] = [['#b9bec5', 'Silver'], ['#c8102e', 'Rosso'], ['#1f4fbf', 'Bayside Blue'], ['#9be02a', 'Lime Rush'], ['#3b1f6b', 'Midnight Purple'], ['#ff6a13', 'Sunset Orange'], ['#e9ecef', 'Pearl White'], ['#3d434b', 'Gunmetal'], ['#0c0c0e', 'Jet Black'], ['#ffd21f', 'Canary'], ['#0f8b8d', 'Teal'], ['#ff2d95', 'Hot Pink'], ['#8c5a2b', 'Bronze'], ['#9fd3ff', 'Ice Blue'], ['#134a32', 'Racing Green'], ['#5a0a14', 'Black Cherry']];
 const LI = (arr: [PartValue, string, number?, string?][]): CatItem[] => arr.map(([v, n, p, d]) => ({ v, n, p: p || 0, d }));
 export const CATS: Record<string, Cat> = {
-  color: { n: 'Paint color', cam: 'top34', rmax: .3, flat: true, items: PALETTE.map(([v, n], i) => ({ v, n, p: i ? 400 : 0 })) },
+  // the first is the paint the car came with, whatever that is (paintOf), so silver is sold like the others, by a value of its own
+  color: { n: 'Paint color', cam: 'top34', rmax: .3, flat: true, items: [{ v: PALETTE[0][0], n: 'Original color', p: 0 }, ...PALETTE.slice(1).map(([v, n]) => ({ v, n, p: 400 })), { v: '#c4c9cf', n: 'Silver', p: 400 }] },
   finish: { n: 'Paint finish', cam: 'top34', rmax: .6, items: LI([['gloss', 'Gloss', 0, 'Factory clear coat.'], ['metallic', 'Metallic', 600, 'Metal flake under the clear.'], ['pearl', 'Pearl', 900, 'Soft shimmer that shifts with the light.'], ['candy', 'Candy', 1500, 'Deep, wet, mirror-bright.'], ['matte', 'Matte', 1200, 'Flat finish, no reflections.']]) },
   rim: { n: 'Rims', cam: 'wheel', rmax: .8, items: LI([['stock', 'Stock 6-spoke'], ['spoke5', 'Rally 5', 1400], ['mesh', 'Cross Mesh', 2200], ['dish', 'Deep Dish', 2600], ['fan', 'Turbofan', 2000], ['split', 'Split 7', 1800]]) },
   rimSize: { n: 'Rim size', cam: 'wheel', rmax: .4, items: LI([[17, '17 inch'], [18, '18 inch', 600], [19, '19 inch', 1000], [20, '20 inch', 1500]]) },
@@ -184,6 +185,9 @@ export const withV = (cfg: CarCfg, k: string, v: PartValue): CarCfg => {
   if (k.startsWith('perf.')) n.perf[k.slice(5) as keyof PerfCfg] = v as Tier; else (n as Record<string, unknown>)[k] = v;
   return n;
 };
+/** The paint a car wears: the one bought for it, or the one it came with (`own`). `painted`: its build, wearing it. */
+export const paintOf = (cfg: Pick<VisualCfg, 'color'>, own: string): string => cfg.color === STOCK_CFG.color ? own : cfg.color;
+export const painted = <T extends VisualCfg>(cfg: T, own: string): T => { const color = paintOf(cfg, own); return color === cfg.color ? cfg : { ...cfg, color }; };
 export const okey = (k: string, v: PartValue): string => k + '=' + v;
 /** Free parts, the part currently fitted, and bought parts are owned. */
 export const isOwned = (cfg: CarCfg, owned: string[], k: string, v: PartValue): boolean => {

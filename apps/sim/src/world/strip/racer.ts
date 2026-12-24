@@ -40,7 +40,7 @@ export const limitsOf = (P: Params): Limits => ({ lat: .86 * P.mu * G9, wing: .9
 /** A rival's car: the player's own as they built it, but on the tyres and brakes it came with, and with a little less power in the first stage and a little more in the last (the drag strip's rule). */
 export function rivalParams(P: Params, stage: number, r: () => number = rnd): Params {
   const S = carParams(P.spec, STOCK_CFG.perf, TUNE_DEF), k = .86 + .05 * stage + r() * .06;
-  return { ...P, mu: S.mu, B: S.B, yawDamp: S.yawDamp, brakeMu: S.brakeMu, bias: S.bias, steerMul: S.steerMul, nos: S.nos, tqMul: P.tqMul * k, peakT: P.peakT * k };
+  return { ...P, mu: S.mu, B: S.B, yawDamp: S.yawDamp, brakeMu: S.brakeMu, stop: S.stop, bias: S.bias, steerMul: S.steerMul, nos: S.nos, tqMul: P.tqMul * k, peakT: P.peakT * k };
 }
 
 /** One rival: the figures everybody else reads (A), the car under them (V), and what its driver has in mind. */

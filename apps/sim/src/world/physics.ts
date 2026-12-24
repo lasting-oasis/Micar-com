@@ -77,6 +77,8 @@ export function tireCurve(a: number, B: number): number { const C = 1.45, E = .6
 export const NOS_REARM = .25;
 /** The bottle refills only after this long without pushing (s): longer than a gear change, so none of it comes back in the middle of a pull. */
 export const NOS_REST = 1;
+/** The most a stop may ask of the tyres, over what they hold in a bend: past it only the wheels of the light end still gain, and a car could brake and turn at once as no tyre lets it. */
+export const MOST_STOP = 1.6;
 const NOS_CAP = [0, 4, 6, 8], NOS_POW = [0, .3, .42, .55], SHIFT_T = [.42, .32, .24, .17], DT_EFF = [.86, .89, .92, .94];
 
 export function carParams(spec: VehicleSpec, perf: PerfCfg, tune: Tune): Params {
@@ -95,7 +97,9 @@ export function carParams(spec: VehicleSpec, perf: PerfCfg, tune: Tune): Params 
     nos: { cap: nosCap * (1 - .3 * t.nitrous), pow: NOS_POW[p.nos] * (1 + .3 * t.nitrous), regen: nosCap / 55 },
     drive: spec.drive, split: spec.drive === 'FWD' ? [1, 0] : spec.drive === 'RWD' ? [0, 1] : [.4, .6],
     steerMul: 1 + .2 * t.steer,
-    vmax: p.ecu > 0 ? Infinity : spec.vmax ?? Infinity, motor: M, hull: spec.hull ?? HULL_BOX, launch: spec.launch ?? 1, stop: spec.stop ?? 1,
+    vmax: p.ecu > 0 ? Infinity : spec.vmax ?? Infinity, motor: M, hull: spec.hull ?? HULL_BOX, launch: spec.launch ?? 1,
+    // stock brakes can already lock stock tires, so stronger ones alone would only lock the second axle too: a better set also holds the tires nearer their best, 4% a tier
+    stop: Math.min(MOST_STOP, (spec.stop ?? 1) * (1 + .04 * p.brakes)),
   };
 }
 /** The torque a motor makes at this speed (N m): flat up to where that meets its power, then falling as the power stays, and gone over the last tenth of its range. */

@@ -133,7 +133,7 @@ try {
     const h = document.querySelector('[data-help]'), c = document.querySelector('[data-car-panel]'); if (!h || !c || getComputedStyle(h).opacity < .5) return false;
     const a = h.getBoundingClientRect(), b = c.getBoundingClientRect(); return { clear: a.top >= b.bottom, whole: h.scrollWidth <= h.clientWidth, txt: h.innerText };
   }, null, { timeout: 20000 }).then(h => h.jsonValue());
-  ok(lines.clear && lines.whole && /nitrous/.test(lines.txt), `the first controls can be read, under the car panel (${lines.txt.slice(0, 60)}…)`);
+  ok(lines.clear && lines.whole && /hand ?brake/i.test(lines.txt) && !/nitrous/i.test(lines.txt), `the first controls can be read, under the car panel, and name no bottle the rental does not have (${lines.txt.slice(0, 60)}…)`);
   ok(await G(() => window.__micar.startEvent('royal_drag')), 'started the guest drag (royal_drag)');
   await g.setViewportSize({ width: 480, height: 270 });
   await g.waitForTimeout(1000);

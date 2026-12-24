@@ -3,7 +3,8 @@
 // its way to the screen, so they stay free of languages, and a line with no entry still shows as it came. Keys are
 // never part of a line: promptLine drops them, and the screen adds the one that is bound (bindings.ts).
 import { t, type Lang } from '../i18n';
-import { TRACK_NAMES } from './data';
+import { TRACK_NAMES, type EventType } from './data';
+import type { Kit } from './vehicle';
 import { actLabel, type Act, type Binds, type Device } from './bindings';
 import { distStr } from './hud';
 
@@ -44,14 +45,17 @@ export function say(lang: Lang, txt: string, units: Units = 'mph'): string {
 /** What Enter would do here, without the key ("[Enter] THE STRIP" and "Enter · Royal Park" are the two old forms). */
 export const promptLine = (lang: Lang, txt: string): string => say(lang, txt.replace(/^\[Enter\] |^Enter · /, ''));
 
+/** What a kind of race asks for, on its grid and in its menu; a car with one gear has nothing to shift. */
+export const goalLine = (lang: Lang, type: EventType, gears = true): string => t(lang, 'races.goal.' + (type === 'drag' && !gears ? 'dragMotor' : type));
+
 /** The help line: every action that has a key, in the order it matters. The Strip ends with the way back onto the road and
  *  the pause. The town has neither: E and R are its own there whatever is bound (they get out of the car, and park it, open
  *  a shop bay and fill up), and Backspace puts the car upright where it stands; no pad button does any of the three. They
  *  come right after the steering: nothing else in the town tells of them. `brief`: over the road of The Strip, one row above the
- *  start lights, only what a first drive needs; the pause card says all of it. */
-export function helpLine(dev: Device, b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip', brief = false): string {
+ *  start lights, only what a first drive needs; the pause card says all of it. `kit`: what the car has none of is not in it. */
+export function helpLine(dev: Device, b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip', brief = false, kit: Kit = { nos: true, gears: true }): string {
   const k = (a: Act) => actLabel(b, a, name, lang), row = (keys: string, word: string) => keys ? keys + ' ' + t(lang, word) : '', strip = district === 'strip';
   const list: Act[] = brief ? ['handbrake', 'nos', 'races', 'enter'] : ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', ...(strip ? ['drift', 'map'] as const : []), 'races', 'enter'];
   const own = strip || dev === 'pad' ? [] : [row(name('KeyE'), 'town.exit'), row(name('KeyR'), 'town.use'), row(name('Backspace'), 'town.reset')], last = strip ? [row(k('reset'), 'act.reset'), row(name(dev === 'pad' ? 'b9' : 'Escape'), 'act.pause')] : [];
-  return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...own, ...list.map(a => row(k(a), 'act.' + a)), ...last].filter(Boolean).join(' · ');
+  return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...own, ...list.filter(a => a === 'nos' ? kit.nos : a !== 'shiftUp' && a !== 'shiftDn' || kit.gears).map(a => row(k(a), 'act.' + a)), ...last].filter(Boolean).join(' · ');
 }

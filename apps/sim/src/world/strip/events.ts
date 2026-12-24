@@ -183,7 +183,8 @@ export class EventRunner {
       if (net) for (const o of net.others) this.addPerson(a, o, { ...place(DRAG_LANES[laneOf(o.slot)], 0), h: dir, s: 0 });
       else for (const li of slots) {
         if (li === my) continue;
-        const P = { ...this.playerParams() }; P.tqMul *= (.86 + .05 * st + rnd() * .06); P.peakT *= P.tqMul; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
+        // your own car, with a little less power in the first stage and a little more in the last: what a bottle makes up for. A car with a motor takes none, so nobody has more than it does
+        const P = { ...this.playerParams() }, k = .86 + .05 * st + rnd() * .06, more = P.motor ? Math.min(1, k) : k; P.tqMul *= more; P.peakT *= more; const AV = makeVehicle(P); const pp2 = place(DRAG_LANES[li], 0); startVehicle(AV, pp2.x, pp2.z, dir);
         const m = fx.spawnRacerMesh(randomCfg());
         a.drag.ai.push({ V: AV, m, lane: li, s: 0, ft: null, react: .15 + rnd() * .4, rt: null, name: AI_NAMES[(li * 2 + rnd() * 2) | 0], crash: false });
       }

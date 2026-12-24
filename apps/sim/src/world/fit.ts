@@ -7,7 +7,7 @@
    A car's figures make its row of vehicles.json (scripts/build-vehicles.ts), so nothing is fitted while somebody waits. */
 import type { CarSpec } from '../carSpecs';
 import { STEP } from './driver';
-import { NO_INPUT, carParams, makeVehicle, stepVehicle, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
+import { MOST_STOP, NO_INPUT, carParams, makeVehicle, stepVehicle, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
 import { FT, MPH, peaks, predict, timeTo, topSpeed, type Prediction } from './predict';
 import { SCHEMA, recordSpec, type RecordFit, type VehicleRecord } from './vehicleRecords';
 
@@ -15,8 +15,7 @@ import { SCHEMA, recordSpec, type RecordFit, type VehicleRecord } from './vehicl
 export const FIT_VERSION = 2;
 /** The most a launch may ask of the tyres, and how far from the listed power a car may go. */
 export const MOST_LAUNCH = 1.6, POWER_BAND: readonly [number, number] = [.85, 1.2];
-/** The most a stop may ask of them: past it only the wheels of the light end still gain, and a car could brake and turn at once as no tyre lets it. */
-export const MOST_STOP = 1.6;
+export { MOST_STOP };
 /** How near the road has to come to a listed 0-60: the larger of 0.3 s and 7%. */
 export const nearSixty = (listed: number): number => Math.max(.3, listed * .07);
 /** How near it has to come to a tested stop, and to a skidpad's grip (g). */

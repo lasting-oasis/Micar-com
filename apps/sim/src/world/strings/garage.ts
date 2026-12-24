@@ -21,6 +21,7 @@ export const GARAGE_STRINGS: Record<string, Entry> = {
   'garage.short': { en: 'Need {money} more. Win races or outruns.', es: 'Le faltan {money}. Gane carreras o persecuciones.' },
   'garage.sameCar': { en: 'Already your car', es: 'Ya está en ese auto' },
   'garage.switched': { en: 'Switched to the {car}', es: 'Ahora está en el {car}' },
+  'garage.perfMotor': { en: 'Motor, tires and handling parts, plus dyno tuning.', es: 'Piezas de motor, llantas y manejo, y el ajuste en el dinamómetro.' },
   'garage.best': { en: 'best {v}', es: 'mejor marca {v}' },
   'garage.points': { en: '{n} pts', es: '{n} pts' },
 
@@ -51,7 +52,8 @@ export const GARAGE_STRINGS: Record<string, Entry> = {
   'slip.roll80120': { en: '80–120 km/h', es: '80–120 km/h' },
   'slip.stop60': { en: 'Stop from 60 mph', es: 'Frenado desde 60 mph' },
   'slip.stop100': { en: 'Stop from 100 km/h', es: 'Frenado desde 100 km/h' },
-  'slip.note': { en: 'Worked out on the same physics you drive. Quarter-mile times start after the first foot.', es: 'Calculado con la misma física con la que usted maneja. Los tiempos del cuarto de milla no cuentan el primer pie.' },
+  'slip.note': { en: 'Worked out on the same physics you drive, with the automatic gearbox and no nitrous.', es: 'Calculado con la misma física con la que usted maneja, con la caja automática y sin nitro.' },
+  'slip.noteMotor': { en: 'Worked out on the same physics you drive.', es: 'Calculado con la misma física con la que usted maneja.' },
   'slip.busy': { en: 'Working it out…', es: 'Calculando…' },
   'slip.never': { en: 'Not reached', es: 'No llega' },
   'slip.more': { en: 'More', es: 'Más' },
@@ -66,6 +68,8 @@ export const GARAGE_STRINGS: Record<string, Entry> = {
   'spec.otherYear': { en: 'We only have figures for the {years} model. Yours drives like that one, so take them as an estimate.', es: 'Solo tenemos datos del modelo {years}. El suyo se maneja como ese, así que tómelos como un estimado.' },
   // the published figures themselves, each under what it may be called: "With its stock parts. Manufacturer: Power 480 hp · Gears 6. Measured: Weight 1754 kg"
   'spec.stock': { en: 'With its stock parts', es: 'Con sus piezas de fábrica' },
+  'spec.testedAt': { en: 'The car tested was a heavier version: {n} kg', es: 'El auto probado era una versión más pesada: {n} kg' },
+  'spec.firstFoot': { en: 'Road tests usually leave the first foot out of a quarter mile.', es: 'Las pruebas suelen dejar el primer pie fuera del cuarto de milla.' },
   'spec.power': { en: 'Power', es: 'Potencia' },
   'spec.weight': { en: 'Weight', es: 'Peso' },
   'spec.gears': { en: 'Gears', es: 'Marchas' },

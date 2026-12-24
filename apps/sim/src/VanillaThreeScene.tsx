@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
-import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
+import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
 import { StripScene, STRIP_SPAWN } from './world/strip/scene';
@@ -729,7 +729,7 @@ export function VanillaThreeScene() {
         const manualNow = () => getOptions().manual || isDrag();
         const im = new InputMap({ manual: manualNow, hydraulics: () => !!(localDrivingCarId && buildOf(localDrivingCarId).cfg.hydraulics) });
         if (touchUi) im.device = 'touch';
-        type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean; practice?: boolean };
+        type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; color?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean; practice?: boolean };
         const styleOf = (car: InvCar) => (car.bodyStyle || deriveStyle(car.model)) as BodyStyle;
         const meNow = () => { const st = stateRef.current; return st.gameState?.players[st.playerId || '']; };
         const drivenCar = (): InvCar | undefined => meNow()?.inventory.find(c => c.id === localDrivingCarId);
@@ -747,7 +747,7 @@ export function VanillaThreeScene() {
         const fitKit = (mesh: THREE.Group, car: InvCar) => {
             if (kit) { disposeParts(kit); kit = null; }
             const { cfg } = buildOf(car.id);
-            kit = attachParts(mesh, cfg, styleOf(car), cfg.perf.brakes);
+            kit = attachParts(mesh, painted(cfg, carColorHex(car.color)), styleOf(car), cfg.perf.brakes);
             if (kit.neonLight) { kit.neonLight.removeFromParent(); kit.neonLight.dispose(); kit.neonLight = null; }
             kitKey = JSON.stringify(cfg);
         };
@@ -1672,7 +1672,7 @@ export function VanillaThreeScene() {
                         // body styles are built a few milliseconds per frame; the car appears once its style is ready
                         const bodyId = carBodyId(car.make, car.model);
                         if (!carStyleReady(carStyle)) return;
-                        const assets = buildCarModel(carStyle, carColorHex(car.color), car.bodyCondition, car.mechanicCondition, bodyId, () => district === 'town'); // (asked when the model arrives)
+                        const assets = buildCarModel(carStyle, paintOf(buildOf(car.id).cfg, carColorHex(car.color)), car.bodyCondition, car.mechanicCondition, bodyId, () => district === 'town'); // (asked when the model arrives)
                         
                         const mesh = assets.group;
                         // its own model arrived: the driven car's kit is fitted again, to the new body
@@ -1704,13 +1704,13 @@ export function VanillaThreeScene() {
                     // (previously a rusty car was repainted shiny on its very first frame).
                     const body = carBodies[car.id];
                     if (body) {
-                        const paintKey = `${car.isDirty ? 1 : 0}|${car.color}|${Math.round(car.bodyCondition ?? 100)}`;
+                        const paint = paintOf(buildOf(car.id).cfg, carColorHex(car.color)), paintKey = `${car.isDirty ? 1 : 0}|${paint}|${Math.round(car.bodyCondition ?? 100)}`; // (one bought in the Garage goes over the dealer's)
                         if (body.userData.paintKey !== paintKey) {
                             body.userData.paintKey = paintKey;
                             // the driven car's kit set the paint finish: take it off, repaint, fit it again
                             const refit = car.id === localDrivingCarId && kit;
                             if (refit) { disposeParts(kit!); kit = null; }
-                            applyCarPaint(body, carColorHex(car.color), car.bodyCondition ?? 100, !!car.isDirty);
+                            applyCarPaint(body, paint, car.bodyCondition ?? 100, !!car.isDirty);
                             if (refit) fitKit(carMeshes[car.id], car);
                         }
                     }

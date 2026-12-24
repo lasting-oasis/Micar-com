@@ -2,17 +2,19 @@
    end of a quarter mile, then two stops. Everything a player reads about how quick a car is comes from here, so what the garage says is
    what the road does. A mark passed inside a step is timed inside it. The top speed is solved, not driven to. No THREE, no DOM. */
 import { STEP } from './driver';
-import { NO_INPUT, clamp, makeVehicle, stepVehicle, torqueAt, type Params } from './physics';
+import { NO_INPUT, clamp, copyState, makeVehicle, stepVehicle, torqueAt, type Params, type Vehicle } from './physics';
 
 export const MPH = .44704, FT = .3048;
-/** A drag strip's slip: seconds from the moment the car has rolled its first foot, as a strip counts them. */
-export type Slip = { /** the first foot itself */ rollout: number; sixty: number; eighth: number; quarter: number; /** over the last 66 feet */ trapMph: number };
+/** The game's own drag strip times a car from its first move, over the marks from the start line (strip/dragSlip.ts): what the Garage says. */
+export type Card = { sixty: number; eighth: number; quarter: number };
+/** A drag strip's slip: seconds from the moment the car has rolled its first foot, as a real strip counts them. The published tests are read this way (fit.ts). */
+export type Slip = { /** the first foot itself */ rollout: number; sixty: number; eighth: number; quarter: number; /** over the last 66 feet */ trapMph: number; card: Card };
 /** Times from a standstill (s; null: never), distances to a stop, the top speed (m/s), and the most power and torque with the revs they come at. */
 export type Prediction = {
   t60: number | null; t100: number | null; roll5070: number | null; roll80120: number | null; slip: Slip | null;
   topMs: number; stop60Ft: number; stop100M: number; hp: number; hpRpm: number; nm: number; nmRpm: number;
 };
-const QUARTER = 402.336, MARKS = [FT, 61 * FT, QUARTER / 2 + FT, QUARTER - 65 * FT, QUARTER + FT], LEVELS = [50 * MPH, 60 * MPH, 70 * MPH, 80 / 3.6, 100 / 3.6, 120 / 3.6];
+const QUARTER = 402.336, MARKS = [FT, 60 * FT, 61 * FT, QUARTER / 2, QUARTER / 2 + FT, QUARTER - 65 * FT, QUARTER, QUARTER + FT], LEVELS = [50 * MPH, 60 * MPH, 70 * MPH, 80 / 3.6, 100 / 3.6, 120 / 3.6];
 const spool = (P: Params, rpm: number): number => P.turbo ? clamp((rpm - 2200) / 3000, 0, 1) : 0;
 
 /** The most power and torque on the dyno. */
@@ -41,22 +43,22 @@ export function timeTo(P: Params, ms: number, limit = 40): number | null {
 }
 /** The whole prediction, giving way every `chunk` steps. */
 export function* predictRun(P: Params, chunk = 240): Generator<void, Prediction> {
-  const V = makeVehicle(P), I = { ...NO_INPUT, fwd: 1 }, at: number[] = [], when: (number | null)[] = LEVELS.map(() => null); let t = 0, d = 0, n = 0;
+  const V = makeVehicle(P), I = { ...NO_INPUT, fwd: 1 }, at: number[] = [], when: (number | null)[] = LEVELS.map(() => null), then: (Vehicle | null)[] = LEVELS.map(() => null); let t = 0, d = 0, n = 0;
   while (at.length < MARKS.length && t < 40) {
     const u0 = V.u, d0 = d; stepVehicle(V, I, STEP, false); d += (u0 + V.u) / 2 * STEP;
-    for (let i = 0; i < LEVELS.length; i++) if (when[i] === null && V.u >= LEVELS[i]) when[i] = t + (LEVELS[i] - u0) / (V.u - u0) * STEP;
+    for (let i = 0; i < LEVELS.length; i++) if (when[i] === null && V.u >= LEVELS[i]) { when[i] = t + (LEVELS[i] - u0) / (V.u - u0) * STEP; then[i] = copyState(V); }
     while (at.length < MARKS.length && d >= MARKS[at.length]) at.push(t + (MARKS[at.length] - d0) / (d - d0) * STEP);
     t += STEP; if (++n % chunk === 0) yield;
   }
   const dist: number[] = [];
-  for (const from of [60 * MPH, 100 / 3.6]) {
-    const B = makeVehicle(P), J = { ...NO_INPUT, back: 1 }; B.u = B.vz = from; B.gear = P.gears.length; let s = 0;
+  for (const i of [1, 4]) { // from 60 mph and from 100 km/h, as the car gets there: in that gear, at those revs, still pulling. One that never does is rolling in its last gear
+    const B = then[i] ?? { ...makeVehicle(P), gear: P.gears.length }, J = { ...NO_INPUT, back: 1 }; B.u = B.vz = LEVELS[i]; let s = 0;
     while (B.u > .05 && s < 400) { const u0 = B.u; stepVehicle(B, J, STEP, false); s += (u0 + Math.max(0, B.u)) / 2 * STEP; if (++n % chunk === 0) yield; }
     dist.push(s);
   }
   const [t50, t60, t70, k80, k100, k120] = when, o = at[0], gap = (a: number | null, b: number | null) => a === null || b === null ? null : b - a;
   return { t60, t100: k100, roll5070: gap(t50, t70), roll80120: gap(k80, k120), topMs: topSpeed(P), stop60Ft: dist[0] / FT, stop100M: dist[1], ...peaks(P),
-    slip: at.length < MARKS.length ? null : { rollout: o, sixty: at[1] - o, eighth: at[2] - o, quarter: at[4] - o, trapMph: 66 * FT / (at[4] - at[3]) / MPH } };
+    slip: at.length < MARKS.length ? null : { rollout: o, sixty: at[2] - o, eighth: at[4] - o, quarter: at[7] - o, trapMph: 66 * FT / (at[7] - at[5]) / MPH, card: { sixty: at[1], eighth: at[3], quarter: at[6] } } };
 }
 const known = new WeakMap<Params, Prediction>();
 /** The prediction for this set-up, if it has been worked out. */

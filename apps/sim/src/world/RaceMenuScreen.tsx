@@ -11,7 +11,8 @@ import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
 import { withDevice } from './ghostStore';
 import { getOptions } from './options';
 import { menuNames, resolve } from './bindings';
-import { eventName } from './words';
+import { eventName, goalLine } from './words';
+import { useKit } from './useKit';
 import { t, useLang, type Lang } from '../i18n';
 import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, prizeView, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState, type PrizeView } from './raceMenu';
 import { fleetOf, isVisitor } from './rental';
@@ -55,7 +56,7 @@ function Menu() {
   const me = useGameStore(s => (s.playerId ? s.gameState?.players[s.playerId] : undefined));
   const car = useGameStore(s => me?.inventory.find(c => c.id === s.drivingCarId));
   const practice = !!car?.practice, cfg = car && rec.cars[car.id]?.cfg, style = cfg ? visualRating(cfg) : 0;
-  const units = getOptions().units;
+  const units = getOptions().units, kit = useKit();
   const device = useDriveUi(s => s.device), pad = useDriveUi(s => s.pad), keys = menuNames(device, pad, lang);
   // a short screen (a phone on its side) packs the layout tighter; a touch screen shows taps, not keys
   const short = useMedia('(max-height: 480px)'), coarse = useMedia('(pointer: coarse)');
@@ -144,7 +145,7 @@ function Menu() {
               <span>{v.country}</span><span className="text-haze">·</span>
               <span className="text-haze">{t(lang, 'races.of').replace('{n}', String(v.n)).replace('{m}', String(v.of))}</span>
             </div>
-            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{ev ? t(lang, 'races.goal.' + ev.type) : v.blurb}</p>}
+            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{ev ? goalLine(lang, ev.type, kit.gears) : v.blurb}</p>}
             {prizes ? <Prizes v={prizes} lang={lang} short={short} /> : <dl className={`grid grid-cols-4 max-w-[560px] ${short ? 'mt-2.5 gap-2' : 'mt-3 md:mt-7 gap-2 md:gap-6'}`}>
               <Stat short={short} value={v.length} label={t(lang, 'races.length')} />
               <Stat short={short} value={v.corners ? String(v.corners) : '—'} label={t(lang, 'races.corners')} />

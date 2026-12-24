@@ -17,7 +17,7 @@ export const PART_WORDS: Readonly<Record<string, string>> = {
 
   // paint
   'Paint color': 'Color de pintura', 'Paint finish': 'Acabado',
-  Silver: 'Plata', Rosso: 'Rosso', 'Bayside Blue': 'Azul bahía', 'Lime Rush': 'Lima eléctrico', 'Midnight Purple': 'Morado medianoche', 'Sunset Orange': 'Naranja atardecer', 'Pearl White': 'Blanco perla', Gunmetal: 'Gris plomo',
+  'Original color': 'Color original', Silver: 'Plata', Rosso: 'Rosso', 'Bayside Blue': 'Azul bahía', 'Lime Rush': 'Lima eléctrico', 'Midnight Purple': 'Morado medianoche', 'Sunset Orange': 'Naranja atardecer', 'Pearl White': 'Blanco perla', Gunmetal: 'Gris plomo',
   'Jet Black': 'Negro azabache', Canary: 'Amarillo canario', Teal: 'Verde azulado', 'Hot Pink': 'Rosa intenso', Bronze: 'Bronce', 'Ice Blue': 'Azul hielo', 'Racing Green': 'Verde inglés', 'Black Cherry': 'Cereza negra',
   Gloss: 'Brillante', Metallic: 'Metálico', Pearl: 'Perlado', Candy: 'Candy', Matte: 'Mate',
   'Factory clear coat.': 'Barniz de fábrica.', 'Metal flake under the clear.': 'Partículas metálicas bajo el barniz.', 'Soft shimmer that shifts with the light.': 'Un brillo suave que cambia con la luz.',

@@ -59,10 +59,13 @@ describe('what is said in the lobby', () => {
 });
 
 describe('the controls line', () => {
-  const cls = (district: string) => /<div class="([^"]*)"[^>]*>W\/↑ [^<]*<\/div>/.exec(drawn(1366, 625, { driving: true, district }).road)![1];
+  const line = (district: string, ui = {}) => /<div data-help="true" class="([^"]*)" style="([^"]*)">W\/↑ [^<]*<\/div>/.exec(drawn(1366, 625, { driving: true, district, ...ui }).road)!, cls = (district: string) => line(district)[1];
   it('is not cut off in the town, which has nothing else that tells its keys: it takes as many rows as the page needs', () => {
     expect(cls('town')).not.toMatch(/truncate|nowrap/); expect(cls('town')).toMatch(/\bw-max max-w-/); // (without w-max it would have half the page: it starts in its middle)
     expect(cls('strip')).toMatch(/\btruncate whitespace-nowrap\b/); // (the start lights are right under it, and all of it is in the pause card)
+  });
+  it('stands under the car panel on The Strip, however far down that reaches, and in the town where it always did', () => {
+    expect(line('strip', { topInset: 130 })[2]).toMatch(/^top:146px;/); expect(line('strip', { topInset: 0 })[2]).not.toContain('top:'); expect(line('town', { topInset: 130 })[2]).not.toContain('top:');
   });
 });
 

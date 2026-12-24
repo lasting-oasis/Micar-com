@@ -6,11 +6,12 @@
 import { forwardRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { bannerMs, bannerOver, captionFree, stampName, useDriveUi, type DriveTap } from './driveUi';
-import { helpLine, promptLine, say } from './words';
+import { goalLine, helpLine, promptLine, say } from './words';
 import { keyLabel, padLabel, resolve } from './bindings';
 import { useMenuKeys } from './useMenuKeys';
 import { Card } from './Card';
 import { usePage, useSeen } from './usePage';
+import { useKit } from './useKit';
 import { useGameStore } from '../store';
 import { AccountPanel } from '../strip/AccountPanel';
 import { ReplacePrompt } from '../strip/ReplacePrompt';
@@ -197,8 +198,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
     return () => { clearInterval(iv); ro?.disconnect(); };
   }, [driving]);
   useMenuKeys();
-  const device = useDriveUi(s => s.device), enterKey = useDriveUi(s => s.enterKey), pad = useDriveUi(s => s.pad), opt = useOptions();
-  const helpOf = (brief: boolean) => device === 'pad' ? helpLine('pad', resolve('pad', opt.pad), c => padLabel(c, pad, lang), lang, district, brief) : helpLine('keys', resolve('keys', opt.keys), c => keyLabel(c, lang), lang, district, brief), helpTxt = helpOf(false), topTxt = helpOf(district === 'strip');
+  const device = useDriveUi(s => s.device), enterKey = useDriveUi(s => s.enterKey), pad = useDriveUi(s => s.pad), opt = useOptions(), kit = useKit();
+  const helpOf = (brief: boolean) => device === 'pad' ? helpLine('pad', resolve('pad', opt.pad), c => padLabel(c, pad, lang), lang, district, brief, kit) : helpLine('keys', resolve('keys', opt.keys), c => keyLabel(c, lang), lang, district, brief, kit), helpTxt = helpOf(false), topTxt = helpOf(district === 'strip');
   /** in a menu the key is always Enter, and a pad's A */
   const okKey = device === 'touch' ? '' : ` [${device === 'pad' ? padLabel('b0', pad, lang) : keyLabel('Enter', lang)}]`;
   const [touch, setTouch] = useState(phoneLayout);
@@ -252,7 +253,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {/* on the grid: what this kind of race asks for, where the Enter prompt goes (there is none during an event); on a phone clear of the road and the dash, or not at all */}
           {goal && !prompt && !results && !paused && goalAt !== null && (
-            <div role="status" data-goal className={`absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 w-max rounded-lg bg-night/85 border border-line font-cond font-bold text-white text-center ${goalAt ? 'h-8 px-3 truncate leading-[30px] text-[15px]' : 'max-w-[calc(100vw-32px)] px-4 py-1.5 text-base md:text-lg'}`} style={goalAt ? { bottom: goalAt, maxWidth: box!.w } : undefined}>{t(lang, 'races.goal.' + goal)}</div>
+            <div role="status" data-goal className={`absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 w-max rounded-lg bg-night/85 border border-line font-cond font-bold text-white text-center ${goalAt ? 'h-8 px-3 truncate leading-[30px] text-[15px]' : 'max-w-[calc(100vw-32px)] px-4 py-1.5 text-base md:text-lg'}`} style={goalAt ? { bottom: goalAt, maxWidth: box!.w } : undefined}>{goalLine(lang, goal, kit.gears)}</div>
           )}
 
           {reward && !results && !lobby && (

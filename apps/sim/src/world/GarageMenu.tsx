@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { quickBests } from './raceMenu';
 import { withDevice } from './ghostStore';
 import { useGameStore } from '../store';
-import { deriveStyle, setCarModels } from '../scene/carModel';
+import { carColorHex, deriveStyle, setCarModels } from '../scene/carModel';
 import { carBodyId } from '../scene/car/carMeshes';
 import { GarageModel, drawDyno, type Row, type RowTone, type SlipRow } from './garage';
 import { GarageScene } from './GarageScene';
@@ -18,7 +18,7 @@ import { Predictor } from './predict';
 import { panelSpecOf, resolveVehicle } from './vehicle';
 import { panelNote, sourceLine } from './vehicleWords';
 import { partWord } from './strings/parts';
-import { STAGE_REP, STOCK_CFG, STYLES, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type PartValue, type StripRecord } from './data';
+import { STAGE_REP, STOCK_CFG, STYLES, TUNE_DEF, painted, specFor, stageOf, visualRating, type BodyStyle, type PartValue, type StripRecord } from './data';
 
 const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
@@ -46,8 +46,9 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   const fallback = useMemo(() => ({ cfg: clone(STOCK_CFG), tune: clone(TUNE_DEF), owned: [] as string[] }), [carId]);
 
   const driverKg = car ? resolveVehicle(car).driverKg : 0;
-  const live = useRef({ carId, spec, driverKg, fallback, lang, cars: [] as { id: string; name: string; drive?: string }[] });
-  live.current = { carId, spec, driverKg, fallback, lang, cars: (me?.inventory ?? []).map(c => { const d = panelSpecOf(c).drive; return { id: c.id, name: `${c.year} ${c.make} ${c.model}`, drive: d === '4WD' ? 'AWD' : d }; }) };
+  const color = carColorHex(car?.color); // the paint it came with
+  const live = useRef({ carId, spec, driverKg, color, fallback, lang, cars: [] as { id: string; name: string; drive?: string }[] });
+  live.current = { carId, spec, driverKg, color, fallback, lang, cars: (me?.inventory ?? []).map(c => { const d = panelSpecOf(c).drive; return { id: c.id, name: `${c.year} ${c.make} ${c.model}`, drive: d === '4WD' ? 'AWD' : d }; }) };
 
   const [, bump] = useReducer((x: number) => x + 1, 0);
   const [toast, setToast] = useState<{ text: string; bad: boolean; n: number } | null>(null);
@@ -60,7 +61,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
     model.current = new GarageModel({
       money: () => { const s = st(); return (s.playerId && s.gameState?.players[s.playerId]?.money) || 0; },
       stage: () => stageOf(rec()?.rep ?? 0),
-      car: () => { const L = live.current; return { id: L.carId ?? '', spec: L.spec!, driverKg: L.driverKg, state: rec()?.cars[L.carId ?? ''] ?? L.fallback }; },
+      car: () => { const L = live.current; return { id: L.carId ?? '', spec: L.spec!, driverKg: L.driverKg, color: L.color, state: rec()?.cars[L.carId ?? ''] ?? L.fallback }; },
       cars: () => live.current.cars,
       buy: (key, v, price) => { const id = live.current.carId; if (id) st().buyStripPart(id, key, v as PartValue, price); },
       equip: (key, v) => { const id = live.current.carId; if (id) st().equipStripPart(id, key, v as PartValue); },
@@ -138,7 +139,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   // keep the turntable on the previewed cfg and the menu's camera
   useEffect(() => {
     const sc = scene.current; if (!sc || !shown) return;
-    sc.setCar(style, shown.cfg, shown.tune, carBodyId(car?.make, car?.model));
+    sc.setCar(style, painted(shown.cfg, color), shown.tune, carBodyId(car?.make, car?.model));
     const cam = g.cam(); if (cam !== lastCam.current) { lastCam.current = cam; sc.setCam(cam); }
   });
 
@@ -225,7 +226,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
         ))}
         </div>
         {note && <p className={`m-0 text-[11px] leading-snug text-haze ${dyno ? 'hidden' : ''}`}>{note}{sources && <span className="hidden md:block mt-1">{sources}</span>}</p>}
-        {dyno && <TimeSlip rows={g.slipRows()} next={stats.changed ? t(lang, kind === 'dyno' ? 'slip.tuned' : 'slip.next') : ''} busy={busy} lang={lang} all={allTimes} onAll={() => setAllTimes(a => !a)} />}
+        {dyno && <TimeSlip rows={g.slipRows()} next={stats.changed ? t(lang, kind === 'dyno' ? 'slip.tuned' : 'slip.next') : ''} busy={busy} note={t(lang, vehicle.power === 'electric' ? 'slip.noteMotor' : 'slip.note')} told={g.onBottle()} lang={lang} all={allTimes} onAll={() => setAllTimes(a => !a)} />}
         {dyno && <canvas ref={dynoCanvas} width={300} height={150} className="hidden md:block w-full h-[86px] [@media(min-height:720px)]:h-[150px]" />}
       </div>
 
@@ -238,8 +239,8 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   );
 }
 
-/** The drag strip's slip and the other times: the car as it is and, when a part or the tuning is being looked at, with it. A phone shows three of them until More. */
-function TimeSlip({ rows, next, busy, lang, all, onAll }: { rows: SlipRow[]; next: string; busy: boolean; lang: Lang; all: boolean; onAll: () => void }) {
+/** The drag strip's slip and the other times: the car as it is and, when a part or the tuning is being looked at, with it. A phone shows three of them until More, and what they are worth only then, or where it has to be said (`told`). */
+function TimeSlip({ rows, next, busy, note, told, lang, all, onAll }: { rows: SlipRow[]; next: string; busy: boolean; note: string; told: boolean; lang: Lang; all: boolean; onAll: () => void }) {
   const cell = (v: string | null | undefined) => v ?? t(lang, 'slip.never'), head = 'p-0 pl-3 text-right font-semibold whitespace-nowrap', figure = 'p-0 pl-3 text-right font-bold whitespace-nowrap';
   return (
     <div className="border-t border-line pt-1.5 md:pt-2.5 font-cond text-xs md:text-[13px]">
@@ -257,7 +258,7 @@ function TimeSlip({ rows, next, busy, lang, all, onAll }: { rows: SlipRow[]; nex
         ))}</tbody>
       </table>
       <div className="mt-1 flex items-start justify-between gap-3 text-[11px] leading-snug text-haze font-sans">
-        <span role="status" className={busy ? '' : all ? '' : 'invisible md:visible'}>{t(lang, busy ? 'slip.busy' : 'slip.note')}</span>
+        <span role="status" className={busy || all || told ? '' : 'invisible md:visible'}>{busy ? t(lang, 'slip.busy') : note}</span>
         <button type="button" onClick={onAll} aria-expanded={all} className="md:hidden flex-none font-cond font-bold text-xs text-market">{t(lang, all ? 'slip.less' : 'slip.more')}</button>
       </div>
     </div>

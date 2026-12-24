@@ -12,11 +12,11 @@ declare global { interface Array<T> { at(index: number): T | undefined } }
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
 /** A GarageModel over an in-memory car, recording what it buys, tunes and toasts. */
-function model({ money = 5000, stage = 1, spec = ARCHETYPES.sedan, driverKg, opts = {}, lang = 'en' }: { money?: number; stage?: number; spec?: VehicleSpec; driverKg?: number; opts?: Record<string, unknown>; lang?: 'en' | 'es' }) {
+function model({ money = 5000, stage = 1, spec = ARCHETYPES.sedan, driverKg, opts = {}, lang = 'en', color = '#b3202c' }: { money?: number; stage?: number; spec?: VehicleSpec; driverKg?: number; opts?: Record<string, unknown>; lang?: 'en' | 'es'; color?: string }) {
   let cash = money;
   const state = { cfg: clone(STOCK_CFG) as CarCfg, tune: clone(TUNE_DEF) as Tune, owned: [] as string[] };
   const bought: [string, unknown, number][] = [], tuned: Tune[] = [], toasts: { text: string; bad: boolean }[] = [];
-  const car = () => ({ id: 'c1', spec, driverKg, state });
+  const car = () => ({ id: 'c1', spec, driverKg, state, color });
   const g = new GarageModel({
     money: () => cash, stage: () => stage, car,
     cars: () => [{ id: 'c1', name: 'Test car' }],
@@ -125,14 +125,26 @@ describe('what the Garage says a car does', () => {
   });
   it('shows a slip for the car as it is and one with the part being looked at', () => {
     const g = model({ spec: mustang, stage: 3 }); g.enterPath(['perf', 'perf.turbo']); expect(g.slip()).toMatchObject({ next: null, changed: false }); g.select(3); const s = g.slip(); expect(s.changed).toBe(true);
-    expect(s.now).toEqual(predict(g.currentParams())); expect(s.next!.slip!.quarter).toBeLessThan(s.now!.slip!.quarter - .2); expect(s.next!.slip!.trapMph).toBeGreaterThan(s.now!.slip!.trapMph + 3);
+    expect(s.now).toEqual(predict(g.currentParams())); expect(s.next!.slip!.card.quarter).toBeLessThan(s.now!.slip!.card.quarter - .2); expect(s.next!.slip!.trapMph).toBeGreaterThan(s.now!.slip!.trapMph + 3);
     const rows = g.slipRows(), row = (k: string) => rows.find(r => r.k === k)!; expect(rows.map(r => r.k)).toEqual(['slip.z60', 'slip.sixty', 'slip.eighth', 'slip.quarter', 'slip.trap', 'slip.roll5070', 'slip.stop60']); expect(rows.filter(r => r.main).map(r => r.k)).toEqual(['slip.z60', 'slip.quarter', 'slip.stop60']);
-    expect(row('slip.quarter')).toMatchObject({ now: s.now!.slip!.quarter.toFixed(2) + ' s', next: s.next!.slip!.quarter.toFixed(2) + ' s', better: 1 }); expect(row('slip.trap')).toMatchObject({ now: Math.round(s.now!.slip!.trapMph) + ' mph', better: 1 }); expect(row('slip.stop60')).toMatchObject({ now: Math.round(s.now!.stop60Ft) + ' ft', better: 0 });
+    expect(row('slip.quarter')).toMatchObject({ now: s.now!.slip!.card.quarter.toFixed(2) + ' s', next: s.next!.slip!.card.quarter.toFixed(2) + ' s', better: 1 }); expect(row('slip.trap')).toMatchObject({ now: Math.round(s.now!.slip!.trapMph) + ' mph', better: 1 }); expect(row('slip.stop60')).toMatchObject({ now: Math.round(s.now!.stop60Ft) + ' ft', better: 0 });
     g.back(); expect(g.slip()).toMatchObject({ next: null, changed: false }); expect(g.slipRows().every(r => r.next === undefined && r.better === 0)).toBe(true);
+  });
+  it('promises shorter stops with every tier of the brakes, in the slip as in the part\'s own text and its bar', () => {
+    for (const car of [{ make: 'BMW', model: '3 Series', bodyStyle: 'sedan' }, { make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 }, { make: 'Ford', model: 'F-150', bodyStyle: 'truck' }]) {
+      const g = model({ spec: specFor(car), stage: 5 }); g.enterPath(['perf', 'perf.brakes']); expect(g.slipRows().every(r => r.better === 0)).toBe(true);
+      for (const tier of [1, 2, 3]) { g.select(tier); const s = g.slipRows().find(r => r.k === 'slip.stop60')!; expect(g.desc()).toContain('Shorter stops'); expect(s.better, `${car.model} ${tier}: ${s.now} to ${s.next}`).toBe(1); }
+    }
+  });
+  it('calls the first paint the car\'s own, shows it in that colour, and sells silver like the others', () => {
+    const g = model({ money: 1e6 }), row = (v: string) => g.rows()[g.rowIds().indexOf(v)];
+    g.enterPath(['visual', 'g_paint', 'color']); expect(row(STOCK_CFG.color)).toMatchObject({ label: 'Original color', swatch: '#b3202c', status: { text: 'Equipped' } }); expect(g.rows().find(r => r.label === 'Silver')!.status!.text).toBe('$400'); expect(g.rows().filter(r => r.label === 'Silver')).toHaveLength(1);
+    g.back(); g.back(); g.enterPath(['g_rims', 'rimColor']); expect(row('body').swatch).toBe('#b3202c');
+    g.back(); g.back(); g.enterPath(['g_paint', 'color']); g.select(4); g.activate(); expect(row('#3b1f6b')).toMatchObject({ label: 'Midnight Purple', status: { text: 'Equipped' } }); g.back(); g.back(); g.enterPath(['g_rims', 'rimColor']); expect(row('body').swatch).toBe('#3b1f6b');
   });
   it('gives the slip in km/h and metres to those who drive in them', () => {
     const g = model({ spec: mustang, opts: { units: 'kmh' } }), p = predict(g.currentParams()), rows = g.slipRows(); expect(rows.map(r => r.k)).toEqual(['slip.z100', 'slip.sixty', 'slip.eighth', 'slip.quarter', 'slip.trap', 'slip.roll80120', 'slip.stop100']);
-    expect(rows.map(r => r.now)).toEqual([p.t100!.toFixed(2) + ' s', p.slip!.sixty.toFixed(2) + ' s', p.slip!.eighth.toFixed(2) + ' s', p.slip!.quarter.toFixed(2) + ' s', Math.round(p.slip!.trapMph * MPH * 3.6) + ' km/h', p.roll80120!.toFixed(2) + ' s', Math.round(p.stop100M) + ' m']);
+    expect(rows.map(r => r.now)).toEqual([p.t100!.toFixed(2) + ' s', p.slip!.card.sixty.toFixed(2) + ' s', p.slip!.card.eighth.toFixed(2) + ' s', p.slip!.card.quarter.toFixed(2) + ' s', Math.round(p.slip!.trapMph * MPH * 3.6) + ' km/h', p.roll80120!.toFixed(2) + ' s', Math.round(p.stop100M) + ' m']);
   });
   it('is worked out a little at a time, and an older answer is never shown for a newer question', () => {
     const g = model({ spec: { ...mustang }, stage: 3 }), { P, now, finish } = paced(g);
@@ -166,6 +178,7 @@ describe('the Garage and an electric car', () => {
     }
     expect(g.bought).toEqual([]); g.enterPath(['perf', 'perf.tires']); g.select(2); g.activate(); expect(g.bought).toHaveLength(1);
   });
+  it('names no part it cannot take', () => { for (const [lang, said] of [['en', 'Motor, tires and handling parts, plus dyno tuning.'], ['es', 'Piezas de motor, llantas y manejo, y el ajuste en el dinamómetro.']] as const) { const g = model({ spec: ev, lang }), i = g.rowIds().indexOf('perf'); g.select(i); expect(g.desc()).toBe(said); } const petrol = model({}); petrol.select(petrol.rowIds().indexOf('perf')); expect(petrol.desc()).toContain('turbo, nitrous'); });
   it('says so in Spanish too', () => { const g = model({ spec: ev, lang: 'es' }); g.enterPath(['perf', 'perf.turbo']); expect(g.rows()[2].status!.text).toBe('No es compatible con un auto eléctrico'); });
   it('calls its engine a motor and its ECU software, and does not offer the tuning that turns nothing', () => {
     const g = model({ spec: ev, stage: 3 }), petrol = model({ stage: 3 }); g.enterPath(['perf']); petrol.enterPath(['perf']);

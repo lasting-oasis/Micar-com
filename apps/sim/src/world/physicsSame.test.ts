@@ -20,29 +20,29 @@ const drive = (key: RentalKey, perf: PerfCfg): string => {
 };
 
 describe('the engine cars on the road', () => {
-  // Taken before the motor, the speed limiter, the ground under the wheels and the later drift split were added. A change here changes every best time: if it is meant, PHYSICS_VERSION goes up with it.
+  // Taken before the motor, the speed limiter, the ground under the wheels and the later drift split were added; the tuned cars' again when better brakes began to hold the tires nearer their best. A change here changes every best time: if it is meant, and a release is out with the old value, PHYSICS_VERSION goes up with it.
   it('drive as they did', () => {
     expect(Object.fromEntries((Object.keys(FLEET_SPECS) as RentalKey[]).map(k => [k, [drive(k, STOCK_CFG.perf), drive(k, FULL)]]))).toMatchInlineSnapshot(`
       {
         "brute": [
           "7f6e7c11",
-          "902520e9",
+          "7d8ffa81",
         ],
         "civet": [
           "ca8d3d20",
-          "23dafb9a",
+          "e2d4c2fe",
         ],
         "kanjo": [
           "b65be745",
-          "d8b663ca",
+          "4b9eeb23",
         ],
         "ronin": [
           "5aeac182",
-          "22facd46",
+          "84266e1e",
         ],
         "tsubasa": [
           "230ee5fe",
-          "3d37642c",
+          "db7917bc",
         ],
       }
     `);

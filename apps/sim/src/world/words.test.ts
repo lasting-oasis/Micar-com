@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { say, promptLine, helpLine, eventName } from './words';
+import { say, promptLine, goalLine, helpLine, eventName } from './words';
 import { DEFAULTS, bind, keyLabel, padLabel, type Binds } from './bindings';
 import { EV_NAME } from './data';
 import { FAIL_TXT } from './strip/events';
@@ -55,11 +55,17 @@ describe('the help line', () => {
   });
   it('over the road of The Strip it says what a first drive needs and no more, so a laptop has room for all of it in one row: the pause card has the rest', () => {
     const top = (l: 'en' | 'es', dev: 'keys' | 'pad') => helpLine(dev, DEFAULTS[dev], c => dev === 'pad' ? padLabel(c, 'xbox', l) : keyLabel(c, l), l, 'strip', true);
+    expect(helpLine('keys', DEFAULTS.keys, c => keyLabel(c, 'en'), 'en', 'strip', true, { nos: false, gears: true })).toBe('W/↑ S/↓ drive · A/← D/→ steer · Space hand brake · T races · Enter start, confirm · R back on the road · Esc pause'); // a rental has no bottle
     expect(top('en', 'keys')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Space hand brake · Alt nitrous · T races · Enter start, confirm · R back on the road · Esc pause');
     // a letter of this line is 6.0 to 6.4 px wide on average (measured in Chromium, both languages, in Arial: Barlow is narrower); 32 px are the page's sides, 34 the box's own
     for (const l of ['en', 'es'] as const) for (const dev of ['keys', 'pad'] as const) expect(top(l, dev).length * 6.6 + 66, top(l, dev)).toBeLessThan(1100);
-    const layer = src('./DriveLayer.tsx'); expect(layer).toMatch(/style=\{\{ opacity: helpOn && device !== 'touch' && driving && !paused && !results \? 1 : 0 \}\}>\{topTxt\}/); expect(layer).toMatch(/\{!lobby && device !== 'touch' && <p [^>]+>\{helpTxt\}<\/p>\}/);
+    const layer = src('./DriveLayer.tsx'); expect(layer).toMatch(/opacity: helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen \? 1 : 0 \}\}>\{topTxt\}/); expect(layer).toMatch(/\{!lobby && device !== 'touch' && <p [^>]+>\{helpTxt\}<\/p>\}/);
   });
+  it('names what this car has to work and no more: no bottle in one without nitrous, no gears in an electric one', () => {
+    const of = (nos: boolean, gears: boolean, d: 'town' | 'strip' = 'strip') => helpLine('keys', DEFAULTS.keys, c => keyLabel(c, 'en'), 'en', d, false, { nos, gears }); expect(of(true, true)).toBe(line(DEFAULTS.keys, 'en'));
+    for (const d of ['town', 'strip'] as const) { expect(of(false, true, d)).not.toContain('nitrous'); expect(of(false, true, d)).toContain('Shift shift up · Ctrl shift down'); expect(of(false, false, d)).not.toMatch(/nitrous|shift up|shift down/); expect(of(false, false, d)).toContain('Space hand brake · C camera'); }
+  });
+  it('and asks of a drag only what the car can do', () => { expect(goalLine('en', 'drag', true)).toBe('Launch on the green, shift in the green band.'); expect(goalLine('en', 'drag', false)).toBe('Launch on the green.'); expect(goalLine('es', 'drag', false)).toBe('Salga con el verde.'); for (const e of ['circuit', 'sprint', 'streetx', 'drift'] as const) expect(goalLine('en', e, false)).toBe(goalLine('en', e, true)); });
   it('and calls the town\'s own keys what this keyboard prints on them: they go by their place while driving (townKey)', () => {
     const dvorak = (c: string) => ({ KeyE: '.', KeyR: 'P' })[c] ?? keyLabel(c, 'en'); expect(helpLine('keys', DEFAULTS.keys, dvorak, 'en', 'town')).toContain('. get out · P park, shop bay, fuel');
   });

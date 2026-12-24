@@ -9,8 +9,8 @@ import { routeFor, trackLoaded, trackOfEvent, TRACKS } from './district';
 import { zoneGround, zoneRoads } from './zone';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { pointOnRoad } from './roadGraph';
-import { makeVehicle, carParams, resetVehicle, NO_INPUT } from '../physics';
-import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
+import { makeVehicle, carParams, resetVehicle, NO_INPUT, type Params } from '../physics';
+import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, specFor, type EventDef } from '../data';
 import { hullFor } from '../hull';
 import { baselines, stock } from '../lab/cars';
 import { axlesOf, standOn } from '../surface';
@@ -206,6 +206,12 @@ describe('the race cap', () => {
     const { raceCapS } = await import('./events');
     expect(raceCapS(402)).toBe(600);
     expect(raceCapS(13938)).toBeCloseTo(1802.25, 1);
+  });
+  it('a drag at the last stages is run against more of your own power, but only by a car that can answer with nitrous: an electric one has none', () => {
+    const at = (P: Params, stage: number) => { const V = makeVehicle(P), fx = { ...stubFx(), stage: () => stage }, r = new EventRunner(V, [], fx, () => P), share: number[] = []; for (let n = 1; n <= 8; n++) { seedWorld(n); r.start(drag); for (const o of r.active!.drag.ai) { share.push(o.V.P.tqMul / P.tqMul); expect(o.V.P.peakT / P.peakT).toBeCloseTo(o.V.P.tqMul, 9); } r.cleanup(); } return [Math.min(...share), Math.max(...share)]; };
+    const petrol = sedan(), electric = carParams(specFor({ make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 }), STOCK_CFG.perf, TUNE_DEF); expect(electric.motor).not.toBeNull();
+    for (const [P, most] of [[petrol, 1.17], [electric, 1]] as const) { const [lo, hi] = at(P, 5); expect(lo).toBeGreaterThanOrEqual(Math.min(most, 1.11)); expect(hi).toBeLessThanOrEqual(most); }
+    expect(at(electric, 1)[1]).toBeLessThanOrEqual(.97); // the first stages are as easy as before
   });
   it('a drag on a no-traffic event runs no lane traffic', () => {
     const r = runner(drag); r.start(drag); expect(drag.noTraffic).toBe(true); expect(r.active!.drag.trafficA).toHaveLength(0);
