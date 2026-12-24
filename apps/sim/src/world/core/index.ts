@@ -4,18 +4,20 @@
 import type { Actions } from '../actions';
 import { Driver, type DriveState } from '../driver';
 import { onOptions } from '../options';
-import type { VehicleSpec } from '../physics';
+import type { Params, PerfCfg, Tune, VehicleSpec } from '../physics';
 import { PHYSICS } from '../rules';
 import type { Rides } from '../strip/racer';
-import type { CoreCar } from './model';
+import type { CoreCar, CoreSource } from './model';
 import { assistsChosen, coreChosen, corePhysics, type DrivingMode } from './switch';
 
-type Core = typeof import('./driver');
+type Core = typeof import('./all');
 let core: Core | null = null, coming: Promise<boolean> | null = null;
 /** Fetches the core; true once it is here. A fetch that fails is tried again at the next call. */
 export function loadCore(): Promise<boolean> {
-  return coming ??= import('./driver').then(m => { core = m; return true; }, () => { coming = null; return false; });
+  return coming ??= import('./all').then(m => { core = m; return true; }, () => { coming = null; return false; });
 }
+/** Whether it is here. */
+export const coreHere = (): boolean => core !== null;
 /** Has the core here before it is wanted: at once when it is chosen, else as soon as the Options choose it. Returns the end of the watch. */
 export function keepCoreReady(): () => void {
   const look = (): void => { if (coreChosen()) void loadCore(); };
@@ -28,6 +30,14 @@ export function makeDriver(car: CoreCar, spec: VehicleSpec, state: DriveState, s
   if (wanted && core) return new core.CoreDriver(car, spec, state, start, { actions, notice, preset: assistsChosen() });
   if (wanted) void loadCore();
   return new Driver(spec, state, start, actions);
+}
+
+/** A car on the new physics as the Garage asks after it: a set-up's Params with its figures (core/works.ts), under the aids of `key`; `source`: what its figures rest on. */
+export type Works = { key: string; source: CoreSource; params: (perf: PerfCfg, tune: Tune) => Params };
+/** The same choice as makeDriver's, for the Garage: null when the next car is the old model's, or the core is not here (yet). */
+export function worksOf(car: CoreCar, spec: VehicleSpec): Works | null {
+  if (!coreChosen() || !core) return null;
+  const c = core, aids = assistsChosen(); return { key: 'core|' + aids, source: c.sourceOf(car), params: (perf, tune) => c.worksFor(car, spec, perf, tune, aids) };
 }
 
 /** Which model a driver drives on (null: none). */

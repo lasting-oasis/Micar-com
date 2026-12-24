@@ -66,6 +66,8 @@ export const GARAGE_STRINGS: Record<string, Entry> = {
   'spec.recorded': { en: 'Worked out from published figures, not yet checked at the source ({n} of {m} checked)', es: 'Calculado a partir de datos publicados, aún sin verificar en la fuente ({n} de {m} verificados)' },
   'spec.verified': { en: 'Worked out from figures checked at the source', es: 'Calculado a partir de datos verificados en la fuente' },
   'spec.otherYear': { en: 'We only have figures for the {years} model. Yours drives like that one, so take them as an estimate.', es: 'Solo tenemos datos del modelo {years}. El suyo se maneja como ese, así que tómelos como un estimado.' },
+  'spec.published': { en: 'Worked out from published figures. What was not published is an estimate.', es: 'Calculado a partir de datos publicados. Lo que no se publicó es un estimado.' },
+  'spec.register': { en: 'Its engine, drive and gearbox are the official ones for its year. The rest is an estimate.', es: 'El motor, la tracción y la caja son los oficiales de su año. Lo demás es un estimado.' },
   // the published figures themselves, each under what it may be called: "With its stock parts. Manufacturer: Power 480 hp · Gears 6. Measured: Weight 1754 kg"
   'spec.stock': { en: 'With its stock parts', es: 'Con sus piezas de fábrica' },
   'spec.testedAt': { en: 'The car tested was a heavier version: {n} kg', es: 'El auto probado era una versión más pesada: {n} kg' },

@@ -4,18 +4,12 @@
 // know about such a car, and steps it. A rival gets no help the player cannot have: the Standard aids, and nothing that
 // depends on how far away the player is. Everybody on the core tows whoever is right behind (physics contact.ts).
 import { G, RHO_AIR, draftBehind } from '@micar/physics';
-import type { Hull, VehicleModel } from '@micar/physics';
+import type { Hull } from '@micar/physics';
 import type { DriveState } from '../driver';
 import { clamp, NO_INPUT, type Input, type Vehicle } from '../physics';
 import { limitsOf, seatedGrip, type Ride, type Rides } from '../strip/racer';
 import { CoreDriver } from './driver';
-import { coreModelFor, type CoreCarModel } from './model';
-
-/** The car with its engine making `k` times the torque: the stage's rule for the power (strip/racer.ts rivalParams, events.ts drag). */
-function withPower(car: CoreCarModel, k: number): CoreCarModel {
-  const e = car.model.engine, model: VehicleModel = { ...car.model, engine: { ...e, wot: e.wot.map(t => t > 0 ? t * k : t), offBoost: e.offBoost.map(t => t > 0 ? t * k : t) } };
-  return { ...car, model };
-}
+import { coreModelFor, withPower } from './model';
 
 /** Below this road speed (m/s) the brake pedal holds the car and is not kept down, which would select reverse. */
 const STOPPED = 0.9;
@@ -56,7 +50,7 @@ export class CoreRides implements Rides {
   private readonly out: CoreRide[] = [];
   constructor(private readonly me: CoreDriver) {}
   private ride(state: DriveState, k: number): CoreRide {
-    const { me } = this, core = withPower(coreModelFor(me.car, state.cfg.perf, state.tune), k);
+    const { me } = this, car = coreModelFor(me.car, state.cfg.perf, state.tune), core = { ...car, model: withPower(car.model, k) }; // the stage's rule for the power (strip/racer.ts rivalParams, events.ts drag)
     const r = new CoreRide(new CoreDriver(me.car, me.V.P.spec, state, { x: 0, z: 0, h: 0 }, { preset: 'standard', core })); this.out.push(r); return r;
   }
   start(): void { this.out.length = 0; this.me.s.draft = 0; }

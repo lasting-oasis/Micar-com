@@ -1,6 +1,6 @@
 // The Garage overlay: Night Tuner's garage screen on MiCar's night and paint yellow. The menu logic is
 // GarageModel (garage.ts); the turntable is GarageScene; this file draws them and routes keys and pointer.
-// The times on the panel are the road's own physics, worked out 2 ms a frame (Predictor), so the list never waits for them.
+// The times on the panel are the road's own physics, worked out 2 ms a frame (4 on the new physics, which has more to do; Predictor), so the list never waits for them.
 // Open with useGameStore.openGarage(carId) (one of the player's inventory cars); "Drive" closes it.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { quickBests } from './raceMenu';
@@ -16,7 +16,9 @@ import { getOption, getOptions, setOption } from './options';
 import { t, useLang, type Lang } from '../i18n';
 import { Predictor } from './predict';
 import { panelSpecOf, resolveVehicle } from './vehicle';
-import { panelNote, sourceLine } from './vehicleWords';
+import { coreHere, loadCore, worksOf, type Works } from './core';
+import { coreChosen } from './core/switch';
+import { coreNote, panelNote, sourceLine } from './vehicleWords';
 import { partWord } from './strings/parts';
 import { STAGE_REP, STOCK_CFG, STYLES, TUNE_DEF, painted, specFor, stageOf, visualRating, type BodyStyle, type PartValue, type StripRecord } from './data';
 
@@ -31,7 +33,13 @@ const HALVES = {
 } as const;
 const SEG: Record<string, string> = { on: 'bg-market', up: 'bg-success', down: 'bg-warning', '': 'bg-white/10' };
 
-export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) => void } = {}) {
+/** The Garage, once what it has to say of a car is here: the new physics when it is chosen, fetched before the page as a rule. Should it not come, the car drives on the old model and the Garage says so. */
+export function GarageMenu(props: { onQuickRace?: (eventId: string) => void } = {}) {
+  const [ready, setReady] = useState(() => !coreChosen() || coreHere()), lang = useLang();
+  useEffect(() => { if (ready) return; let on = true; void loadCore().then(() => { if (on) setReady(true); }); return () => { on = false; }; }, []);
+  return ready ? <Garage {...props} /> : <div className="fixed inset-0 z-[10000] bg-background grid place-items-center font-cond text-haze">{t(lang, 'garage.loading')}</div>;
+}
+function Garage({ onQuickRace }: { onQuickRace?: (eventId: string) => void }) {
   const carId = useGameStore(s => s.garageCarId);
   const me = useGameStore(s => (s.playerId && s.gameState ? s.gameState.players[s.playerId] : undefined));
   const strip = useGameStore(s => s.strip);
@@ -47,8 +55,9 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
 
   const driverKg = car ? resolveVehicle(car).driverKg : 0;
   const color = carColorHex(car?.color); // the paint it came with
-  const live = useRef({ carId, spec, driverKg, color, fallback, lang, cars: [] as { id: string; name: string; drive?: string }[] });
-  live.current = { carId, spec, driverKg, color, fallback, lang, cars: (me?.inventory ?? []).map(c => { const d = panelSpecOf(c).drive; return { id: c.id, name: `${c.year} ${c.make} ${c.model}`, drive: d === '4WD' ? 'AWD' : d }; }) };
+  const works = (): Works | null => car && spec ? worksOf(car, spec) : null;
+  const live = useRef({ works, carId, spec, driverKg, color, fallback, lang, cars: [] as { id: string; name: string; drive?: string }[] });
+  live.current = { works, carId, spec, driverKg, color, fallback, lang, cars: (me?.inventory ?? []).map(c => { const d = panelSpecOf(c).drive; return { id: c.id, name: `${c.year} ${c.make} ${c.model}`, drive: d === '4WD' ? 'AWD' : d }; }) };
 
   const [, bump] = useReducer((x: number) => x + 1, 0);
   const [toast, setToast] = useState<{ text: string; bad: boolean; n: number } | null>(null);
@@ -60,6 +69,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
     const rec = (): StripRecord | null => st().strip;
     model.current = new GarageModel({
       money: () => { const s = st(); return (s.playerId && s.gameState?.players[s.playerId]?.money) || 0; },
+      works: () => live.current.works(),
       stage: () => stageOf(rec()?.rep ?? 0),
       car: () => { const L = live.current; return { id: L.carId ?? '', spec: L.spec!, driverKg: L.driverKg, color: L.color, state: rec()?.cars[L.carId ?? ''] ?? L.fallback }; },
       cars: () => live.current.cars,
@@ -72,7 +82,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       best: () => { const r = rec(), s = st(); return r ? quickBests(withDevice(r, runsOf(s.playerId ? s.gameState?.players[s.playerId] : null))) : {}; },
       // the options are saved (world/options.ts) and read by the driving: transmission, units, camera, sound
       getOpt: (k) => getOption(k),
-      setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); },
+      setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); if (k === 'physics' && coreChosen()) void loadCore().then(() => bump()); },
       lang: () => live.current.lang,
     });
     model.current.predictor = new Predictor();
@@ -148,10 +158,10 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   const dyno = car && spec ? g.dynoPanel() : false;
   useEffect(() => { if (dyno && stats && dynoCanvas.current) drawDyno(dynoCanvas.current, stats.Pn, stats.Pp); });
   // the times that are still '…': a little work each frame, then drawn once they are all there
-  const busy = car && spec ? g.busy() : false;
+  const busy = car && spec ? g.busy() : false, core = works();
   useEffect(() => {
     if (!busy) return; let id = 0;
-    const work = () => { if (g.predictor!.pump(2) && g.busy()) id = requestAnimationFrame(work); else bump(); };
+    const work = () => { if (g.predictor!.pump(core ? 4 : 2) && g.busy()) id = requestAnimationFrame(work); else bump(); };
     id = requestAnimationFrame(work); return () => cancelAnimationFrame(id);
   });
   const [allTimes, setAllTimes] = useState(false);
@@ -164,7 +174,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
     return <div className="fixed inset-0 z-[10000] bg-background grid place-items-center font-cond text-haze">{t(lang, 'garage.loading')}</div>;
   }
 
-  const rows = g.rows(), kind = g.kind(), vehicle = resolveVehicle(car), note = panelNote(panelSpecOf(car), lang), sources = sourceLine(vehicle, lang);
+  const rows = g.rows(), kind = g.kind(), vehicle = resolveVehicle(car), note = core ? coreNote(core.source, panelSpecOf(car), lang) : panelNote(panelSpecOf(car), lang), sources = sourceLine(vehicle, lang);
   const rep = strip?.rep ?? 0, stage = stageOf(rep);
   const rating = visualRating((strip?.cars[car.id] ?? fallback).cfg);
   const onRowClick = (i: number, e: React.MouseEvent) => {

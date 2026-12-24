@@ -2,7 +2,7 @@
    end of a quarter mile, then two stops. Everything a player reads about how quick a car is comes from here, so what the garage says is
    what the road does. A mark passed inside a step is timed inside it. The top speed is solved, not driven to. No THREE, no DOM. */
 import { STEP } from './driver';
-import { NO_INPUT, clamp, copyState, makeVehicle, stepVehicle, torqueAt, type Params, type Vehicle } from './physics';
+import { NO_INPUT, clamp, copyState, dynoCurve, makeVehicle, stepVehicle, torqueAt, type Params, type Vehicle } from './physics';
 
 export const MPH = .44704, FT = .3048;
 /** The game's own drag strip times a car from its first move, over the marks from the start line (strip/dragSlip.ts): what the Garage says. */
@@ -13,8 +13,24 @@ export type Slip = { /** the first foot itself */ rollout: number; sixty: number
 export type Prediction = {
   t60: number | null; t100: number | null; roll5070: number | null; roll80120: number | null; slip: Slip | null;
   topMs: number; stop60Ft: number; stop100M: number; hp: number; hpRpm: number; nm: number; nmRpm: number;
+  /** What it holds in a bend (g): on the new physics only, where it is driven. */ grip?: number;
 };
-const QUARTER = 402.336, MARKS = [FT, 60 * FT, 61 * FT, QUARTER / 2, QUARTER / 2 + FT, QUARTER - 65 * FT, QUARTER, QUARTER + FT], LEVELS = [50 * MPH, 60 * MPH, 70 * MPH, 80 / 3.6, 100 / 3.6, 120 / 3.6];
+const QUARTER = 402.336;
+/** Where a strip's lights are (m from the line), and the speeds the times are between (m/s). */
+export const MARKS = [FT, 60 * FT, 61 * FT, QUARTER / 2, QUARTER / 2 + FT, QUARTER - 65 * FT, QUARTER, QUARTER + FT];
+export const LEVELS = [50 * MPH, 60 * MPH, 70 * MPH, 80 / 3.6, 100 / 3.6, 120 / 3.6];
+/** The slip of a run from the times it passed MARKS at; null when it never got to the last. */
+export function slipOf(at: readonly number[]): Slip | null {
+  if (at.length < MARKS.length) return null; const o = at[0];
+  return { rollout: o, sixty: at[2] - o, eighth: at[4] - o, quarter: at[7] - o, trapMph: 66 * FT / (at[7] - at[5]) / MPH, card: { sixty: at[1], eighth: at[3], quarter: at[6] } };
+}
+/** A set-up that is not driven by physics.ts brings its own figures (the new physics, core/works.ts): its power at once, its times by driving it, giving way every `chunk` steps. */
+export type Figures = { power: Pick<Prediction, 'hp' | 'hpRpm' | 'nm' | 'nmRpm'>; dyno: [rpm: number, nm: number, hp: number][]; /** how much of its weight is the driver's */ driverKg: number; run: (chunk: number) => Generator<void, Prediction> };
+const own = new WeakMap<Params, Figures>();
+export function ownFigures(P: Params, f: Figures): Params { own.set(P, f); return P; }
+export const figuresOf = (P: Params): Figures | null => own.get(P) ?? null;
+/** The dyno's curve of a set-up, whichever physics it is on. */
+export const dynoFor = (P: Params): [rpm: number, nm: number, hp: number][] => own.get(P)?.dyno ?? dynoCurve(P);
 const spool = (P: Params, rpm: number): number => P.turbo ? clamp((rpm - 2200) / 3000, 0, 1) : 0;
 
 /** The most power and torque on the dyno. */
@@ -43,6 +59,7 @@ export function timeTo(P: Params, ms: number, limit = 40): number | null {
 }
 /** The whole prediction, giving way every `chunk` steps. */
 export function* predictRun(P: Params, chunk = 240): Generator<void, Prediction> {
+  const f = own.get(P); if (f) return yield* f.run(chunk);
   const V = makeVehicle(P), I = { ...NO_INPUT, fwd: 1 }, at: number[] = [], when: (number | null)[] = LEVELS.map(() => null), then: (Vehicle | null)[] = LEVELS.map(() => null); let t = 0, d = 0, n = 0;
   while (at.length < MARKS.length && t < 40) {
     const u0 = V.u, d0 = d; stepVehicle(V, I, STEP, false); d += (u0 + V.u) / 2 * STEP;
@@ -56,9 +73,9 @@ export function* predictRun(P: Params, chunk = 240): Generator<void, Prediction>
     while (B.u > .05 && s < 400) { const u0 = B.u; stepVehicle(B, J, STEP, false); s += (u0 + Math.max(0, B.u)) / 2 * STEP; if (++n % chunk === 0) yield; }
     dist.push(s);
   }
-  const [t50, t60, t70, k80, k100, k120] = when, o = at[0], gap = (a: number | null, b: number | null) => a === null || b === null ? null : b - a;
+  const [t50, t60, t70, k80, k100, k120] = when, gap = (a: number | null, b: number | null) => a === null || b === null ? null : b - a;
   return { t60, t100: k100, roll5070: gap(t50, t70), roll80120: gap(k80, k120), topMs: topSpeed(P), stop60Ft: dist[0] / FT, stop100M: dist[1], ...peaks(P),
-    slip: at.length < MARKS.length ? null : { rollout: o, sixty: at[2] - o, eighth: at[4] - o, quarter: at[7] - o, trapMph: 66 * FT / (at[7] - at[5]) / MPH, card: { sixty: at[1], eighth: at[3], quarter: at[6] } } };
+    slip: slipOf(at) };
 }
 const known = new WeakMap<Params, Prediction>();
 /** The prediction for this set-up, if it has been worked out. */

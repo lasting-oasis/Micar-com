@@ -100,9 +100,23 @@ try {
   await p.waitForFunction(() => window.__micar.event()?.state === 'race', null, { polling: 250, timeout: 120000 });
   const line = await p.evaluate(() => window.__micar.event().rivals);
   ok(line.length === 3 && line.every(r => r.physics === 'core'), `the three rivals are on the core (${line.map(r => r.physics).join(', ')})`);
-  await p.waitForFunction(s => window.__micar.event().rivals.every((r, i) => r.s > s[i] + 30 && r.v > 8), line.map(r => r.s), { polling: 250, timeout: 90000 });
-  ok(true, 'all three are under way: ' + (await p.evaluate(() => window.__micar.event().rivals.map(r => r.v.toFixed(0) + ' m/s').join(', '))));
+  // in 25 s of the race, however long the machine takes over them: a rival with this parked car in front of it on the grid needs up to 17 to get round it
+  const away = await p.waitForFunction(s => { const e = window.__micar.event(); return e.rivals.every((r, i) => r.s > s[i] + 30 && r.v > 8) ? 'yes' : e.time > 25 ? 'no' : null; }, line.map(r => r.s), { polling: 250, timeout: 300000 });
+  ok(await away.jsonValue() === 'yes', 'all three are under way: ' + (await p.evaluate(() => window.__micar.event().rivals.map(r => r.v.toFixed(0) + ' m/s').join(', '))));
   ok(errs.length === 0, 'no console errors in the race');
+
+  // the Garage: its panel is worked out on the core (a bend held, in g, is said there only), and so is the dyno
+  await p.evaluate(() => window.__micar.exitStrip()); await p.waitForFunction(() => window.__micar.district() === 'town', null, { timeout: 60000 });
+  ok(await p.evaluate(() => window.__micar.openGarage()), 'opened the Garage');
+  const panel = () => p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="Garage"] div.grid.grid-cols-12')].map(e => e.parentElement.querySelector('b').textContent));
+  await p.waitForFunction(() => { const b = document.querySelectorAll('[role=dialog][aria-label="Garage"] div.grid.grid-cols-12'); return b.length === 5 && [...b].every(e => !e.parentElement.textContent.includes('…')); }, null, { timeout: 90000, polling: 250 });
+  const bars = await panel();
+  ok(/^\d+ (mph|km\/h)$/.test(bars[0]) && /^[01]\.\d\d g$/.test(bars[2]), `its panel is the new physics' (${bars.join(' | ')})`);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/garage-core.png` });
+  for (const row of ['Performance', 'Dyno tuning']) { await p.locator('[role=dialog][aria-label="Garage"] [role=option]', { hasText: row }).first().click(); await p.waitForTimeout(500); } await p.waitForTimeout(3000);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/dyno-core.png` });
+  ok(await p.evaluate(() => { const c = [...document.querySelectorAll('[role=dialog][aria-label="Garage"] canvas')].at(-1), g = c.getContext('2d'); return !!g && g.getImageData(0, 0, c.width, c.height).data.some(v => v > 0); }), 'the dyno has its curves drawn');
+  ok(errs.length === 0, 'no console errors in the Garage');
   await p.close();
 
   // 3. the same address without the switch drives the old model

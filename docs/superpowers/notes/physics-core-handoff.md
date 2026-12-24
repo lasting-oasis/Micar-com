@@ -49,8 +49,12 @@ came along because a test here reads it; it is not exported.
 - Results carry `core-2`: bests set on the new model against the old rivals are kept apart.
 
 **Known limits.** Contact is still the game's own. Rivals' cars show no heat or wear, whatever your aids. The outrun's rival and the traffic drive as they always did. With the
-lab's test driver (80% of the grip) stage 1 rivals finish 20 to 40 s behind over a sprint or two laps, stage 3 rivals 2 to 8 s. Nobody has yet played it to say if that is hard enough. The Garage's stat panel and dyno still show the old
-model's figures. Server prize rules are untouched. The other branch's Garage bench and core rivals were written for the old race code and were left there.
+lab's test driver (80% of the grip) stage 1 rivals finish 20 to 40 s behind over a sprint or two laps, stage 3 rivals 2 to 8 s. Nobody has yet played it to say if that is hard enough. **The Garage** (`core/works.ts`) shows what the car does on the new
+physics when that is chosen: a `CoreDriver` with the chosen aids is driven flat out, braked, steered into a bend and staged on a strip, a few
+milliseconds a frame, and the dyno is read off its engine. It is within 0.01 s and 2 ft of the road, and within 1 mph and 0.05 g of the test track (`works.test.ts`).
+The classic Garage is unchanged. Engine, software and turbo parts did nothing on a car with a drawn engine (the fleet's five and a car nobody
+knows): there they are now worth what they are on the old model (`model.ts` `drawnGain`), which is why the stamp changed. Not done: the small car
+panel while driving and the dealer's lists still say the listed power and 0-60; a car already being driven keeps its model until it is got into again. Server prize rules are untouched. The other branch's Garage bench and core rivals were written for the old race code and were left there.
 
 ## Against Pool's research (`physics-research.md`)
 
@@ -75,7 +79,7 @@ switch instead of into the old code.
 | Gap | Now |
 | --- | --- |
 | 1 Identity per car | Done, on measured figures for 9 engines in 10. Tyres, brakes, torque curves and gear steps are still by class |
-| 2 In the game | Player's car and rivals done, behind the switch. The Garage panel is not |
+| 2 In the game | Player's car, rivals and the Garage done, behind the switch |
 | 3 Split-grip braking | Full stop from 60 mph, hands off: 4 to 12 degrees on all 16 cars (was 32 to 112); with a steering correction 5.3 at most |
 | 4 Surfaces | 14 named ones (`surfaces.ts`), with wet, loose and snow grip per tyre. The game uses four; it has no rain |
 | 5 Standing handling tests | Done, all 16 cars (`handling.test.ts`); frame rates in the game's tests |
@@ -87,7 +91,7 @@ switch instead of into the old code.
 | 11 Contact and slipstream | Slipstream is in the game. The game keeps its own contact, which works on the new car |
 | 12 Heat and wear | Done (`wear.ts`), Pure only. The parts exam's 12 misses stand (`EXAM.md`) |
 
-**Next, in order of worth:** the Garage panel; a tyre
+**Next, in order of worth:** a tyre
 temperature readout, then heat in every preset.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the

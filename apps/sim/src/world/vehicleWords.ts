@@ -3,6 +3,7 @@
    worked out from print, how many of those figures somebody has looked up, and what the print said. The page only: the server answers in codes. */
 import { sixtyText, specLine } from '../carSpecs';
 import { t, type Lang } from '../i18n';
+import type { CoreSource } from './core/model';
 import type { PanelSpec, ResolvedVehicle } from './vehicle';
 import { RECORDS, type FieldKey, type Mark, type VehicleRecord } from './vehicleRecords';
 
@@ -16,6 +17,11 @@ export function panelNote(p: PanelSpec, lang: Lang): string {
   if (p.kind !== 'record') return '';
   if (p.ofYears) return t(lang, 'spec.otherYear').replace('{years}', p.ofYears);
   return p.unread ? t(lang, 'spec.recorded').replace('{n}', String(p.figures - p.unread)).replace('{m}', String(p.figures)) : t(lang, 'spec.verified');
+}
+/** The same for a car on the new physics, whose figures come from elsewhere (core/model.ts); '' for a rental. */
+export function coreNote(source: CoreSource, p: PanelSpec, lang: Lang): string {
+  if (source === 'style') return t(lang, 'spec.typicalNote').replace('{style}', styleWord(p, lang));
+  return source === 'rental' ? '' : t(lang, source === 'register' ? 'spec.register' : 'spec.published');
 }
 /** The figures a player reads most, as they were published, each on one line with its unit. The power of an electric car is printed in kilowatts, and said here in the panel's unit. */
 const published = (rec: VehicleRecord): [word: string, field: FieldKey, figure: string][] => {

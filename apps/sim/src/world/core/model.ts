@@ -15,8 +15,9 @@
 // Then resolveModel(sheet, legacyBuild(perf, tune, sheet)), cached per car and build.
 import { legacyBuild, resolveModel, sheetFromAuthored, sheetFromTable } from '@micar/physics';
 import type { AuthoredSpec, BodyClass, Build, PhysicsSheet, VehicleModel } from '@micar/physics';
-import { ARCHETYPES, FLEET_NAMES, FLEET_SPECS, STYLE_CHASSIS, type BodyStyle } from '../data';
-import type { PerfCfg, Tune } from '../physics';
+import { ARCHETYPES, FLEET_NAMES, FLEET_SPECS, STOCK_CFG, STYLE_CHASSIS, TUNE_DEF, type BodyStyle } from '../data';
+import { carParams, type PerfCfg, type Tune, type VehicleSpec } from '../physics';
+import { peaks } from '../predict';
 import { getCarSpec, hasModelSpec, type CarSpec } from '../../carSpecs';
 import { realNameOf } from '../../carModels';
 import { panelSpecOf } from '../vehicle';
@@ -124,7 +125,7 @@ function realName(car: CoreCar): { make: string; model: string } {
   return (make && model ? realNameOf(make, model) : null) ?? { make, model };
 }
 
-type SheetChoice = { sheet: PhysicsSheet; source: CoreSource; bodyClass: BodyClass };
+type SheetChoice = { sheet: PhysicsSheet; source: CoreSource; bodyClass: BodyClass; /** what it was drawn from, for one whose engine is only a torque curve */ drawn?: VehicleSpec };
 
 // One sheet per car identity: sheets do not depend on the build, and the drawn ones pick a tyre size by search.
 const sheetCache = new Map<string, SheetChoice>();
@@ -141,7 +142,7 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
   let out: SheetChoice;
   if (fleet) {
     const bodyClass = FLEET_CLASS[fleet];
-    out = { sheet: sheetFromAuthored(FLEET_SPECS[fleet] as AuthoredSpec, bodyClass), source: 'rental', bodyClass };
+    out = { sheet: sheetFromAuthored(FLEET_SPECS[fleet] as AuthoredSpec, bodyClass), source: 'rental', bodyClass, drawn: FLEET_SPECS[fleet] };
   } else {
     const bodyClass = STYLE_CLASS[style], real = realName(car), row = hasModelSpec(real) ? getCarSpec(real, style) : null;
     const found = real.make && real.model ? researchedFor(real, row, researchedSheets()) : null;
@@ -160,7 +161,7 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
       const base = { ...ARCHETYPES[style] }, h = STYLE_CHASSIS[style]?.h;
       if (h !== undefined) base.h = h;
       const spec: AuthoredSpec = { ...base, id: `style-${style}`, gears: base.gears.slice(), tq: base.tq.map(p => [p[0], p[1]] as [number, number]) };
-      out = { sheet: sheetFromAuthored(spec, bodyClass), source: 'style', bodyClass };
+      out = { sheet: sheetFromAuthored(spec, bodyClass), source: 'style', bodyClass, drawn: ARCHETYPES[style] };
     }
   }
   if (sheetCache.size >= SHEETS_KEPT) sheetCache.delete(sheetCache.keys().next().value!);
@@ -176,6 +177,18 @@ export function buildKey(perf: Partial<PerfCfg> | null | undefined, tune: Partia
   const p = (perf ?? {}) as Record<string, unknown>, t = (tune ?? {}) as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '0');
   return PERF_KEYS.map(k => num(p[k])).join(',') + '|' + TUNE_KEYS.map(k => num(t[k])).join(',');
+}
+
+/** A car with its engine making `k` times the torque. */
+export function withPower(m: VehicleModel, k: number): VehicleModel {
+  const e = m.engine, times = (t: number): number => t > 0 ? t * k : t; return { ...m, engine: { ...e, wot: e.wot.map(times), offBoost: e.offBoost.map(times) } };
+}
+/** What the engine, software and turbo parts are worth on an engine that is a drawn torque curve (a rental, a car nobody knows). The core
+ *  has no air to work out there and refuses them, so they are worth what they are on the old model: a part that is paid for does something. */
+function drawnGain(c: SheetChoice, m: VehicleModel, perf: Partial<PerfCfg> | null | undefined, tune: Partial<Tune> | null | undefined): number {
+  const spec = c.drawn; if (!spec || m.engine.air !== null || m.engine.kind === 'electric' || !(perf?.engine || perf?.ecu || perf?.turbo)) return 1;
+  const hp = (p: PerfCfg, t: Tune): number => peaks(carParams(spec, p, t)).hp;
+  return hp({ ...STOCK_CFG.perf, ...perf }, { ...TUNE_DEF, ...tune }) / hp(STOCK_CFG.perf, TUNE_DEF);
 }
 
 // Resolved models, newest first. A model is read-only to the step, so one model serves every car of that build.
@@ -197,7 +210,8 @@ export function coreModelFor(car: CoreCar, perf: Partial<PerfCfg> | null | undef
     }
   }
   const build = legacyBuild(perf, tune, choice.sheet);
-  const { model } = resolveModel(choice.sheet, build);
+  const { model: made } = resolveModel(choice.sheet, build), k = drawnGain(choice, made, perf, tune);
+  const model = k === 1 ? made : { ...withPower(made, k), driveline: { ...made.driveline, clutchCapacity: made.driveline.clutchCapacity * Math.max(1, k) } };
   const out: CoreCarModel = { model, sheet: choice.sheet, source: choice.source, bodyClass: choice.bodyClass, build, key };
   modelCache.unshift(out);
   if (modelCache.length > MODEL_CACHE_SIZE) modelCache.length = MODEL_CACHE_SIZE;
