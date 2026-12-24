@@ -104,16 +104,23 @@ describe('what the Garage says a car does', () => {
   const mustang = specFor({ make: 'Ford', model: 'Mustang', bodyStyle: 'sports', year: 2024 }), bar = (g: ReturnType<typeof model>, n: string) => g.stats().bars.find(b => b.n === n)!;
   /** Works the times out as the page does, a slice at a time, on a clock that counts the looks at it. */
   const paced = (g: ReturnType<typeof model>) => { const P = g.predictor = new Predictor(); let clock = 0; const now = (): number => clock++; return { P, now, finish: (): void => { let n = 0; while (g.busy() && n++ < 500) P.pump(2, now); expect(g.busy()).toBe(false); } }; };
-  it('lights a top speed for every car on sale, and still has room for the fastest', () => {
-    const lit = (spec: VehicleSpec, perf = {}) => { const g = model({ spec, stage: 5 }); return g.statRows(carParams(spec, { ...STOCK_CFG.perf, ...perf }, TUNE_DEF))[0]; };
+  it('lights a top speed and a stop for every car on sale, and still has room for the best', () => {
+    const lit = (spec: VehicleSpec, perf = {}) => { const g = model({ spec, stage: 5 }); const r = g.statRows(carParams(spec, { ...STOCK_CFG.perf, ...perf }, TUNE_DEF)); return [r[0], r[3]]; };
     const sold = Object.entries(CAR_CATALOG).flatMap(([make, ms]) => ms.map(m => [make + ' ' + m.model, specFor({ make, model: m.model, bodyStyle: m.style, year: 2024 })] as const)); expect(sold.length).toBeGreaterThan(300);
-    for (const [id, spec] of [...Object.entries({ ...ARCHETYPES, ...FLEET_SPECS }), ...sold]) { const r = lit(spec); expect(Math.round(r.v! * 12), id + ' ' + r.txt).toBeGreaterThan(0); expect(r.v!, id).toBeLessThan(1); }
+    for (const [id, spec] of [...Object.entries({ ...ARCHETYPES, ...FLEET_SPECS }), ...sold]) for (const r of lit(spec)) { expect(Math.round(r.v! * 12), id + ' ' + r.txt).toBeGreaterThan(0); expect(r.v!, id).toBeLessThan(1); }
+    for (const r of lit(mustang, { brakes: 3, tires: 3, weight: 3, susp: 3 })) expect(r.v!, r.txt).toBeLessThan(1);
   });
   it('is what the road does, and the time names its speed in the chosen units', () => {
     const opts: Record<string, unknown> = { units: 'mph' }, g = model({ spec: mustang, opts }), p = predict(g.currentParams());
     expect(bar(g, 'Acceleration').txt).toBe(p.t60!.toFixed(1) + ' s 0–60 mph'); expect(bar(g, 'Top speed').txt).toBe(Math.round(p.topMs / MPH) + ' mph'); expect(g.stats()).toMatchObject({ hp: Math.round(p.hp), drive: 'RWD', mass: Math.round(mustang.mass) }); expect(g.stats().hpRpm % 100).toBe(0);
     const mph = bar(g, 'Acceleration').segs; opts.units = 'kmh'; expect(bar(g, 'Acceleration').txt).toBe(p.t100!.toFixed(1) + ' s 0–100 km/h'); expect(bar(g, 'Top speed').txt).toBe(Math.round(p.topMs * 3.6) + ' km/h'); expect(bar(g, 'Acceleration').segs).toEqual(mph);
     expect(g.stats().bars.map(b => b.n)).toEqual(['Top speed', 'Acceleration', 'Handling', 'Braking', 'Nitrous']);
+  });
+  it('has the stop itself for its braking, so that a car that stops shorter shows more of it, and a better set of brakes no more than it does', () => {
+    const opts: Record<string, unknown> = { units: 'mph' }, at = (spec: VehicleSpec, brakes: 0 | 1 | 2 | 3 = 0) => { const g = model({ spec, opts }), r = g.statRows(carParams(spec, { ...STOCK_CFG.perf, brakes }, TUNE_DEF))[3]; return { v: r.v!, txt: r.txt, ft: predict(carParams(spec, { ...STOCK_CFG.perf, brakes }, TUNE_DEF)).stop60Ft }; };
+    const truck = specFor({ make: 'Dodje', model: 'Rham 1550 Pickup', bodyStyle: 'truck', year: 2024 }), a = at(mustang), b = at(truck); expect(a.ft).toBeLessThan(b.ft - 20); expect(a.v).toBeGreaterThan(b.v + .2); expect(a.txt).toBe(Math.round(a.ft) + ' ft 60–0 mph');
+    for (const spec of [mustang, truck]) for (const tier of [1, 2, 3] as const) { const was = at(spec, (tier - 1) as 0 | 1 | 2), now = at(spec, tier); expect(now.v).toBeGreaterThan(was.v); expect((now.v - was.v) * 57, 'feet').toBeCloseTo(was.ft - now.ft, 5); }
+    opts.units = 'kmh'; expect(at(mustang).txt).toBe(Math.round(predict(carParams(mustang, STOCK_CFG.perf, TUNE_DEF)).stop100M) + ' m 100–0 km/h');
   });
   it('weighs the car and not the driver the road puts in it', () => { expect(model({ spec: mustang, driverKg: 75 }).stats().mass).toBe(Math.round(3866 * .45359237)); expect(model({ spec: mustang }).stats().mass).toBe(Math.round(mustang.mass)); });
   it('says it in Spanish too', () => {

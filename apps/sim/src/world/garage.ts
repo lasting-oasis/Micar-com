@@ -103,13 +103,15 @@ export const lenOf = (ev: EventDef): number => {
   return l;
 };
 
+/** The braking bar, by the stop from 60 mph (ft): empty at the first and full at the second. The longest of a car on sale is 137, the shortest with every part 91. */
+const STOPS = [145, 88];
 /** What a set-up is worth without driving it: its most power, its top speed and its grip. Cached per Params object. */
-const statCache = new WeakMap<Params, { hp: number; hpRpm: number; top: number; bars: { top: number; handling: number; braking: number; nitrous: number } }>();
+const statCache = new WeakMap<Params, { hp: number; hpRpm: number; top: number; bars: { top: number; handling: number; nitrous: number } }>();
 function statsOf(P: Params) {
   let c = statCache.get(P);
   if (!c) {
     const { hp, hpRpm } = peaks(P), top = topSpeed(P) * 3.6, cl = (v: number) => clamp(v, 0, 1);
-    c = { hp: Math.round(hp), hpRpm: Math.round(hpRpm / 100) * 100, top, bars: { top: cl((top - 140) / (340 - 140)), /* km/h: the slowest car on sale does 169 */ handling: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)), braking: cl((P.brakeMu - 1) / .2 + .2), nitrous: cl(P.nos.cap * P.nos.pow / 5) } };
+    c = { hp: Math.round(hp), hpRpm: Math.round(hpRpm / 100) * 100, top, bars: { top: cl((top - 140) / (340 - 140)), /* km/h: the slowest car on sale does 169 */ handling: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)), nitrous: cl(P.nos.cap * P.nos.pow / 5) } };
     statCache.set(P, c);
   }
   return c;
@@ -325,7 +327,9 @@ export class GarageModel {
     return [
       { n: this.say('stat.top'), v: bars.top, txt: mph ? Math.round(top / 3.6 / MPH) + ' mph' : Math.round(top) + ' km/h' },
       { n: this.say('stat.acceleration'), v: T && clamp((9.5 - (T.t100 ?? 12)) / (9.5 - 2.5), 0, 1), txt: (T ? time?.toFixed(1) ?? '--' : '…') + (mph ? ' s 0–60 mph' : ' s 0–100 km/h') },
-      { n: this.say('stat.handling'), v: bars.handling, txt: '' }, { n: this.say('stat.braking'), v: bars.braking, txt: '' }, { n: this.say('stat.nitrous'), v: bars.nitrous, txt: P.nos.cap ? P.nos.cap.toFixed(1) + ' s' : this.say('stat.none') },
+      { n: this.say('stat.handling'), v: bars.handling, txt: '' },
+      { n: this.say('stat.braking'), v: T && clamp((STOPS[0] - T.stop60Ft) / (STOPS[0] - STOPS[1]), 0, 1), txt: (T ? mph ? Math.round(T.stop60Ft) + ' ft' : Math.round(T.stop100M) + ' m' : '…') + (mph ? ' 60–0 mph' : ' 100–0 km/h') },
+      { n: this.say('stat.nitrous'), v: bars.nitrous, txt: P.nos.cap ? P.nos.cap.toFixed(1) + ' s' : this.say('stat.none') },
     ];
   }
   /** The times of the car as it is, and with the part or the tuning being looked at (`changed`). One that is still being worked out is null: never the last one's. */
