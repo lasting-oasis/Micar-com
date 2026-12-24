@@ -14,6 +14,7 @@ import { StudioFeature } from './studio/StudioFeature'
 import { Footer } from './Footer'
 import { StripEntry } from './strip/StripEntry'
 import { isVisitor } from './world/rental'
+import { keyLabel, resolve, townKey } from './world/bindings'
 import { routeFromLocation } from './route'
 import { SITE_URL } from '@micar/brand';
 // Heavy screens load on demand. The 3D world (three.js) starts downloading as
@@ -76,12 +77,13 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
   const mapScale = isMobile ? 0.16 : 0.25; // 400x400 map world mapping
   const mapCenter = isMobile ? 32 : 50;
 
-  // Toggle the expanded map with the M key (Esc closes). Ignore while typing.
+  // Toggle the expanded map with the M key (Esc closes). Ignore while typing. In the car M goes by its place, as the driving keys do (townKey), and is called what the keyboard prints there.
+  const lang = useLang(), mapKey = useGameStore(s => !!s.drivingCarId) ? keyLabel('KeyM', lang) : 'M';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
-      if (e.key.toLowerCase() === 'm') { e.preventDefault(); setExpanded(v => !v); }
+      if (townKey(e, useGameStore.getState().drivingCarId ? resolve('keys', getOptions().keys) : undefined) === 'm') { e.preventDefault(); setExpanded(v => !v); }
       else if (e.key === 'Escape') setExpanded(false);
     };
     window.addEventListener('keydown', onKey);
@@ -136,8 +138,8 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
             )
          })}
          {!isMobile && <div className="absolute bottom-0.5 left-1.5 text-[7px] text-white/50 font-black uppercase">GPS</div>}
-         {!isMobile && <div className="absolute bottom-0.5 right-1 text-[7px] text-white/60 font-bold">[M]</div>}
-         <button onClick={() => setExpanded(true)} title="Expand map (M)" className="absolute top-0.5 right-0.5 pointer-events-auto bg-white/10 hover:bg-white/25 rounded p-0.5 text-white/80">
+         {!isMobile && <div className="absolute bottom-0.5 right-1 text-[7px] text-white/60 font-bold">[{mapKey}]</div>}
+         <button onClick={() => setExpanded(true)} title={`Expand map (${mapKey})`} className="absolute top-0.5 right-0.5 pointer-events-auto bg-white/10 hover:bg-white/25 rounded p-0.5 text-white/80">
             <MapIcon size={isMobile ? 9 : 12} />
          </button>
       </div>
@@ -156,7 +158,7 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
                     <MapIcon size={16} className="text-blue-400" /> City Map
                  </div>
                  <button onClick={() => setExpanded(false)} className="text-white/60 hover:text-white flex items-center gap-1 text-xs font-bold">
-                    <X size={14} /> Close [M]
+                    <X size={14} /> Close [{mapKey}]
                  </button>
               </div>
               <div className={`flex gap-4 ${isMobile ? 'flex-col items-center' : 'flex-row'}`}>

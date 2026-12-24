@@ -1,8 +1,11 @@
 // The rows of every Options screen: the card in the pause menu and the lobby (OptionsPanel.tsx) and the Garage's list
-// (garage.ts). Pure. A row is an option field, the values it steps through and its words (i18n keys, opt.*). A field has a
-// row only once it does something: the change that makes it work adds it here.
-import { HOLDS, type DriveOptions, type TouchHold } from './options';
-import { ACTS, type Act } from './bindings';
+// (garage.ts). Pure (what is asked without the options is told by the ones in force). A row is an option field, the values
+// it steps through and its words (i18n keys, opt.*). A field has a row only once it does something: the change that makes
+// it work adds it here.
+import { HOLDS, getOptions, type DriveOptions, type TouchHold } from './options';
+import { ACTS, actLabel, keyLabel, menuCancels, padLabel, resolve, type Act, type Device } from './bindings';
+import { useDriveUi } from './driveUi';
+import { getLang, t, type Lang } from '../i18n';
 
 export type Row = { id: string; group: 'drive' | 'controls' | 'comfort' | 'sound' | 'picture'; k: keyof DriveOptions; vals: readonly unknown[]; /** i18n keys of the values */ lab: readonly string[]; note?: boolean; /** touch: only where there is a touch screen */ touch?: boolean;
   /** which part of the field (the two hold buttons) */ part?: 0 | 1 };
@@ -24,7 +27,9 @@ export const ROWS: readonly Row[] = [
   { id: 'models', group: 'picture', k: 'models', vals: [true, false], lab: ['opt.models.0', 'opt.models.1'], note: true },
 ];
 export const GROUPS = ['drive', 'controls', 'comfort', 'sound', 'picture'] as const;
-export const rowsFor = (touch: boolean): readonly Row[] => ROWS.filter(r => touch || !r.touch);
+/** The rows that do something here: the touch ones where there is a touch screen, and what the two hold buttons do while the
+ *  sticks show (beside the old buttons they are always nitrous and hand brake). */
+export const rowsFor = (touch: boolean, o: Readonly<Pick<DriveOptions, 'controls'>> = getOptions()): readonly Row[] => ROWS.filter(r => (touch || !r.touch) && (r.part === undefined || o.controls === 'sticks'));
 export const valueOf = (r: Row, o: Readonly<DriveOptions>): unknown => r.part === undefined ? o[r.k] : (o[r.k] as readonly unknown[])[r.part];
 /** Which of the row's values is set (the first one when it is none of them). */
 export const at = (r: Row, o: Readonly<DriveOptions>): number => Math.max(0, r.vals.indexOf(valueOf(r, o)));
@@ -36,8 +41,19 @@ export function stepped(r: Row, o: Readonly<DriveOptions>): unknown {
 }
 /** The options a group's Defaults button puts back (Defaults in the keyboard's or the pad's card puts back that one). */
 export const groupFields = (g: Row['group']): (keyof DriveOptions)[] => [...new Set(ROWS.filter(r => r.group === g).map(r => r.k))];
-/** The actions the binding cards list: what no car has today is left out (hydraulics and its hop need the kit). */
+/** The actions the binding cards list. Hydraulics and the hop are for a driver who has a car with the kit. */
 export const bindActs = (kit: boolean): readonly Act[] => ACTS.filter(a => kit || (a !== 'hydraulics' && a !== 'hop'));
+/** What a card asks for while a slot waits. */
+export const askFor = (dev: Device, act: Act): string => dev === 'keys' ? 'opt.pressKey' : menuCancels(act) ? 'opt.pressPad' : 'opt.pressMenu';
+/** A line with its names put in: a name that is short for something ("Alt izq.") has the full stop that ends the line. */
+export const fillIn = (line: string, m: Readonly<Record<string, string>>): string => line.replace(/\{(\w+)\}/g, (_, n: string) => m[n] ?? '').replace(/(\p{L}\.)\.$/u, '$1');
+/** What the hydraulic kit does (the Garage sells it by this line), by the keys it is on now, or the pad's buttons when that was used last. What
+ *  is on none is chosen on the cards of The Strip's Options, by a driver who has the kit: the Garage's own Options have no such card. */
+export function kitLine(lang: Lang = getLang(), o: Readonly<Pick<DriveOptions, Device>> = getOptions(), { device, pad }: { device: Device | 'touch'; pad: 'xbox' | 'ps' } = useDriveUi.getState()): string {
+  const dev = device === 'pad' ? 'pad' : 'keys', b = resolve(dev, o[dev]), on = (a: Act) => actLabel(b, a, c => dev === 'pad' ? padLabel(c, pad, lang) : keyLabel(c, lang), lang);
+  const line = (k: string, m: Record<string, string>) => fillIn(t(lang, k), m), unset = (['hydraulics', 'hop'] as const).filter(a => !b[a].length).map(a => t(lang, 'act.' + a)).join(', ');
+  return [on('hydraulics') && line('kit.lift', { key: on('hydraulics') }), on('hop') && line('kit.hop', { key: on('hop') }), unset && line('kit.unset', { options: t(lang, 'opt.title'), card: t(lang, 'opt.' + dev), act: unset })].filter(Boolean).join(' ');
+}
 
 /** Which of the two hold buttons show, and what each does: no nitrous button without a bottle, no drift or hand brake in a
  *  drag (the start line holds the car straight). */

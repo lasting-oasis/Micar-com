@@ -10,7 +10,7 @@ import { useGameStore } from '../store';
 import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
 import { withDevice } from './ghostStore';
 import { getOptions } from './options';
-import { resolve } from './bindings';
+import { menuNames, resolve } from './bindings';
 import { eventName } from './words';
 import { t, useLang, type Lang } from '../i18n';
 import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, prizeView, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState, type PrizeView } from './raceMenu';
@@ -56,6 +56,7 @@ function Menu() {
   const car = useGameStore(s => me?.inventory.find(c => c.id === s.drivingCarId));
   const practice = !!car?.practice, cfg = car && rec.cars[car.id]?.cfg, style = cfg ? visualRating(cfg) : 0;
   const units = getOptions().units;
+  const device = useDriveUi(s => s.device), pad = useDriveUi(s => s.pad), keys = menuNames(device, pad, lang);
   // a short screen (a phone on its side) packs the layout tighter; a touch screen shows taps, not keys
   const short = useMedia('(max-height: 480px)'), coarse = useMedia('(pointer: coarse)');
   const [maps, setMaps] = useState<CircuitMaps | null>(mapsCache);
@@ -203,8 +204,8 @@ function Menu() {
           <div className="ml-auto flex items-center gap-3 md:gap-5">
           <span className={`items-center gap-4 ${coarse ? 'hidden' : 'hidden md:flex'}`}>
             <span><Key>◀ ▶</Key> {st.step === 'circuit' ? t(lang, 'races.circuit') : t(lang, 'races.event')}</span>
-            <span><Key>Enter</Key> {st.step === 'circuit' ? t(lang, 'races.confirm') : t(lang, practice ? 'races.practice' : 'races.start')}</span>
-            <span><Key>Esc</Key> {st.step === 'circuit' ? t(lang, 'races.close') : t(lang, 'races.back')}</span>
+            <span><Key>{keys.ok}</Key> {st.step === 'circuit' ? t(lang, 'races.confirm') : t(lang, practice ? 'races.practice' : 'races.start')}</span>
+            <span><Key>{keys.back}</Key> {st.step === 'circuit' ? t(lang, 'races.close') : t(lang, 'races.back')}</span>
           </span>
           <button type="button" onClick={() => act('enter')} data-races-go
             className={`min-h-[44px] px-5 rounded-lg flex items-center gap-1.5 font-cond italic font-black uppercase text-base tracking-wide ${blocked ? 'bg-night border border-line text-haze' : 'bg-market text-night'}`}>

@@ -6,7 +6,7 @@
 // the frame: it goes into `actions`, where it waits for the physics step that takes it.
 import { Actions } from './actions';
 import { NO_INPUT, type Input } from './physics';
-import { byCode, padAct, padValue, resolve, type Act, type Binds, type Overrides } from './bindings';
+import { byCode, padAct, padValue, printed, resolve, seeKey, type Act, type Binds, type Overrides } from './bindings';
 import { repeats } from './menuNav';
 import { DRIFT_KICK_STEPS, releaseSticks, stickToInput, touchSticks } from './sticks';
 
@@ -17,6 +17,8 @@ const HOLDS: Readonly<Partial<Record<Act, string>>> = { gas: 'fwd', brake: 'back
 const PAD_EDGES = ['enter', 'reset', 'camera', 'map', 'races', 'pause', 'drift', 'horn', 'lights'] as const;
 /** a menu's keys on a pad, whatever is bound: the d-pad and the left stick move, A presses, B goes back, Menu is Escape */
 const PAD_MENU: readonly [key: string, code: string, tokens: readonly string[]][] = [['ArrowUp', 'ArrowUp', ['b12', 'a1-']], ['ArrowDown', 'ArrowDown', ['b13', 'a1+']], ['ArrowLeft', 'ArrowLeft', ['b14', 'a0-']], ['ArrowRight', 'ArrowRight', ['b15', 'a0+']], ['Enter', 'Enter', ['b0']], ['Escape', 'Escape', ['b9', 'b1']]];
+/** what those keys are to the scene, where no card took them (the map, a card without a way back), a keyboard's own too */
+const PAD_KEYS: Readonly<Record<string, 'up' | 'down' | 'enter' | 'pause'>> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter', Escape: 'pause' };
 
 export type Edges = {
   /** R: respawn on the road / the event route */
@@ -56,6 +58,13 @@ function pad(): Pad | null {
   } catch { /* no gamepads */ }
   return null;
 }
+/** What the driver's keyboard prints on its keys, where the browser says (Chromium). It takes a moment, so it is asked for as the
+ *  scene comes up: the first words that name a key are the line of help on getting into a car. */
+function askLayout(): void {
+  const nav = typeof navigator !== 'undefined' ? navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<Iterable<[string, string]>> } } : null;
+  if (/^(Mac|iP)/.test(nav?.platform ?? '')) for (const c of ['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']) printed.set(c, '⌘'); // (a Mac's, an iPad's: no list has it)
+  nav?.keyboard?.getLayoutMap?.().then(m => { for (const [code, k] of m) printed.set(code, k); }, () => { /* not in a frame */ });
+}
 
 const typingTarget = (t: EventTarget | null): boolean => {
   const el = t as HTMLElement | null;
@@ -94,7 +103,7 @@ export class InputMap {
   /** the phone's Drift button was held on the last frame */
   private driftWas = false;
 
-  constructor(private readonly opts: { manual: () => boolean; hydraulics: () => boolean }) {}
+  constructor(private readonly opts: { manual: () => boolean; hydraulics: () => boolean }) { askLayout(); }
 
   /** The driver's own bindings (DriveOptions.keys / .pad): called every frame, resolved only when they changed. */
   use(keys: Overrides, pad: Overrides): void {
@@ -111,6 +120,7 @@ export class InputMap {
     this.detach();
     this.win = el.ownerDocument?.defaultView ?? null;
     if (this.win) {
+      for (const n of ['keydown', 'keyup'] as const) this.win.addEventListener(n, this.onAnyKey, true);
       this.win.addEventListener('keydown', this.onKeyDown); this.win.addEventListener('keyup', this.onKeyUp); this.win.addEventListener('blur', this.releaseAll);
       this.win.addEventListener('pointermove', this.onMove, { passive: true });
       for (const n of ['pointerup', 'pointercancel'] as const) this.win.addEventListener(n, this.onUp);
@@ -130,6 +140,7 @@ export class InputMap {
 
   detach(): void {
     if (this.win) {
+      for (const n of ['keydown', 'keyup'] as const) this.win.removeEventListener(n, this.onAnyKey, true);
       this.win.removeEventListener('keydown', this.onKeyDown); this.win.removeEventListener('keyup', this.onKeyUp); this.win.removeEventListener('blur', this.releaseAll);
       this.win.removeEventListener('pointermove', this.onMove);
       for (const n of ['pointerup', 'pointercancel'] as const) this.win.removeEventListener(n, this.onUp);
@@ -201,10 +212,13 @@ export class InputMap {
   /** Release every held key and button, and forget the presses still waiting (blur, pause). */
   readonly releaseAll = (): void => { this.downCodes.clear(); for (const k in this.keys) this.keys[k] = false; for (const k in this.touch) this.touch[k] = false; this.fingers.clear(); this.paint(); releaseSticks(); this.driftWas = false; this.actions.clear(); };
 
+  /** The keyboard was used, on a card too (one keeps its keys from everyone else, but not their way up): its keys are named, by what it prints on them. */
+  private readonly onAnyKey = (e: KeyboardEvent): void => { if (e.isTrusted && !typingTarget(e.target)) { this.device = 'keys'; seeKey(e); } };
   readonly onKeyDown = (e: KeyboardEvent): void => {
+    const own = PAD_KEYS[e.code]; if (this.sending) { if (own) this.edge[own] = true; e.preventDefault(); return; } // the pad's own, whatever the keyboard's Enter and arrows were put on
     if (typingTarget(e.target)) return;
-    if (e.isTrusted) this.device = 'keys';
-    if (e.code === 'ArrowUp') this.edge.up = true; if (e.code === 'ArrowDown') this.edge.down = true;
+    if (this.inMenu && own) { if (!e.repeat || own === 'up' || own === 'down') { this.edge[own] = true; e.preventDefault(); } return; } // and so are a keyboard's in a menu: "map" on an arrow would close the map, and "start, confirm" on one would leave its list with no key that sets the GPS
+    if (own === 'up' || own === 'down') this.edge[own] = true;
     const act = this.codes.get(e.code), k = act && HOLDS[act];
     if (k) {
       this.downCodes.add(e.code);
@@ -232,6 +246,7 @@ export class InputMap {
   private heldBy(act: Act, but: string): boolean { return this.binds.keys[act].some(c => c !== but && this.downCodes.has(c)); }
 
   readonly onKeyUp = (e: KeyboardEvent): void => {
+    if (this.sending) return;
     this.downCodes.delete(e.code);
     const act = this.codes.get(e.code), k = act && HOLDS[act];
     if (k && !(this.heldBy(act, e.code))) this.keys[k] = false;
@@ -247,13 +262,14 @@ export class InputMap {
     return { down, fresh: l => l.some(c => down.has(c) && !was.has(c)) };
   }
   /** Read the gamepad's one-shot buttons once per frame while driving, each as bound (bindings.ts). A button bound to
-   *  steering is also a lane change. */
+   *  steering is also a lane change. Menu always pauses, as Escape does. */
   poll(): void {
-    this.menuUp();
+    this.inMenu = false; this.menuUp();
     const gp = pad(); if (!gp) return;
     const E = this.edge, B = this.binds.pad, { fresh, down } = this.look(gp), btn = (l: readonly string[]) => l.filter(c => c[0] === 'b');
     if (fresh(B.shiftUp)) this.actions.shift(1); if (fresh(B.shiftDn)) this.actions.shift(-1); if (fresh(B.hop) && this.opts.hydraulics()) this.actions.hop();
     for (const k of PAD_EDGES) if (fresh(B[k])) E[k] = true;
+    if (fresh(['b9'])) E.pause = true;
     if (fresh(btn(B.left))) E.laneL = true;
     if (fresh(btn(B.right))) E.laneR = true;
     this.padLook = B.lookBack.some(c => down.has(c));
@@ -261,8 +277,10 @@ export class InputMap {
   /** The same while a menu shows: the pad sends the menu's keys (a held direction repeats), so it goes wherever the
    *  keyboard goes: the cards (useMenuKeys.ts), the race menu, the Garage, the map. `now` in seconds. */
   private padHeld = new Map<string, { at: number; was: number }>();
+  /** a menu shows (it was pollMenu that ran last) */
+  private inMenu = false;
   pollMenu(now: number): void {
-    const gp = pad(); if (!gp || !this.win) { this.menuUp(); return; }
+    this.inMenu = true; const gp = pad(); if (!gp || !this.win) { this.menuUp(); return; }
     const { fresh, down } = this.look(gp);
     this.padLook = false; this.padMute = new Set(down);
     for (const [key, code, tokens] of PAD_MENU) {
@@ -272,11 +290,12 @@ export class InputMap {
       const t = now - h.at; if (key.startsWith('Arrow') && repeats(t, h.was)) this.send('keydown', key, code, true); h.was = t;
     }
   }
+  private sending = false;
   private send(type: string, key: string, code: string, repeat = false): void {
-    const doc = this.win?.document; (doc?.activeElement ?? doc?.body)?.dispatchEvent(new KeyboardEvent(type, { key, code, repeat, bubbles: true, cancelable: true }));
+    const doc = this.win?.document; this.sending = true;
+    try { (doc?.activeElement ?? doc?.body)?.dispatchEvent(new KeyboardEvent(type, { key, code, repeat, bubbles: true, cancelable: true })); } finally { this.sending = false; }
   }
-  /** What the pad still holds as a menu closes (or as the pad goes away) comes up: the map and the Garage let the arrows
-   *  through to the driving keys, and without its key-up the car would drive on by itself. */
+  /** What the pad still holds as a menu closes (or as the pad goes away) comes up, for whoever took it as a key held down. */
   private menuUp(): void { for (const [key, code] of PAD_MENU) if (this.padHeld.delete(key)) this.send('keyup', key, code); }
   /** looking back: the key, the pad's button, or a hold button set to it */
   lookBack(): boolean { return !!this.keys.look || this.padLook || touchSticks.look; }
@@ -286,8 +305,9 @@ export class InputMap {
 
   /** Night Tuner's buildInput: what is held now (gears and hops are in `actions`). Returns one reused object: copy it if you keep it past the frame. */
   build(): Input {
-    const I = Object.assign(this.out, NO_INPUT), K = this.keys, T = this.touch, kit = this.opts.hydraulics();
-    const hyd = !!(K.hyd && kit);
+    const I = Object.assign(this.out, NO_INPUT), K = this.keys, T = this.touch, gp = pad(), B = this.binds.pad;
+    const on = (a: Act) => gp ? padAct(gp, this.padMute.size ? B[a].filter(c => !this.padMute.has(c)) : B[a]) : 0;
+    const hyd = this.opts.hydraulics() && (!!K.hyd || on('hydraulics') > .5); // with the kit's key or button held, the controls lift the car's ends and do not drive it
     I.fwd = (K.fwd && !hyd) || T.thr ? 1 : 0; I.back = (K.back && !hyd) || T.brk ? 1 : 0;
     I.steer = (((K.right && !hyd) || T.right) ? 1 : 0) - (((K.left && !hyd) || T.left) ? 1 : 0);
     I.nos = !!(K.nos || T.nos); I.hb = !!(K.hb || T.hb); I.manual = !!this.opts.manual();
@@ -296,6 +316,7 @@ export class InputMap {
     const S = touchSticks, st = stickToInput(S.steerX, S.gasY, this.curve);
     if (st.steer !== 0 && Math.abs(st.steer) >= Math.abs(I.steer)) I.steer = st.steer;
     I.fwd = Math.max(I.fwd, st.fwd); I.back = Math.max(I.back, st.back);
+    if (S.steerX || S.gasY || S.nos || S.hb || S.drift || S.look || S.shiftUp || S.shiftDn) this.device = 'touch'; // a thumb is on one of them
     if (S.nos) I.nos = true; if (S.hb) I.hb = true;
     if (S.drift && !this.driftWas) this.actions.pull(DRIFT_KICK_STEPS); // pressing Drift pulls the hand brake briefly
     this.driftWas = S.drift;
@@ -303,11 +324,13 @@ export class InputMap {
     if (S.laneR) { this.edge.laneR = true; S.laneR = false; }
     for (; S.shiftUp > 0; S.shiftUp--) this.actions.shift(1);
     for (; S.shiftDn > 0; S.shiftDn--) this.actions.shift(-1);
-    const gp = pad();
     if (gp) {
-      const B = this.binds.pad, on = (a: Act) => padAct(gp, this.padMute.size ? B[a].filter(c => !this.padMute.has(c)) : B[a]), ax = on('right') - on('left'), g = on('gas'), b = on('brake');
-      if (Math.abs(ax) > .15) I.steer = Math.sign(ax) * Math.min(1, (Math.abs(ax) - .15) / .85) ** this.curve;
-      if (g > .05) I.fwd = Math.max(I.fwd, g); if (b > .05) I.back = Math.max(I.back, b);
+      const ax = on('right') - on('left'), g = on('gas'), b = on('brake');
+      if (hyd) { if (g > .5) I.hydF = true; if (b > .5) I.hydR = true; if (ax < -.5) I.hydL = true; if (ax > .5) I.hydRt = true; }
+      else {
+        if (Math.abs(ax) > .15) I.steer = Math.sign(ax) * Math.min(1, (Math.abs(ax) - .15) / .85) ** this.curve;
+        if (g > .05) I.fwd = Math.max(I.fwd, g); if (b > .05) I.back = Math.max(I.back, b);
+      }
       if (on('nos') > .5) I.nos = true; if (on('handbrake') > .5) I.hb = true;
     }
     return I;

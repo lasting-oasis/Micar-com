@@ -23,13 +23,6 @@ export function AccountPanel() {
   const [claiming, setClaiming] = useState(false);
   useEffect(() => { setClaiming(false); }, [account?.allowanceToday, notice]);
 
-  // Esc closes the panel and nothing else: captured before the pause menu's Esc sees it
-  useEffect(() => {
-    if (!open) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [open]);
   if (!open) return null;
 
   const id = account?.identity;

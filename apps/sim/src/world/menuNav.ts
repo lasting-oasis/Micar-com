@@ -8,6 +8,11 @@ export function menuKeyOf(e: { key: string; shiftKey?: boolean }): MenuKey | nul
   switch (e.key) { case 'ArrowUp': return 'up'; case 'ArrowDown': return 'down'; case 'ArrowLeft': return 'left'; case 'ArrowRight': return 'right'; case 'Tab': return e.shiftKey ? 'prev' : 'next'; case 'Enter': case ' ': return 'ok'; case 'Escape': return 'back'; default: return null; }
 }
 
+/** Whether a key pressed in a text field stays the field's. One on the card keeps the caret's keys and Enter (a list and a text of
+ *  many lines keep up and down too); one beside it, the chat say, all but Tab and Escape: a space typed as the results come up
+ *  belongs in the message, and must not press their button. */
+export const fieldKeeps = (k: MenuKey, tag: string, inside: boolean): boolean => inside && tag === 'INPUT' ? /^(left|right|ok)$/.test(k) : !/^(next|prev|back)$/.test(k);
+
 /** The button to go to from button `cur` (-1: none yet, which goes to the first). An arrow takes the nearest one that
  *  way, minding sideways distance three times as much, so a column stays a column; up and down wrap round at the ends,
  *  left and right stay where they are. next / prev go in page order, round and round. */

@@ -32,6 +32,7 @@ import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
 import { keyLabel, padKind, padLabel } from './world/bindings';
 import { shownHolds } from './world/optionRows';
+import { menuNames, townKey } from './world/bindings';
 import { say as inWords } from './world/words';
 import { InputMap } from './world/input';
 import { LiveRecording } from './world/lab/live';
@@ -543,16 +544,17 @@ export function VanillaThreeScene() {
             if (k === 'r') (window as any).mobileRTap = true;
         };
         
+        /** which of the town's two each key went down as: E on foot can be a driving key in the car it got into (Dvorak), and must come up all the same */
+        const townDown = new Map<string, 'e' | 'r'>();
         const handleKeyDown = (e: KeyboardEvent) => {
             // Don't drive the player while the user is typing (chat box, code entry, etc.).
             const el = document.activeElement as HTMLElement | null;
             const tag = (el?.tagName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
-            const key = e.key.toLowerCase();
+            const key = e.key.toLowerCase(), own = townKey(e, localDrivingCarId ? im.bound().keys : undefined);
             if (e.key === 'Backspace' && localDrivingCarId) { e.preventDefault(); backspaceTap = true; } // reset the car (in the town)
             // the town's own two, on foot and from the seat: E gets in and out of a car, R parks it, opens a bay and fills up
-            if (key === 'e') keys.e = true;
-            if (key === 'r') keys.r = true;
+            if (own === 'e' || own === 'r') { keys[own] = true; townDown.set(e.code, own); }
             if (localDrivingCarId) return; // the car's own keys are read by the InputMap, as they are bound; these are for walking
             if (key === 'w' || e.key === 'ArrowUp') keys.w = true;
             if (key === 'a' || e.key === 'ArrowLeft') keys.a = true;
@@ -560,13 +562,12 @@ export function VanillaThreeScene() {
             if (key === 'd' || e.key === 'ArrowRight') keys.d = true;
         };
         const handleKeyUp = (e: KeyboardEvent) => {
-            const key = e.key.toLowerCase();
+            const key = e.key.toLowerCase(), own = townDown.get(e.code);
+            if (own) { keys[own] = false; townDown.delete(e.code); }
             if (key === 'w' || e.key === 'ArrowUp') keys.w = false;
             if (key === 'a' || e.key === 'ArrowLeft') keys.a = false;
             if (key === 's' || e.key === 'ArrowDown') keys.s = false;
             if (key === 'd' || e.key === 'ArrowRight') keys.d = false;
-            if (key === 'e') keys.e = false;
-            if (key === 'r') keys.r = false;
         };
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
@@ -1197,8 +1198,8 @@ export function VanillaThreeScene() {
             S.drawMapInto(g, w, h - 40);
             const items = S.mapItems(), it = items[S.mapSel];
             g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.font = "italic 800 20px 'Barlow Condensed','Arial Narrow',sans-serif";
-            const l = getLang(), b = im.bound(), k = im.device === 'pad' ? ['✚↑↓', padLabel('b0', padKind(im.padId), l), padLabel('b1', padKind(im.padId), l)] : ['↑↓', keyLabel(b.keys.enter[0], l), b.keys.map[0] ? keyLabel(b.keys.map[0], l) : 'Esc'];
-            g.fillText((it ? inWords(l, it.n) : '') + (im.device === 'touch' ? '' : '   ·   ' + t(l, 'map.help').replace('{move}', k[0]).replace('{ok}', k[1]).replace('{shut}', k[2])), w / 2, h - 16);
+            const l = getLang(), k = menuNames(im.device, padKind(im.padId), l); // whatever "start, confirm" and "map" were put on: the InputMap keeps these for a menu
+            g.fillText((it ? inWords(l, it.n) : '') + (im.device === 'touch' ? '' : '   ·   ' + t(l, 'map.help').replace('{move}', im.device === 'pad' ? '✚↑↓' : '↑↓').replace('{ok}', k.ok).replace('{shut}', k.back)), w / 2, h - 16);
         };
         /** `delta`: the frame's time, at most a tenth of a second (what the clocks on the screen run on); `real`: all of it. */
         const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
@@ -1927,7 +1928,7 @@ export function VanillaThreeScene() {
              const showPrompt = (pos: THREE.Vector3, yOff: number, text: string) => {
                   interactPrompt.position.set(pos.x, pos.y + yOff, pos.z);
                   interactPrompt.material.opacity = Math.min(1.0, interactPrompt.material.opacity + 12 * delta);
-                  setPromptText(text);
+                  setPromptText(localDrivingCarId ? text.replace('[R]', `[${keyLabel('KeyR', getLang())}]`) : text); // by its place in the car, by its letter on foot (townKey)
              };
              if (!localDrivingCarId && !lobby) {
                  let nearestCar: string | null = null;

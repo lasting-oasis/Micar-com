@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '../store';
 import { useLang, t, type Lang } from '../i18n';
@@ -18,12 +17,6 @@ export function ReplacePrompt() {
     if (pendingLink) linkAccount({ ...pendingLink, confirmReplace: true });
     else cancel();
   };
-  useEffect(() => {
-    if (!prompt) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancel(); } };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [prompt]);
   if (!prompt) return null;
   return createPortal(
     <div className="fixed inset-0 z-[1100] grid place-items-center bg-night/70 p-4 font-sans" data-menu role="alertdialog" aria-modal="true" aria-label={t(lang, 'strip.replaceTitle')}>

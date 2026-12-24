@@ -118,6 +118,13 @@ describe('the race menu: the keyboard while it is open', () => {
     expect([k('Enter', 'Enter'), k('Enter', 'NumpadEnter'), k('Escape', 'Escape'), k('Backspace', 'Backspace')]).toEqual(['enter', 'enter', 'back', 'back']);
     expect(menuKeydown(kd('ArrowLeft', 'ArrowLeft'), new Set())).toMatchObject({ stop: true, prevent: true });
   });
+  it('is worked by its own keys even when "races" was put on one of them (Esc closes it then), and closes on any other key it was put on', () => {
+    for (const [key, code, does] of [['Enter', 'Enter', 'enter'], ['ArrowLeft', 'ArrowLeft', 'left'], ['ArrowDown', 'ArrowDown', 'down'], ['s', 'KeyS', 'down']] as const) {
+      expect(menuKeydown(kd(key, code), new Set(), [code])).toEqual({ stop: true, prevent: true, key: does });
+      expect(menuKeydown(kd(key, code, true), new Set(), [code])).toEqual({ stop: true, prevent: true }); // still held from opening it
+    }
+    expect(menuKeydown(kd('y', 'KeyY'), new Set(), ['KeyY'])).toEqual({ stop: false, prevent: false }); expect(menuKeydown(kd('t', 'KeyT'), new Set(), ['KeyY'])).toEqual({ stop: true, prevent: true });
+  });
   it('ignores the repeats of a key held down before it opened, and never repeats Enter or Esc', () => {
     const down = new Set<string>();
     expect(menuKeydown(kd('ArrowLeft', 'ArrowLeft', true), down).key).toBeUndefined();   // steering held while opening

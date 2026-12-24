@@ -49,8 +49,8 @@ describe('drive options', () => {
     for (const k of ['volMaster', 'volEngine', 'volWorld', 'volFx', 'volUi'] as const) expect(o[k]).toBe(1);
   });
   it('a bad value in one field leaves the others alone', () => {
-    const o = parseOptions(JSON.stringify({ motion: 'none', steer: 3, keys: 'W', pad: { gas: ['b99'] }, holds: ['nos', 'nos'], volUi: 7, volFx: .33, ghost: 0, captions: 'on', leftHanded: true }));
-    expect(o).toEqual({ ...OPTION_DEFAULTS, pad: { gas: [] }, volFx: .3, captions: 'on', leftHanded: true });
+    const o = parseOptions(JSON.stringify({ motion: 'none', steer: 3, keys: 'W', pad: { gas: ['KeyW'], horn: ['b99'] }, holds: ['nos', 'nos'], volUi: 7, volFx: .33, ghost: 0, captions: 'on', leftHanded: true }));
+    expect(o).toEqual({ ...OPTION_DEFAULTS, pad: { gas: [], horn: ['b99'] }, volFx: .3, captions: 'on', leftHanded: true }); // a pad has no key W; a box of switches does have a button 99
   });
   it('an option that is a list or a map can be set, is stored, and tells whoever listens', () => {
     const s = memStore(); g.localStorage = s; let n = 0; const off = onOptions(() => n++);

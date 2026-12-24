@@ -18,6 +18,7 @@ import { fmtTime } from './fmtTime';
 import { at, rowsFor, stepped } from './optionRows';
 import { getLang, t as word } from '../i18n';
 import { awardFor } from './prizes';
+import { kitLine } from './optionRows';
 
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const money = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
@@ -208,6 +209,7 @@ export class GarageModel {
   }
 
   desc(): string {
+    if (this.top().cat === 'hydraulics' && this.top().sel) return kitLine(); // the driver chooses its keys
     const t = this.top(), k = this.kind(), i = t.sel;
     if (k === 'cat') return t.cat === 'perf.ecu' && i && this.power() === 'electric' ? this.say('part.softwareNote') : CATS[t.cat!].items[i]?.d || '';
     if (k === 'dyno') return this.tunes()[i].d;

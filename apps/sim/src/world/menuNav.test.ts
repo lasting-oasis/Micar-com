@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { menuKeyOf, nextFocus, repeats, type MenuKey, type Rect } from './menuNav';
+import { fieldKeeps, menuKeyOf, nextFocus, repeats, type MenuKey, type Rect } from './menuNav';
 
 const col = (n: number, x = 0, w = 200): Rect[] => Array.from({ length: n }, (_, i) => ({ x, y: i * 50, w, h: 40 }));
 const go = (b: Rect[], from: number, ...ks: MenuKey[]) => ks.reduce((c, k) => nextFocus(b, c, k), from);
@@ -19,5 +19,10 @@ describe('moving through a menu', () => {
     for (let i = 0; i < 300; i++) { const rows = 1 + rnd(6), b: Rect[] = []; for (let r = 0; r < rows; r++) { const c = 1 + rnd(4), w = 320 / c; for (let k = 0; k < c; k++) b.push({ x: k * w, y: r * 52, w: w - 8, h: 44 }); } if (!allReached(b)) throw new Error(JSON.stringify(b)); }
   });
   it('knows the keys', () => { expect(['ArrowUp', 'Enter', ' ', 'Escape', 'w'].map(key => menuKeyOf({ key }))).toEqual(['up', 'ok', 'ok', 'back', null]); expect(menuKeyOf({ key: 'Tab', shiftKey: true })).toBe('prev'); });
+  it('a text field keeps the keys it is written with: on the card the caret\'s and Enter, beside it (the chat) all but Tab and Escape', () => {
+    const all: MenuKey[] = ['up', 'down', 'left', 'right', 'next', 'prev', 'ok', 'back'], keeps = (tag: string, inside: boolean) => all.filter(k => fieldKeeps(k, tag, inside));
+    expect(keeps('INPUT', true)).toEqual(['left', 'right', 'ok']); expect(keeps('TEXTAREA', true)).toEqual(['up', 'down', 'left', 'right', 'ok']); expect(keeps('SELECT', true)).toEqual(['up', 'down', 'left', 'right', 'ok']);
+    for (const tag of ['INPUT', 'TEXTAREA', 'DIV']) expect(keeps(tag, false)).toEqual(['up', 'down', 'left', 'right', 'ok']);
+  });
   it('a held direction fires at once, waits .4 s, then goes on every .13 s at any frame rate', () => { for (const fps of [30, 60, 120]) { let was = -1, n = 0; for (let i = 0; i <= fps; i++) { const t = i / fps; if (repeats(t, was)) n++; was = t; } expect(n, fps + ' fps').toBe(6); } });
 });

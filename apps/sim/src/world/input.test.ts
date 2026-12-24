@@ -1,11 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InputMap } from './input';
 import { DRIFT_KICK_STEPS, releaseSticks, setSteerStick, touchSticks } from './sticks';
+import { keyLabel, parseOverrides, printed } from './bindings';
 import { afterEach } from 'vitest';
 import type { Input } from './physics';
 
 /** what the next physics step is asked for, with nothing under way */
 const step = (im: InputMap): Input => { const I = im.build(); im.actions.take(I, false); if (im.actions.takePull()) I.hb = true; return I; };
+
+/** an InputMap on a page of its own (its listeners by name, the capturing ones with a !), a pad, and the keys the page was sent */
+const page = (kit = false, nav?: object) => {
+  const pad = { id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }, sent: string[] = [];
+  vi.stubGlobal('navigator', { getGamepads: () => [pad], ...nav });
+  vi.stubGlobal('KeyboardEvent', class { constructor(type: string, o: object) { Object.assign(this, { type, target: null, preventDefault() {} }, o); } });
+  const on: Record<string, ((e: unknown) => void)[]> = {}, body = { dispatchEvent: (e: { type: string; key: string; repeat: boolean }) => { sent.push((e.type === 'keyup' ? '-' : e.repeat ? '~' : '+') + e.key); [...(on[e.type + '!'] ?? []), ...(on[e.type] ?? [])].forEach(f => f(e)); return true; } };
+  const win = { document: { activeElement: null, body }, addEventListener: (n: string, f: (e: unknown) => void, first?: unknown) => { (on[first === true ? n + '!' : n] ??= []).push(f); }, removeEventListener() {} };
+  const im = new InputMap({ manual: () => false, hydraulics: () => kit }); im.attach({ ownerDocument: { defaultView: win }, querySelectorAll: () => [] } as unknown as HTMLElement);
+  const btn = (i: number, down: boolean) => { pad.buttons[i].pressed = down; pad.buttons[i].value = down ? 1 : 0; };
+  return { im, pad, btn, sent, on };
+};
 
 describe('InputMap', () => {
   it('T is the race menu edge, and clearEdges clears every edge there is (a stuck edge would fire every frame)', () => {
@@ -156,17 +169,6 @@ describe('InputMap', () => {
 
 describe('a pad in a menu', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
-  /** an InputMap on a page of its own, a pad, and the keys the page was sent */
-  const page = () => {
-    const pad = { id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }, sent: string[] = [];
-    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
-    vi.stubGlobal('KeyboardEvent', class { constructor(type: string, o: object) { Object.assign(this, { type, target: null, preventDefault() {} }, o); } });
-    const on: Record<string, ((e: unknown) => void)[]> = {}, body = { dispatchEvent: (e: { type: string; key: string; repeat: boolean }) => { sent.push((e.type === 'keyup' ? '-' : e.repeat ? '~' : '+') + e.key); (on[e.type] ?? []).forEach(f => f(e)); return true; } };
-    const win = { document: { activeElement: null, body }, addEventListener: (n: string, f: (e: unknown) => void) => { (on[n] ??= []).push(f); }, removeEventListener() {} };
-    const im = new InputMap({ manual: () => false, hydraulics: () => false }); im.attach({ ownerDocument: { defaultView: win }, querySelectorAll: () => [] } as unknown as HTMLElement);
-    const btn = (i: number, down: boolean) => { pad.buttons[i].pressed = down; pad.buttons[i].value = down ? 1 : 0; };
-    return { im, pad, btn, sent };
-  };
   it('sends the menu\'s keys, each press once: A is Enter, B and Menu are Escape, the d-pad and the stick are the arrows, and only an arrow repeats', () => {
     const { im, pad, btn, sent } = page();
     for (const i of [0, 1, 9, 12]) { btn(i, true); im.pollMenu(0); im.pollMenu(.1); btn(i, false); im.pollMenu(.2); }
@@ -180,11 +182,94 @@ describe('a pad in a menu', () => {
     expect(I()).toEqual([0, 0]); pad.axes[0] = pad.axes[1] = 0; expect(I()).toEqual([0, 0]); pad.axes[0] = -1; expect(I()).toEqual([0, -1]);
   });
   it('and so does one held as the pad goes away', () => {
-    const { im, pad } = page(); im.pollMenu(0); pad.axes[1] = -1; im.pollMenu(.05); expect(im.keys.fwd).toBe(true);
-    pad.connected = false; im.pollMenu(.1); expect(im.keys.fwd).toBe(false);
+    const { im, pad, sent } = page(); im.pollMenu(0); pad.axes[1] = -1; im.pollMenu(.05); expect(im.keys.fwd).toBeFalsy(); // the menu's arrow, not the gas
+    pad.connected = false; im.pollMenu(.1); expect(sent).toEqual(['+ArrowUp', '-ArrowUp']); expect(im.build().fwd).toBe(0);
+  });
+  it('works them whatever the keyboard\'s keys were changed to: A confirms, B goes back, and an arrow only moves', () => {
+    const { im, pad, btn } = page(true), press = (i: number) => { im.clearEdges(); btn(i, true); im.pollMenu(0); btn(i, false); im.pollMenu(.05); return Object.entries(im.edge).filter(([, v]) => v).map(([k]) => k).join(); };
+    im.use({ enter: ['KeyF'], horn: ['Enter', 'ArrowDown'], races: ['ArrowUp'], camera: ['ArrowLeft'], brake: ['KeyS'] }, {});
+    expect([0, 1, 9, 12, 13, 14, 15].map(press)).toEqual(['enter', 'pause', 'pause', 'up', 'down', '', '']);
+    pad.axes[0] = 1; im.pollMenu(.1); expect(im.edge.laneR).toBe(false); expect(im.keys).toEqual({});
+    const enter = () => { im.clearEdges(); im.onKeyDown({ code: 'Enter', key: 'Enter', isTrusted: true, repeat: false, preventDefault() {} } as unknown as KeyboardEvent); return [im.edge.enter, im.edge.horn]; };
+    expect(enter()).toEqual([true, false]); im.poll(); expect(enter()).toEqual([false, true]); // the keyboard's own Enter confirms there too, and is what it was made on the road
   });
   it('B that closed a card is not nitrous until it was let go', () => {
     const { im, btn } = page(), nos = () => { im.poll(); return im.build().nos; };
     btn(1, true); im.pollMenu(0); expect(nos()).toBe(false); btn(1, false); expect(nos()).toBe(false); btn(1, true); expect(nos()).toBe(true);
+  });
+});
+
+describe('the arrows, Enter and Esc in the map', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const keyboard = () => { const { im, on } = page(); return { im, press: (code: string, repeat = false) => { im.clearEdges(); on.keydown.forEach(f => f({ type: 'keydown', code, key: code, isTrusted: true, repeat, preventDefault() {} })); return Object.entries(im.edge).filter(([, v]) => v).map(([k]) => k).join(); } }; };
+  it('move through its list and do nothing else, whatever they were put on: "map" on one would close it at the first step', () => {
+    const { im, press } = keyboard();
+    im.use({ map: ['ArrowDown'], pause: ['ArrowUp'], gas: ['KeyW'], brake: ['KeyS'] }, {}); im.pollMenu(0); expect([press('ArrowDown'), press('ArrowUp')]).toEqual(['down', 'up']);
+    im.poll(); expect([press('ArrowDown'), press('ArrowUp')]).toEqual(['map,down', 'pause,up']); // on the road they are what they were made
+  });
+  it('Enter sets the GPS whatever it was put on, and with "start, confirm" on an arrow too: the map would have no key left for it', () => {
+    for (const enter of [['ArrowDown'], ['ArrowUp', 'ArrowDown'], ['KeyF']]) for (const [act, k] of [['brake', 'back'], ['horn', 'horn'], ['map', 'map']] as const) {
+      const { im, press } = keyboard(), at = `enter on ${enter}, Enter on ${act}`; im.use({ gas: ['KeyW'], brake: ['KeyS'], [act]: act === 'brake' ? ['KeyS', 'Enter'] : ['Enter'], enter }, {});
+      im.pollMenu(0); expect([press('Enter'), press('Enter', true), press('ArrowDown'), press('ArrowDown', true), press('Escape'), press('Escape', true)], at).toEqual(['enter', '', 'down', 'down', 'pause', '']); expect(im.keys, at).toEqual({});
+      expect(press('KeyF'), at).toBe(enter[0] === 'KeyF' ? 'enter' : ''); // and what it is on does as well
+      im.poll(); const road = press('Enter'); expect(act === 'brake' ? im.keys[k] : road === k, at).toBe(true); // on the road it is what it was made
+    }
+  });
+});
+
+describe('a pad on the road', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('Menu pauses whatever pause was put on, as Escape does on a keyboard: the help line names it', () => {
+    const { im, btn } = page(), press = (i: number) => { im.clearEdges(); btn(i, true); im.poll(); btn(i, false); im.poll(); return im.edge.pause; };
+    im.use({}, { pause: ['b10'], horn: [] }); expect(press(10)).toBe(true); expect(press(9)).toBe(true); expect(press(11)).toBe(false);
+  });
+  it('the kit\'s button lifts the ends with the stick and the pedals, as its key does with the arrows, and only with the kit', () => {
+    for (const kit of [true, false]) {
+      const { im, pad, btn } = page(kit), at = (x: number, gas: number, brake: number) => { pad.axes[0] = x; pad.buttons[7].value = gas; pad.buttons[6].value = brake; im.poll(); return { ...im.build() }; };
+      im.use({}, { hydraulics: ['b1'], nos: [] }); expect(at(-1, 1, 0)).toMatchObject({ hyd: false, fwd: 1, steer: -1 }); btn(1, true);
+      expect(at(-1, 1, 0)).toMatchObject(kit ? { hyd: true, hydF: true, hydR: false, hydL: true, hydRt: false, fwd: 0, back: 0, steer: 0 } : { hyd: false, fwd: 1, steer: -1 });
+      expect(at(1, 0, 1)).toMatchObject(kit ? { hyd: true, hydF: false, hydR: true, hydL: false, hydRt: true, fwd: 0, back: 0, steer: 0 } : { hyd: false, back: 1, steer: 1 });
+    }
+  });
+  it('a wheel drives by all it has: what the card lets a driver choose past a pad\'s buttons and sticks is kept and read here too', () => {
+    const { pad, btn } = page(), im = new InputMap({ manual: () => true, hydraulics: () => false });
+    while (pad.buttons.length < 100) pad.buttons.push({ pressed: false, value: 0 }); pad.axes = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; // its pedals rest at an end
+    im.use({}, parseOverrides('pad', { shiftUp: ['b17'], shiftDn: ['b18'], horn: ['b99'], gas: ['f10-'], brake: ['f5-'] })); im.poll();
+    const press = (i: number) => { im.clearEdges(); btn(i, true); im.poll(); const { shiftUp, shiftDn } = step(im); btn(i, false); im.poll(); return { shiftUp, shiftDn, horn: im.edge.horn }; };
+    expect(press(17)).toEqual({ shiftUp: true, shiftDn: false, horn: false }); expect(press(18)).toEqual({ shiftUp: false, shiftDn: true, horn: false }); expect(press(99)).toEqual({ shiftUp: false, shiftDn: false, horn: true });
+    const pedals = (gas: number, brake: number) => { pad.axes[10] = gas; pad.axes[5] = brake; im.poll(); const { fwd, back } = im.build(); return [fwd, back]; };
+    expect(pedals(1, 1)).toEqual([0, 0]); expect(pedals(-1, 1)).toEqual([1, 0]); expect(pedals(1, -1)).toEqual([0, 1]);
+  });
+  it('and the hop\'s button hops', () => { const { im, btn } = page(true); im.use({}, { hop: ['b3'], camera: [] }); btn(3, true); im.poll(); expect(step(im).hop).toBe(true); expect(im.edge.camera).toBe(false); });
+});
+
+describe('what the driver used last', () => {
+  afterEach(() => { releaseSticks(); printed.clear(); vi.unstubAllGlobals(); });
+  /** a key pressed on the page (the capturing listeners first; `kept`: a card keeps it from the game) */
+  const key = (on: ReturnType<typeof page>['on'], code: string, k = '', kept = false) => { for (const f of kept ? on['keydown!'] : [...on['keydown!'], ...on.keydown]) f({ type: 'keydown', code, key: k, isTrusted: true, repeat: false, preventDefault() {} }); };
+  it('is the touch screen again once a stick or a button on it is used after a key; one at rest takes nothing from the keys', () => {
+    const uses: (() => void)[] = [() => { touchSticks.gasY = 1; }, () => { setSteerStick(-.5); }, () => { setSteerStick(.1); /* a thumb laid on it, not steering yet */ }, () => { touchSticks.nos = true; }, () => { touchSticks.look = true; }, () => { touchSticks.drift = true; }, () => { touchSticks.hb = true; }, () => { touchSticks.shiftUp = 1; }, () => { touchSticks.shiftDn = 1; }];
+    for (const use of uses) {
+      releaseSticks(); const { im, on } = page(); im.device = 'touch'; key(on, 'KeyW'); im.build(); expect(im.device).toBe('keys');
+      use(); im.build(); expect(im.device, String(use)).toBe('touch'); key(on, 'KeyW'); expect(im.device).toBe('keys');
+    }
+  });
+  it('is the keyboard again also when a card keeps its keys (the race menu names them at its foot), and not for what is typed or sent by the pad', () => {
+    const { im, btn, on } = page(); btn(0, true); im.pollMenu(0); expect(im.device).toBe('pad');
+    for (const f of on['keydown!']) f({ type: 'keydown', code: 'KeyA', key: 'a', isTrusted: true, target: { tagName: 'INPUT' } }); expect(im.device).toBe('pad');
+    key(on, 'ArrowRight', 'ArrowRight', true); expect(im.device).toBe('keys');
+    btn(0, false); im.pollMenu(1); btn(0, true); im.pollMenu(2); expect(im.device).toBe('pad'); // a card that takes a key for itself alone leaves only its way up
+    for (const f of on['keyup!']) f({ type: 'keyup', code: 'Escape', key: 'Escape', isTrusted: true }); expect(im.device).toBe('keys');
+  });
+  it('and its keyboard\'s own letters are known: from the browser\'s list where it has one, asked for before there is a car to drive (it takes a moment, and the first line of help names keys), else from the keys as they are pressed', async () => {
+    vi.stubGlobal('navigator', { keyboard: { getLayoutMap: () => Promise.resolve(new Map([['KeyW', 'z'], ['Semicolon', 'm']])) } }); new InputMap({ manual: () => false, hydraulics: () => false }); await Promise.resolve(); await Promise.resolve();
+    expect([keyLabel('KeyW', 'en'), keyLabel('Semicolon', 'en')]).toEqual(['Z', 'M']); printed.clear();
+    const { on } = page(false, { keyboard: { getLayoutMap: () => Promise.reject(new Error('not in a frame')) } }); await Promise.resolve(); vi.unstubAllGlobals(); expect(keyLabel('KeyW', 'en')).toBe('W');
+    key(on, 'KeyW', 'z'); expect(keyLabel('KeyW', 'en')).toBe('Z');
+  });
+  it('a Mac prints ⌘ where another keyboard has the Windows key: the browser\'s list does not say so', () => {
+    for (const [platform, is] of [['MacIntel', '⌘'], ['iPad', '⌘'], ['Win32', 'Windows'], ['Linux x86_64', 'Windows'], [undefined, 'Windows']] as const) {
+      printed.clear(); vi.stubGlobal('navigator', { platform }); new InputMap({ manual: () => false, hydraulics: () => false }); expect(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'].map(c => keyLabel(c, 'es')), platform).toEqual([is, is, is, is]);
+    }
   });
 });

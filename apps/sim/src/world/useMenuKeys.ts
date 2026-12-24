@@ -3,9 +3,10 @@
 // a mouse stuck at the counter): the arrows and Tab move between its buttons, Enter and Space press the one in focus, or
 // its main one ([data-first]) when none is, Escape presses its [data-back]. A card without a way back leaves Escape to
 // the game, which pauses or goes on. Every other key is the game's as before. A gamepad comes through here too
-// (InputMap.pollMenu sends the same keys). The race menu and the Garage have keys of their own ([data-menu="own"]).
+// (InputMap.pollMenu sends the same keys). The race menu and the Garage have keys of their own ([data-menu="own"]); no
+// other card listens for any, and a key the top one takes is nobody else's: one Escape closed two cards.
 import { useEffect } from 'react';
-import { menuKeyOf, nextFocus } from './menuNav';
+import { fieldKeeps, menuKeyOf, nextFocus } from './menuNav';
 
 const FOCUS = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
 const shown = (e: HTMLElement): boolean => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
@@ -17,11 +18,11 @@ const pressed = new Set<string>(); let at: HTMLElement | null = null;
 function onKey(e: KeyboardEvent): void {
   const k = e.ctrlKey || e.metaKey ? null : menuKeyOf(e), root = k && topMenu(); if (!k || !root || root.dataset.menu === 'own') return;
   if (root !== at) { pressed.clear(); at = root; }
-  const el = document.activeElement as HTMLElement | null, inside = !!el && root.contains(el), field = inside ? el!.tagName : '';
-  // a field keeps its own keys: the caret's and Enter; a list and a text of many lines keep up and down too
-  if ((field === 'INPUT' && (k === 'left' || k === 'right' || k === 'ok')) || (/^(SELECT|TEXTAREA)$/.test(field) && !/^(next|prev|back)$/.test(k))) { e.stopPropagation(); return; }
+  const el = document.activeElement as HTMLElement | null, inside = !!el && root.contains(el), field = !!el && (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable);
+  // a field keeps the keys it is written with, on the card or beside it; a pad writes nothing, so its keys (not isTrusted) are the card's wherever the focus was left
+  if (field && (inside || e.isTrusted) && fieldKeeps(k, el!.tagName, inside)) { if (inside) e.stopImmediatePropagation(); return; }
   const back = k === 'back' ? root.querySelector<HTMLElement>('[data-back]') : null; if (k === 'back' && !back) return;
-  e.stopPropagation(); e.preventDefault();
+  e.stopImmediatePropagation(); e.preventDefault();
   if (e.repeat && !pressed.has(e.code)) return; pressed.add(e.code);
   if (back) { if (!e.repeat) back.click(); return; }
   const l = [...root.querySelectorAll<HTMLElement>(FOCUS)].filter(shown); if (!l.length) return;
@@ -39,6 +40,5 @@ const cardOf = (e: Event): Element | null => (e.target as Element | null)?.close
 const onDown = (e: Event): void => { downIn = cardOf(e); };
 const onClick = (e: MouseEvent): void => { const card = cardOf(e); if (e.detail > 0 && card && downIn !== undefined && card !== downIn) { e.stopPropagation(); e.preventDefault(); } };
 const ON = [['keydown', onKey], ['keyup', onKeyUp], ['pointerdown', onDown], ['click', onClick]] as [string, EventListener][];
-export function useMenuKeys(): void {
-  useEffect(() => { for (const [n, f] of ON) window.addEventListener(n, f, true); return () => { for (const [n, f] of ON) window.removeEventListener(n, f, true); }; }, []);
-}
+export const menuKeys = (): (() => void) => { for (const [n, f] of ON) window.addEventListener(n, f, true); return () => { for (const [n, f] of ON) window.removeEventListener(n, f, true); }; };
+export function useMenuKeys(): void { useEffect(menuKeys, []); }
