@@ -92,12 +92,12 @@ describe('R saves nobody time', () => {
     }
   }, 30_000);
   it("nor flat out over the grass inside the Airfield's hairpin, and R as the car comes onto the road behind it", () => {
-    const from = 1405, to = 1865; let hops = 0; for (const steer of [.1, .18]) {
+    const from = 1405, to = 1865; let hops = 0; for (const [flat, steer] of [[1585, 0], [1595, -.05], [1605, -.1]]) { // the best ways that touch no wall
       const w = live('airfield_gp'), r = w.S.runner, a = r.active!, V = w.D.V; at(w, from, planSpeed(new Pilot(a.route, V, { effort: .85 }).plan, from)); const p = new Pilot(a.route, V, { effort: .95 }), t0 = a.time; p.s = from; let back = false;
-      w.hands = x => { const I = p.drive(x.D.V); return back ? I : p.s < 1525 ? { ...I, fwd: 1, back: 0 } : { ...NO_INPUT, fwd: 1, steer }; };
-      w.play(40, STEP, () => { if (!back && a.pS > 1685 && V.on.every(s => s === 'asphalt')) { back = true; hops++; r.putBack(); p.s = a.pS; } return a.pS >= to && back; }); expect(a.time - t0, `held at ${steer}`).toBeGreaterThan(pass('airfield_gp', from, to, { effort: .85 }));
+      w.hands = x => { const I = p.drive(x.D.V); return back || p.s < flat ? I : { ...NO_INPUT, fwd: 1, steer }; };
+      w.play(40, STEP, () => { if (!back && a.pS > 1685 && V.on.every(s => s === 'asphalt')) { back = true; hops++; r.putBack(); p.s = a.pS; } return a.pS >= to && back; }); expect(a.time - t0, `flat out from ${flat} m`).toBeGreaterThan(pass('airfield_gp', from, to, { effort: .85 }));
     }
-    expect(hops).toBe(2);
+    expect(hops).toBe(3);
   }, 30_000);
 });
 
