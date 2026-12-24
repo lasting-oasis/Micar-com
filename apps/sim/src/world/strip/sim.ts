@@ -51,7 +51,8 @@ export class StripSim {
   collide(V: Vehicle, _T?: Touch): number {
     let imp = collideWalls(V); const a = this.runner.active;
     // people in a challenge pass through each other: each is a moment out of date on the other screens, so a touch would be decided by lag
-    if (!(a && a.type === 'drag')) for (const A of this.ais) { if ((A as Racer).remote) continue; const r = collideCar(V, A); if (r > 0) { imp = Math.max(imp, r); if (A.kind === 'traffic' && !a && r > 2 && A.nm <= 0) A.nm = 3; } }
+    // and the computer's cars pass through one that has just been put back on the road (EventRunner.putBack)
+    if (!(a && (a.type === 'drag' || a.time < a.clear))) for (const A of this.ais) { if ((A as Racer).remote) continue; const r = collideCar(V, A); if (r > 0) { imp = Math.max(imp, r); if (A.kind === 'traffic' && !a && r > 2 && A.nm <= 0) A.nm = 3; } }
     return imp;
   }
 
@@ -72,14 +73,18 @@ export class StripSim {
     }
     separateAIs(this.noRacers);
     run.update(dt, behind);
-    const b = run.active;
-    if (b && b.results && this.reported !== b) { this.reported = b; const r = run.results(); if (r) o.onResults?.(r); }
+    this.report();
     if (this.outrun) {
       const O = this.outrun, r = updateOutrun(O, PV, dt, o.fx);
       if (r === 'won' || r === 'lost') o.onOutrun?.(r === 'won', O.A);
       else if (r === 'done') this.endOutrun();
     }
   }
+
+  /** The standings froze: told once an event. */
+  private report(): void { const b = this.runner.active; if (!b || !b.results || this.reported === b) return; this.reported = b; const r = this.runner.results(); if (r) this.opts.onResults?.(r); }
+  /** The page is going away. A car that is over the line has a moment to roll out before its results: they come now, or a run that was won might never be told to anyone. */
+  settle(): void { const a = this.runner.active; if (!a || a.state !== 'done' || a.net) return; this.runner.results(); this.report(); }
 
   /** Time for the Strip where no car of the player's is stepping it (the rental lobby): the whole steps in `dt`, the rest kept for the next call. */
   run(dt: number): void { this.acc += dt; while (this.acc >= STEP - 1e-9) { this.acc -= STEP; this.tick(STEP, this.acc); } }

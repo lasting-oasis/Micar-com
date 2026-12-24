@@ -206,8 +206,9 @@ export function stepVehicle(V: Vehicle, I: Input, dt: number, drift: boolean): v
   const Fzf = Math.max(.15 * m * G9, m * G9 * P.b / P.L - m * V.ax * P.h / P.L + down * .45);
   const Fzr = Math.max(.15 * m * G9, m * G9 * P.a / P.L + m * V.ax * P.h / P.L + down * .55);
   const G = V.ground, muF = P.mu * G.f, muR = P.mu * (drift ? .68 : 1.03) * G.r;
-  // The drift switch is an assist, not another car: its 30/70 drive comes in with the slide, from 3 to 6 degrees of slip. Held straight a car keeps its own, or the switch would be a faster launch.
-  const slip = clamp((Math.abs(V.beta) - .05) / .05, 0, 1), slide = drift ? slip : 0, sf = P.split[0] + (.3 - P.split[0]) * slide, sr = 1 - sf;
+  // The drift switch is an assist, not another car: its 30/70 drive comes in with the slide, from 3 to 6 degrees of slip, and with speed, from 5 to 10 m/s (at walking pace any steering gives as much slip).
+  // Held straight, or worked off the line, a car keeps its own drive, or the switch would be a faster launch.
+  const slip = clamp((Math.abs(V.beta) - .05) / .05, 0, 1), slide = drift ? slip * clamp((spd - 5) / 5, 0, 1) : 0, sf = P.split[0] + (.3 - P.split[0]) * slide, sr = 1 - sf;
   let Fxf = V.Fdrive * sf, Fxr = V.Fdrive * sr;
   const dirU = V.u > 0 ? 1 : V.u < 0 ? -1 : 0;
   const Fb = brk * m * G9 * P.brakeMu * 1.1;

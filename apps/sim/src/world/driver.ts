@@ -29,6 +29,8 @@ export const FUEL_PER_THR = 0.0009 * 100, FUEL_PER_MS = 0.00004;
 /** What is in the tank as a race starts. Your own car starts on what it has (what a run burns stays burnt; a restart takes the run
  *  back, and so its fuel). A rented, lent or test car starts every race full: its driver has nowhere to fill it. */
 export const startFuel = (tank: number, lent: boolean): number => (lent ? 100 : tank);
+/** What a restart gives back when fuel was bought on the way (the tank went from `was` to `now`): what the run began with, and what was paid for. */
+export const refuelled = (start: number, was: number, now: number): number => Math.min(100, start + Math.max(0, now - was));
 
 export type DriveState = { cfg: CarCfg; tune: Tune };
 export type DriveOpts = {
@@ -50,7 +52,7 @@ export type DriveOpts = {
 };
 /** What records a drive (lab/trace.ts), called in this order: what was asked for, then what the step did with it, then what happened in it; and once a frame. */
 export type DriveTrace = {
-  asked(raw: Input, drift: boolean): void;
+  asked(raw: Input, drift: boolean, dry: boolean): void;
   step(tick: number, applied: Input, V: Vehicle, impact: number): void;
   event(kind: string, v: number): void;
   frame(real: number, steps: number, lost: number): void;
@@ -120,9 +122,9 @@ export class Driver {
       if (E.up) { E.up = false; Q.shift(1); } if (E.dn) { E.dn = false; Q.shift(-1); } if (E.hop) { E.hop = false; Q.hop(); }
       const refused = Q.refused, gear = V.gear, shift = V.shift, bov = V.bov, boost = V.boost, fires = V.nosFires;
       Q.take(I, shift > 0); I.hb = Q.takePull() || input.hb;
-      T?.asked(I, opts.drift);
-      const J = opts.map ? opts.map(I, STEP) : I;
       const empty = opts.fuel() <= 0;
+      T?.asked(I, opts.drift, empty);
+      const J = opts.map ? opts.map(I, STEP) : I;
       if (empty) { if (V.gear === -1) J.back = 0; else J.fwd = 0; }
       const change = J.shiftUp || J.shiftDn;
       opts.ground?.(V);

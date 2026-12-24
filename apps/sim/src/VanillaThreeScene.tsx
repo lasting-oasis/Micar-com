@@ -16,8 +16,8 @@ import { createFurnitureKit } from './scene/world/furniture';
 import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, startFuel, townCollider, type DriveOpts } from './world/driver';
-import { WITHDRAW_S, afterAway } from './world/away';
+import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
+import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
 import { anchorsFor, attachParts, disposeParts, setKitGlow, syncKitLod, type PartsKit } from './world/parts';
@@ -570,16 +570,19 @@ export function VanillaThreeScene() {
         // app) — otherwise the key-up is never seen and the car keeps driving.
         const releaseAllKeys = () => { (Object.keys(keys) as (keyof typeof keys)[]).forEach(k => { keys[k] = false; }); };
         // A hidden tab draws no frames, so the car and the computer's races stand still until it is shown again. No key or
-        // press is held over, a race against the computer comes back paused, and the time away is not driven (nor counted as
-        // lost). A race of people runs on, as its clock is the room's: away.ts says what becomes of the driver.
+        // press is held over, a drive on the Strip comes back paused, and the time away is not driven (nor counted as lost). A race
+        // of people runs on, as its clock is the room's: away.ts says what becomes of the drive, and of the driver. A page that is
+        // hidden may never be shown again, so a run that is over the line is settled first.
         // (`im`, `audio` and `strip` are made further down.)
         let hiddenAt = 0, awayTimer = 0;
+        const settleRun = () => { if (district === 'strip') strip?.sim.settle(); };
         const handleVisibility = () => {
+             if (document.hidden) settleRun();
              const a = district === 'strip' ? strip?.runner.active : null;
              if (document.hidden) {
                   hiddenAt = performance.now(); releaseAllKeys(); im.releaseAll(); im.clearEdges(); audio.suspend();
-                  if (a?.net) awayTimer = window.setTimeout(withdraw, WITHDRAW_S * 1000);
-                  else if (a && !a.results && !resultsShown) paused = true;
+                  const what = onHide({ people: !!a?.net || !!challenge, strip: district === 'strip' && !!driver, results: resultsShown || !!a?.results, held: !!strip?.mapOpen || useDriveUi.getState().racesOpen || !!useGameStore.getState().garageCarId });
+                  if (what === 'count') awayTimer = window.setTimeout(withdraw, WITHDRAW_S * 1000); else if (what === 'pause') paused = true;
              } else {
                   window.clearTimeout(awayTimer); clock.getDelta(); audio.wake();
                   const s = (performance.now() - hiddenAt) / 1000, what = a?.net && driver ? afterAway(s) : 'drive';
@@ -590,6 +593,7 @@ export function VanillaThreeScene() {
         };
         window.addEventListener('blur', releaseAllKeys);
         document.addEventListener('visibilitychange', handleVisibility);
+        window.addEventListener('pagehide', settleRun);
         // Ctrl (gear down) with W (gas) held closes the tab on Windows and Linux, and no page can refuse that: in a race the browser asks first.
         const askToLeave = (e: BeforeUnloadEvent) => { const a = localDrivingCarId ? strip?.runner.active : null; if (a && a.state !== 'done') { e.preventDefault(); e.returnValue = ''; } };
         window.addEventListener('beforeunload', askToLeave);
@@ -692,7 +696,7 @@ export function VanillaThreeScene() {
         const recorder = new LiveRecording(() => {
             const b = buildOf(localDrivingCarId!);
             return { perf: b.cfg.perf, tune: b.tune, drift: driftMode, manual: manualNow(), device: touchUi ? 'touch' as const : 'keyboard' as const, stage: stripStage(), build: Array.from(document.scripts, x => x.src).find(x => x.includes('/assets/'))?.split('/').pop() ?? 'dev' };
-        });
+        }, () => (district === 'strip' ? strip?.runner.active ?? null : null));
         const audio = new NtAudio(getOptions().mute, soundMode(window.location.search)); // the Garage's Options: Sound; the physical engine model unless ?sound=classic
         const resumeAudio = () => audio.resume();
         // An iPhone lets sound start only inside a tap it counts (touchend, click), so listen to those too. Capture: a
@@ -1194,7 +1198,7 @@ export function VanillaThreeScene() {
             // fuel: adopt a server refuel (a big jump, or the full tank just paid for at a pump)
             const liveCar = me.inventory.find(c => c.id === id);
             if (localFuel === null) localFuel = liveCar?.fuel ?? 100;
-            if (liveCar && typeof liveCar.fuel === 'number' && (liveCar.fuel - localFuel > 15 || (refuelRequestedIn && stateRef.current.gameState !== refuelRequestedIn && liveCar.fuel >= 100))) { localFuel = liveCar.fuel; refuelRequestedIn = null; }
+            if (liveCar && typeof liveCar.fuel === 'number' && (liveCar.fuel - localFuel > 15 || (refuelRequestedIn && stateRef.current.gameState !== refuelRequestedIn && liveCar.fuel >= 100))) { runFuel = refuelled(runFuel, localFuel, liveCar.fuel); localFuel = liveCar.fuel; refuelRequestedIn = null; }
             if (st.strip !== lastStripRec) { lastStripRec = st.strip; syncBuild(); }
             const garageOpen = !!st.garageCarId;
             if (garageOpen) im.releaseAll();
@@ -1217,6 +1221,7 @@ export function VanillaThreeScene() {
             }
             const racesOpen = useDriveUi.getState().racesOpen;
             const frozen = garageOpen || paused || resultsShown || !!S?.mapOpen || racesOpen;
+            const stood = paused || !!S?.mapOpen; // a card that closes in this frame still holds the car to its end: the controls below are nobody's, and a car driven with them would change down by itself
             let I: Input = NO_INPUT;
             if (!frozen) { I = im.build(); legacyInput(I); } else im.dropPresses(); // a press on a menu is not for the car
             if (E.camera) chase.cycle();
@@ -1272,7 +1277,7 @@ export function VanillaThreeScene() {
             backspaceTap = false;
 
             // ---- physics
-            const inStrip = district === 'strip' && !!strip, halt = paused || (inStrip && strip!.mapOpen) || racesOpen;
+            const inStrip = district === 'strip' && !!strip, halt = stood || paused || (inStrip && strip!.mapOpen) || racesOpen;
             // simDt: the time the physics ran this frame (0 when halted): the wheels and the camera run on it, so nothing
             // outpaces the player on a slow frame. A race of people catches up on a longer stall than one alone (Driver).
             let simDt = 0;
@@ -2164,7 +2169,7 @@ export function VanillaThreeScene() {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
             window.removeEventListener('blur', releaseAllKeys);
-            document.removeEventListener('visibilitychange', handleVisibility); window.clearTimeout(awayTimer); window.removeEventListener('beforeunload', askToLeave);
+            document.removeEventListener('visibilitychange', handleVisibility); window.removeEventListener('pagehide', settleRun); window.clearTimeout(awayTimer); window.removeEventListener('beforeunload', askToLeave);
             unsubscribeGraphics();
             for (const e of WAKE_EVENTS) window.removeEventListener(e, resumeAudio, true);
             if (audioDebug) { window.clearInterval(audioDebugTimer); audioDebug.remove(); }

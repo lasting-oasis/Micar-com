@@ -4,30 +4,35 @@ import { FLEET_SPECS, STOCK_CFG, TUNE_DEF } from '../data';
 import { Driver, type DriveOpts } from '../driver';
 import { NO_INPUT, type Input } from '../physics';
 import { rnd, seedWorld } from '../random';
-import { setWallZone } from '../strip/ai';
+import { makeAI, parkAI, setWallZone } from '../strip/ai';
 import { trackLoaded, trackOfEvent } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { StripSim } from '../strip/sim';
 import type { EventResults } from '../strip/events';
 import { zoneRoads, zoneWalls, type Zone } from '../strip/zone';
 import { LiveRecording } from './live';
+import { Pilot } from './pilot';
 import { eventOf } from './race';
 import { rerace, whyNot } from './replay';
 import { cell, readTrace } from './trace';
 
-beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); readTrackSync(trackOfEvent('royal_drag')); readTrackSync(trackOfEvent('mountain_sprint')); });
+beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const id of ['royal_drag', 'mountain_sprint', 'harbour_drift']) readTrackSync(trackOfEvent(id)); });
 afterEach(() => { seedWorld(null); });
 
 /** The game's own wiring of a drive (VanillaThreeScene, StripScene), without the screen: frames of any length, a person's keys. */
 function game(event: string) {
   const zone: Zone = { kind: 'track', track: trackLoaded(trackOfEvent(event))! }; setWallZone(zoneWalls(zone));
   const D = new Driver(FLEET_SPECS.ronin, { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), results: EventResults[] = [];
-  const live = new LiveRecording(() => ({ perf: STOCK_CFG.perf, tune: TUNE_DEF, drift: false, manual: true, device: 'keyboard', stage: 1, build: 'test' }));
-  const S = new StripSim(D.V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: live.mark, stage: () => 1, styleRating: () => 0 }, params: () => D.V.P, roads: () => zoneRoads(zone), hub: () => false, entered: () => true, onResults: r => results.push(r) });
-  const opts: DriveOpts = { drift: false, fuel: () => 100, burn: () => {}, ...S.drive };
-  const start = () => { live.before(); S.runner.start(eventOf(event)); live.lined(S.runner.active!, D); };
-  const frame = (dt: number, I: Partial<Input>) => { live.attach(D); D.stepFrame(dt, { ...NO_INPUT, ...I }, opts); };
-  return { D, S, live, start, frame, results };
+  let driftMode = false, fuel = 100;
+  const live: LiveRecording = new LiveRecording(() => ({ perf: STOCK_CFG.perf, tune: TUNE_DEF, drift: driftMode, manual: true, device: 'keyboard', stage: 1, build: 'test' }), () => S.runner.active);
+  const S: StripSim = new StripSim(D.V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: live.mark, stage: () => 1, styleRating: () => 0 }, params: () => D.V.P, roads: () => zoneRoads(zone), hub: () => false, entered: () => true, onResults: r => results.push(r) });
+  for (let i = 0; i < 17; i++) { const A = makeAI({ kind: i < 14 ? 'traffic' : 'rival', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); parkAI(A); S.ais.push(A); } // the hub's cars, parked while a circuit is driven
+  const opts: DriveOpts = { drift: false, fuel: () => fuel, burn: () => {}, ...S.drive };
+  const start = () => { if (S.runner.active) S.runner.cleanup(); live.before(); S.runner.start(eventOf(event)); live.lined(S.runner.active!, D); };
+  const frame = (dt: number, I: Partial<Input>) => { live.attach(D); opts.drift = driftMode || S.runner.active?.type === 'drift'; D.stepFrame(dt, { ...NO_INPUT, ...I }, opts); };
+  /** the lab's driver at the wheel for `secs`, and what is done between two frames */
+  const drive = (secs: number, each?: (i: number) => void) => { const p = new Pilot(S.runner.active!.route, D.V, { effort: .7 }); for (let i = 0; i < secs * 60 && !results.length; i++) { each?.(i); frame(uneven(i), p.drive(D.V)); } };
+  return { D, S, live, start, frame, results, drive, drift: (on: boolean) => { driftMode = on; }, tank: (f: number) => { fuel = f; } };
 }
 /** frames as a real screen gives them: uneven, with a stall now and then */
 const uneven = (i: number) => (i % 97 === 50 ? .07 : i % 3 ? .0166 : .0171);
@@ -47,6 +52,21 @@ describe('a drive recorded in the game', () => {
     const g = game('royal_drag'); g.live.start(); g.start(); for (let i = 0; i < 400; i++) g.frame(1 / 60, { fwd: 1 }); const a = readTrace(g.live.json()!);
     g.start(); for (let i = 0; i < 400; i++) g.frame(1 / 60, { fwd: 1 }); const b = readTrace(g.live.json()!);
     expect(b.header.seed).not.toBe(a.header.seed); expect(b.blocks[0].held).toBe(true); expect(b.blocks.reduce((n, x) => n + x.n, 0)).toBe(800); expect(rerace(b).difference.exact).toBe(true);
+  });
+  const again = (g: ReturnType<typeof game>) => { const t = readTrace(g.live.json()!); expect(whyNot(t)).toBeNull(); return { t, ...rerace(t) }; };
+  it('whatever was done on the way, the race is the same one again: after a restart, with R, with the drift switch, on a dry tank', () => {
+    const g = game('mountain_sprint'); g.live.start(); g.start(); g.drive(9); g.start();                    // the hub's cars are sent on their way as the first run ends
+    g.drive(24, i => { if (i === 700) g.S.runner.putBack(); if (i === 1000) g.drift(true); if (i === 1100) g.drift(false); if (i === 1250) g.tank(0); if (i === 1310) g.tank(80); });
+    const { t, difference, world } = again(g); expect(difference).toMatchObject({ exact: true, first: null }); expect(world.D.V.x).toBe(g.D.V.x); expect(world.S.runner.active!.pS).toBe(g.S.runner.active!.pS);
+    expect(t.blocks.flatMap(b => b.events).filter(e => e.kind === 'putBack')).toHaveLength(1);
+  });
+  it('a drag with changes of lane, and a drift with its points', () => {
+    const d = game('royal_drag'); d.live.start(); d.start(); d.drive(12, i => { if (i === 420) d.S.runner.dragLane(1); if (i === 520) d.S.runner.dragLane(-1); }); expect(again(d).difference.exact).toBe(true);
+    const g = game('harbour_drift'); g.live.start(); g.start(); g.drive(30); const r = again(g); expect(r.difference.exact).toBe(true); expect(r.world.S.runner.active!.drift).toEqual(g.S.runner.active!.drift);
+  });
+  it('a recording begun in the middle of a race says that it cannot be made again, and a drive after one is a drive', () => {
+    const g = game('mountain_sprint'); g.live.start(); g.start(); g.drive(8); g.live.start(); g.drive(3); let t = readTrace(g.live.json()!); expect(t.header.event).toBe('mountain_sprint'); expect(whyNot(t)).toMatch(/seed/);
+    g.S.runner.cleanup(); g.live.start(); for (let i = 0; i < 60; i++) g.frame(1 / 60, { fwd: 1 }); t = readTrace(g.live.json()!); expect(t.header).toMatchObject({ test: 'drive', event: null, route: null, seed: null }); expect(whyNot(t)).toMatch(/event/);
   });
   it('begins again with another car or other parts, and stops when told', () => {
     const g = game('mountain_sprint'); g.live.start(20); for (let i = 0; i < 60; i++) g.frame(1 / 60, { fwd: 1 }); expect(readTrace(g.live.json()!).blocks[0].n).toBe(120);

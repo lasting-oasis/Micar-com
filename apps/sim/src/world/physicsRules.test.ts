@@ -39,6 +39,13 @@ describe('the drift switch', () => {
     }
     expect(quicker).toEqual([]);
   });
+  it('nor off the line, however the wheel is worked at walking pace', () => {
+    const quicker: string[] = [];
+    for (const c of baselines()) for (const [name, wheel] of [['weaving', (t: number) => t < 3 ? .5 * Math.sin(5 * t) : 0], ['tapping', (t: number) => t < 3 ? (Math.floor(t * 3) % 2 ? .35 : -.35) : 0]] as const) {
+      const P = stock(c.spec); if (run(P, true, wheel).quarter < run(P, false, wheel).quarter - .02) quicker.push(`${c.name} ${name}`);
+    }
+    expect(quicker).toEqual([]);
+  });
   /** seconds above 12 degrees of slip in four: a pull on the hand brake into a corner, then the wheel answering the slide */
   const slid = (P: Params, thr: number): number => {
     const V = makeVehicle(P); V.u = V.vz = 18; V.gear = 2; let t = 0;

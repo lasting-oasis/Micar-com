@@ -81,7 +81,7 @@ export class ChaseCamera {
       x = (PV.x - fx * dist) * W; z = (PV.z - fz * dist) * W; y = hgt * W;
       if (this.lookBack) p.set(x, y, z);
       else { const o = last ?? { x, y, z }; p.set(follow(p.x, o.x, x, PLACE, dt), follow(p.y, o.y, y, PLACE, dt), follow(p.z, o.z, z, PLACE, dt)); }
-      if (sh > 0) { p.x += (Math.random() - .5) * sh * W; p.y += (Math.random() - .5) * sh * .6 * W; }
+      if (sh > 0) { const j = sh * Math.sqrt(Math.min(2, dt * 60)) * W; p.x += (Math.random() - .5) * j; p.y += (Math.random() - .5) * j * .6; } // as strong at any number of pictures a second; none in one with no time in it (paused)
       cam.lookAt((PV.x + fx * 3.5) * W, .95 * W, (PV.z + fz * 3.5) * W);
     }
     const fov = this.calm ? CALM_FOV : 62 + Math.min(16, sp * .2) + (nosOn ? 8 : 0); cam.fov = follow(cam.fov, last ? last.fov : fov, fov, FOV, dt); cam.updateProjectionMatrix();

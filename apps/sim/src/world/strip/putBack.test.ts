@@ -18,7 +18,7 @@ const live = (event: string, o = {}) => { const w = new LabWorld({ event, seed: 
 /** the car on the route at `s`, going `v` m/s, with every gate up to there crossed */
 function at(w: LabWorld, s: number, v: number): void {
   const r = w.S.runner, a = r.active!, V = w.D.V, p = routePoint(a.route, s); w.D.place(p.x, p.z, Math.atan2(p.tx, p.tz)); V.u = v; V.vx = v * p.tx; V.vz = v * p.tz; V.gear = v > 30 ? 4 : 2; V.rpm = V.P.redline * .7;
-  a.pS = a.pMax = s; a.drift.far = Math.max(a.drift.far, s); a.pCp = a.route.cps.filter(c => c > 0 && c <= s).length + 1; const at = (r as unknown as { at: { x: number; z: number } }).at; at.x = p.x; at.z = p.z;
+  a.pS = a.pMax = a.keptS = s; a.drift.far = Math.max(a.drift.far, s); a.pCp = a.route.cps.filter(c => c > 0 && c <= s).length + 1; const at = (r as unknown as { at: { x: number; z: number } }).at; at.x = p.x; at.z = p.z;
 }
 const onRoad = (route: Route, V: Vehicle, s: number) => { const p = routePoint(route, s); expect(Math.hypot(V.x - p.x, V.z - p.z)).toBeLessThan(.01); expect(Math.abs(wrap(V.h - Math.atan2(p.tx, p.tz)))).toBeLessThan(1e-6); };
 
@@ -40,7 +40,7 @@ describe('R in a race', () => {
   });
   it('a gate that was driven past beside it still stands ahead, a few metres on, and counts once it is driven through', () => {
     const w = live('lagoons_gp'), r = w.S.runner, a = r.active!, V = w.D.V, gate = a.route.cps[2]; at(w, gate - 40, 0); const n = a.pCp;
-    for (let s = gate - 40; s < gate + 20; s += .4) { const p = routePoint(a.route, s); V.x = p.x - p.tz * 25; V.z = p.z + p.tx * 25; r.postStep(STEP); r.update(STEP); }
+    for (let s = gate - 40; s < gate + 20; s += .4) { const p = routePoint(a.route, s), off = s < gate - 2 ? 0 : 25; V.x = p.x - p.tz * off; V.z = p.z + p.tx * off; r.postStep(STEP); r.update(STEP); }
     expect(a.pCp).toBe(n); r.putBack(); onRoad(a.route, V, gate - 5); expect(a.pS).toBeCloseTo(gate - 5, 6); w.play(STILL_S); expect(a.pCp).toBe(n);
     w.hands = () => ({ ...NO_INPUT, fwd: 1 }); w.play(3); expect(a.pCp).toBe(n + 1);
   });
@@ -54,7 +54,21 @@ describe('R in a race', () => {
   });
 });
 
+describe('R in traffic', () => {
+  it("the computer's cars, which do not look out for the player's, pass through one that stands after R and until it is under way again", () => {
+    const w = new LabWorld({ event: 'lagoons_gp', seed: 5 }), r = w.S.runner, a = r.active!, V = w.D.V, P = w.pilot(); w.play(12, STEP, () => a.state === 'race'); w.play(20); r.putBack(); P.s = a.pS; const s = a.pS;
+    a.racers.forEach((R, i) => { const back = 40 + i * 45, p = routePoint(a.route, s - back); R.s = s - back; R.x = p.x; R.z = p.z; R.h = Math.atan2(p.tx, p.tz); R.v = 30; R.lane = 0; });
+    let hit = 0, on = 0; w.play(STILL_S + 2.9, STEP, () => { hit = Math.max(hit, V.hit); if (a.racers.some(R => Math.hypot(R.x - V.x, R.z - V.z) < 3)) on++; return false; }); expect(on).toBeGreaterThan(0); expect(hit).toBe(0);
+    w.play(.2); const R = a.racers[0]; R.x = V.x + Math.sin(V.h) * 2; R.z = V.z + Math.cos(V.h) * 2; R.v = 0; V.u = 15; V.vx = 15 * Math.sin(V.h); V.vz = 15 * Math.cos(V.h); expect(w.S.collide(V)).toBeGreaterThan(1); // and then they are cars again
+  });
+});
+
 describe('R saves nobody time', () => {
+  it('from the grass inside a bend the car goes back to where it left the road, not to the piece of road beside it', () => {
+    const w = live('airfield_gp'), r = w.S.runner, a = r.active!, V = w.D.V, from = routePoint(a.route, 1640), to = routePoint(a.route, 1705); at(w, 1640, 20);
+    for (let k = 0; k <= .5; k += .005) { V.x = from.x + (to.x - from.x) * k; V.z = from.z + (to.z - from.z) * k; r.postStep(STEP); r.update(STEP); }
+    const near = routeProgress(a.route, V.x, V.z, 1660, 60); expect(near.d).toBeGreaterThan(a.gates[0].half); r.putBack(); expect(a.pS).toBeLessThan(1655); onRoad(a.route, V, a.pS);
+  });
   it("Harbour's hairpin: straight over the grass to its far side, and R, puts the car back where it left the road", () => {
     const w = live('harbour_gp'), r = w.S.runner, a = r.active!, V = w.D.V, n = (at(w, 1884, 25), a.pCp), from = routePoint(a.route, 1884), to = routePoint(a.route, 2082), L = Math.hypot(to.x - from.x, to.z - from.z); expect(L).toBeLessThan(60);
     for (let d = 0; d <= L; d += .25) { const k = d / L; V.x = from.x + (to.x - from.x) * k; V.z = from.z + (to.z - from.z) * k; r.postStep(STEP); r.update(STEP); }
@@ -80,5 +94,5 @@ describe('R in a drift', () => {
     const w = live('harbour_drift'), r = w.S.runner, a = r.active!; at(w, 100, 15); a.drift.cur = 900; a.drift.mult = 3; a.drift.dT = 5; a.splits.at.push(2700); a.splits.at.push(2700);
     r.putBack(); expect(a.drift).toMatchObject({ cur: 0, mult: 1, dT: 0, score: 0 }); w.play(1); expect(a.drift.score).toBe(0); expect(a.splits.at).toEqual([0, 0]);
   });
-  it('gains nothing from a stretch slid once already', () => { const w = live('harbour_drift'), a = w.S.runner.active!; at(w, 200, 10); w.play(.1); const far = a.drift.far; a.pS = 150; w.S.runner.putBack(); expect(a.drift.far).toBe(far); expect(routeProgress(a.route, w.D.V.x, w.D.V.z, 150, 20).s).toBeCloseTo(150, 1); });
+  it('gains nothing from a stretch slid once already', () => { const w = live('harbour_drift'), a = w.S.runner.active!; at(w, 200, 10); w.play(.1); const far = a.drift.far; a.pS = a.keptS = 150; w.S.runner.putBack(); expect(a.drift.far).toBe(far); expect(routeProgress(a.route, w.D.V.x, w.D.V.z, 150, 20).s).toBeCloseTo(150, 1); });
 });

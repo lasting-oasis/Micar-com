@@ -514,6 +514,7 @@ export class StripScene {
       if (ticket !== this.startTicket || !this.ready || gen !== this.gen || !this.entered || this.zone.kind !== 'track' || this.zone.track.id !== id) return;
       this.sim.endOutrun();
       this.sim.reported = null;
+      if (this.runner.active) this.runner.cleanup(); // the run this one replaces ends first: sending the hub's cars on their way again takes chances too, and those are not this race's
       this.opts.onBeforeStart?.(ev);
       const best = o.net ? null : this.opts.best?.(ev) ?? null;
       this.runner.start(ev, { ...o, round: this.opts.wins?.(ev.id) ?? 0, slot: best?.slot });

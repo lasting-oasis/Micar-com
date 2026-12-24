@@ -13,7 +13,7 @@ import { trackLoaded, trackOfEvent } from '../strip/district';
 import { zoneWalls } from '../strip/zone';
 import { WORLD_PER_M } from '../units';
 import { LabWorld } from './race';
-import { cell, driftAt, inputAt, type Block, type Column, type Trace } from './trace';
+import { cell, driftAt, dryAt, inputAt, type Block, type Column, type Trace } from './trace';
 
 /** How far one drive is from another of the same controls. `exact`: the same to the last bit. `first`: the first step they differ on by more than rounding, and in what; `gap`, `speed`, `turn`: the most they were ever apart (m, m/s, radians), `gapAt` the step of it.
  *  Rounding: browsers and Node do not agree on the last digit of a sine or a tanh, so a drive recorded in one and driven again in the other is some 1e-15 off, and stays so; within one of them it is exact. */
@@ -44,16 +44,20 @@ export function redrive(t: Trace, params?: Params): Difference {
 /** Why a recording cannot be made again from its seed; null when it can. */
 export function whyNot(t: Trace): string | null {
   if (!t.header.event) return 'it is not of an event';
-  if (t.header.seed == null) return 'the Strip was not on a seed';
+  if (t.header.seed == null) return 'it began in the middle of the race, or the Strip was not on a seed';
   if (t.header.people) return 'other people were in it';
   if (t.dropped) return 'its beginning was not kept';
   return null;
 }
-/** The whole race again from its seed: the same controls, the same rivals, the same rules. The world it ends in has the results. */
+/** The whole race again from its seed: the same controls (R and a drag's change of lane too), the same rivals, the same rules. The world it ends in has the results. */
 export function rerace(t: Trace): { world: LabWorld; difference: Difference } {
   const why = whyNot(t); if (why) throw new Error('this race cannot be run again: ' + why);
   const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round, falseStart: h.falseStart }), d = start();
-  for (const b of t.blocks) for (let i = 0; i < b.n; i++) { const I = inputAt(b, i, true); w.hands = () => I; w.play(STEP); compare(d, b, i, w.D.V); }
+  for (const b of t.blocks) {
+    let k = 0; const did = (before: number) => { for (; k < b.events.length && b.events[k].tick < before; k++) { const e = b.events[k]; if (e.kind === 'putBack') w.S.runner.putBack(e.v); else if (e.kind === 'lane') w.S.runner.dragLane(e.v < 0 ? -1 : 1); } };
+    for (let i = 0; i < b.n; i++) { did(cell(b, i, 'tick')); const I = inputAt(b, i, true); w.hands = () => I; w.drift = driftAt(b, i); w.tank = dryAt(b, i) ? 0 : 100; w.play(STEP); compare(d, b, i, w.D.V); }
+    did(Infinity);
+  }
   return { world: w, difference: d };
 }
 

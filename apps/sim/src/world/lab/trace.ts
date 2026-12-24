@@ -27,9 +27,9 @@ export type TraceHeader = {
 export const COLUMNS = ['tick', 'rawFwd', 'rawBack', 'rawSteer', 'rawKeys', 'fwd', 'back', 'steer', 'keys', 'x', 'z', 'h', 'u', 'v', 'w', 'rpm', 'gear', 'shift', 'thr', 'brk', 'force', 'boost', 'bov', 'nos', 'hit'] as const;
 export type Column = typeof COLUMNS[number];
 const N = COLUMNS.length;
-/** the on-off controls, in one number (bit i: KEYS[i]); the drift assist, as it was for the step, is the bit after them in the controls as asked for */
+/** the on-off controls, in one number (bit i: KEYS[i]); after them, in the controls as asked for, the drift assist as it was for the step, and whether the tank was dry */
 export const KEYS = ['nos', 'hb', 'manual', 'shiftUp', 'shiftDn', 'hyd', 'hydF', 'hydR', 'hydL', 'hydRt', 'hop'] as const;
-const DRIFT = 1 << KEYS.length;
+const DRIFT = 1 << KEYS.length, DRY = DRIFT << 1;
 const keysOf = (I: Input): number => { let k = 0; for (let i = 0; i < KEYS.length; i++) if (I[KEYS[i]]) k |= 1 << i; return k; };
 /** The controls a recorded step had (`raw`: as asked for). */
 export function inputAt(b: Block, i: number, raw = false): Input {
@@ -37,6 +37,7 @@ export function inputAt(b: Block, i: number, raw = false): Input {
   for (let j = 0; j < KEYS.length; j++) I[KEYS[j]] = !!(k & (1 << j)); return I;
 }
 export const driftAt = (b: Block, i: number): boolean => !!(b.steps[i * N + 4] & DRIFT);
+export const dryAt = (b: Block, i: number): boolean => !!(b.steps[i * N + 4] & DRY);
 export const cell = (b: Block, i: number, c: Column): number => b.steps[i * N + COLUMNS.indexOf(c)];
 
 /** One thing that happened, once. `tick`: the step it happened on; `kind`: the driver's (shift, refused, bov, nos, crash) or the race's (light, gate, finish, …). */
@@ -74,15 +75,15 @@ export class Recorder implements DriveTrace {
     }
     return b;
   }
-  asked(raw: Input, drift: boolean): void { this.block(); const r = this.raw; r[0] = raw.fwd; r[1] = raw.back; r[2] = raw.steer; r[3] = keysOf(raw) | (drift ? DRIFT : 0); }
+  asked(raw: Input, drift: boolean, dry: boolean): void { this.block(); const r = this.raw; r[0] = raw.fwd; r[1] = raw.back; r[2] = raw.steer; r[3] = keysOf(raw) | (drift ? DRIFT : 0) | (dry ? DRY : 0); }
   step(tick: number, I: Input, V: Vehicle, impact: number): void {
     const b = this.blocks[this.blocks.length - 1], r = this.raw; this.tick = tick;
     (b.steps as Float64Array).set([tick, r[0], r[1], r[2], r[3], I.fwd, I.back, I.steer, keysOf(I), V.x, V.z, V.h, V.u, V.v, V.w, V.rpm, V.gear, V.shift, V.thr, V.brk, V.Fdrive, V.boost, V.bov, V.nos, impact], b.n++ * N);
   }
   event(kind: string, v: number): void { this.note('me', kind, v); }
-  /** something the race did, on the step just run */
+  /** something the race did on the step just run, or its driver between that and the next */
   note(who: string, kind: string, v: number, why?: string): void {
-    const b = this.blocks[this.blocks.length - 1]; if (!b || b.events.length >= MAX_EVENTS) return;
+    const b = this.blocks[this.blocks.length - 1] ?? this.block(); if (b.events.length >= MAX_EVENTS) return;
     b.events.push(why ? { seq: ++this.seq, tick: this.tick, who, kind, v, why } : { seq: ++this.seq, tick: this.tick, who, kind, v });
   }
   /** the race holds the car where it is from the next step on, or lets it go */

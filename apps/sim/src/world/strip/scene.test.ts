@@ -246,6 +246,12 @@ describe('StripScene', () => {
     S.dispose();
   });
 
+  it('a restart ends the run it replaces first, so that the new race begins on nothing but its own seed (a recording has it)', async () => {
+    const seen: string[] = []; let S: InstanceType<typeof StripScene> | null = null;
+    const s = setup({ onEventQuit: () => { seen.push('quit'); }, onBeforeStart: () => { seen.push(S!.runner.active ? 'on' : 'over'); } }); S = s.S; S.enter(s.PV, s.car);
+    await S.startEvent(ev('harbour_gp')); await S.startEvent(ev('harbour_gp')); expect(seen).toEqual(['over', 'quit', 'over']); expect(S.runner.active?.state).toBe('count'); S.dispose();
+  });
+
   it('drag and drift draw a route ribbon that cleanup removes; a lap race draws none (the circuit shows the way)', async () => {
     const { S, PV, car } = setup(); S.enter(PV, car);
     await S.startEvent(ev('harbour_gp'));

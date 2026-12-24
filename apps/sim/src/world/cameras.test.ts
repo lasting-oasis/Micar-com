@@ -39,6 +39,12 @@ describe('ChaseCamera', () => {
     expect(C.shake).toBe(0); expect(C.cam.fov).toBeGreaterThan(69);
   });
 
+  it('a shake moves the picture as much at any number of pictures a second, and not at all while the game stands still', () => {
+    const thrown = (hz: number) => { let worst = 0, rnd = 1; const one = Math.random; Math.random = () => { rnd = (rnd * 16807) % 2147483647; return rnd / 2147483647; }; try { for (let k = 0; k < 60; k++) { const C = new ChaseCamera(new THREE.PerspectiveCamera()), PV = car(0, 0, 0); C.reset(PV); const at = C.cam.position.clone(); C.shake = 1; for (let i = 0; i < hz * .5; i++) { C.update(PV, 1 / hz, false); worst += C.cam.position.distanceTo(at) / (hz * .5 * 60); } } } finally { Math.random = one; } return worst; };
+    const [a, b, c] = [30, 60, 240].map(thrown); expect(a).toBeGreaterThan(0); expect(a / b).toBeGreaterThan(.8); expect(a / b).toBeLessThan(1.25); expect(c / b).toBeGreaterThan(.8); expect(c / b).toBeLessThan(1.25);
+    const C = new ChaseCamera(new THREE.PerspectiveCamera()), PV = car(0, 0, 0); C.reset(PV); C.shake = 1; C.update(PV, 1 / 60, true); const at = C.cam.position.clone(); for (let i = 0; i < 600; i++) C.update(PV, 0, true); expect(C.cam.position.distanceTo(at)).toBe(0);
+  });
+
   it('lags a slide: the yaw settles half a slip angle toward the way the car is travelling', () => {
     const C = new ChaseCamera(new THREE.PerspectiveCamera()); const PV = car(10, 20, 0); C.reset(PV);
     PV.u = 20; PV.v = 20 * Math.tan(.4); PV.beta = .4;

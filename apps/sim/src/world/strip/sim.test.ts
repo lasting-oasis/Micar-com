@@ -54,6 +54,11 @@ describe('the Strip runs on the physics step', () => {
   it('reports the results once, and an event that is over stays over', () => {
     const w = world(3, ev('royal_drag')); play(w, () => 1 / 60, 40 / STEP); expect(w.results).toHaveLength(1); expect(w.S.runner.active!.state).toBe('done');
   });
+  it('a page that goes away as the car rolls out over the line has its results at once, and once', () => {
+    const w = world(11, ev('royal_drag')); for (let i = 0; i < 400 && w.S.runner.active!.state !== 'done'; i++) play(w, () => 1 / 60, w.D.ticks + 12); expect(w.S.runner.active!.state).toBe('done'); expect(w.results).toHaveLength(0);
+    w.S.settle(); expect(w.results).toHaveLength(1); expect(w.results[0].time).toBeGreaterThan(9); w.S.settle(); play(w, () => 1 / 60, w.D.ticks + 400); expect(w.results).toHaveLength(1);
+    const m = world(11, ev('royal_drag')); play(m, () => 1 / 60, 700); m.S.settle(); expect(m.S.runner.active!.state).toBe('race'); expect(m.results).toHaveLength(0); // not in the middle of a run
+  });
   it('with no car to step it (the lobby), whole steps are run and the rest is kept', () => {
     const w = world(5), at = () => w.S.ais.map(A => [A.x, A.z]), p0 = at();
     w.S.run(STEP * .6); expect(at()).toEqual(p0); w.S.run(STEP * .6); expect(at()).not.toEqual(p0);

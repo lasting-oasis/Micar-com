@@ -35,8 +35,9 @@ export type EventFx = {
   spawnRacerMesh(cfg: VisualCfg, who?: { style: string; name: string; meshId?: string | null }): unknown;
   disposeMesh(m: unknown): void;
   placeCp(p: { x: number; z: number } | null, tangent?: { tx: number; tz: number }): void;
-  /** the race did something, for whoever records it (lab/trace.ts): 'line' the car is on the grid, 'go' the green, 'finish' the player is over the line (v: the time; why: a run that does not count) */
-  mark?(kind: 'line' | 'go' | 'finish', v: number, why?: string): void;
+  /** the race did something, for whoever records it (lab/trace.ts): 'line' the car is on the grid, 'go' the green, 'finish' the player is over the line (v: the time; why: a run that does not count); and what the
+   *  driver did beside the car's controls: 'putBack' (R; v: the seconds it stands), 'lane' (a drag; v: 1 or -1) */
+  mark?(kind: 'line' | 'go' | 'finish' | 'putBack' | 'lane', v: number, why?: string): void;
   stage(): number;
   styleRating(): number;
 };
@@ -73,6 +74,8 @@ export type ActiveEvent = {
   startX?: number; startZ?: number; startH?: number; lastB?: string; wrongShown?: boolean;
   /** after R: the race time until which the car stands (0: it may go), and the second of it that is on the screen */
   still: number; stillN: number;
+  /** the place on the road the race had got to before the car left it (R puts it there), and the race time until which the computer's cars pass through it after that */
+  keptS: number; clear: number;
   /** a challenge (the other cars are people), and its green light once the count has begun */
   net: NetField | null; go: number | null;
   /** a lap race's start lights: how many are on (null: a challenge still waiting for its green), seconds to the
@@ -108,6 +111,10 @@ const ACROSS = 200;
 const HOLD = 1e-3;
 /** After R the car stands this long while the race runs, so that no reset is quicker than the brakes; and it is put this far short of the next gate (m), which it then drives through. */
 export const STILL_S = 3; const SHORT = 5;
+/** The computer's cars look out for nobody: they pass through a car that stands after R, and for so long more (s), until it is under way again. */
+const UNDER_WAY = 3;
+/** Beside the road (within a gate's reach of its middle, along a wall say) the place R goes back to moves on with the car; further ahead than this (m) at once is another piece of road, and counts from its tarmac. */
+const LEAP = 5;
 /** A crossing time, to the microsecond: a lane's rounding error never splits a tie. */
 const us = (t: number): number => Math.round(t * 1e6) / 1e6;
 /** What the runner calls out (English ids: world/words.ts has the words): how a run failed, a drag's marks. */
@@ -148,7 +155,7 @@ export class EventRunner {
     if (this.active) this.cleanup();
     const route = routeFor(ev.id);
     const a: ActiveEvent = this.active = { ev, route, laps: ev.laps || 1, type: ev.type, state: 'count', t: 3.6, time: 0, racers: [], pS: 0, pMax: 0, pLap: 0, pCp: 1, wrong: 0, pFt: null, results: null, quick: !!opts.quick, retT: 0, fail: null, target: 0, outcome: null, why: null, gates: [], line: null,
-      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
+      drift: freshDrift(), drag: { lane: 1, trafficA: [], ai: [], dir: 0, fwd: [0, 1], right: [1, 0], p0: null, slip: newSlip(route.len) }, net: opts.net ?? null, go: null, lit: null, goIn: 0, hold: 0, countLen: 0, timing: null, splits: new Splits(cutsOf(route, ev.laps)), cutAt: 0, trace: opts.net || ev.type === 'drag' ? null : new GhostRecorder(), slot: 0, round: opts.round ?? 0, split: 0, exits: null, still: 0, stillN: 0, keptS: 0, clear: 0, falseStart: !!opts.falseStart && !opts.net && ev.type === 'drag' };
     const net = a.net, within = (slot: number, n: number) => clamp(Math.floor(slot) || 0, 0, n - 1), laneOf = (slot: number) => NET_LANES[within(slot, 4)];
     a.target = route.loop ? route.len * a.laps : route.len;
     a.timing = usesLights(ev.type) ? new RaceTiming(route.len, route.loop) : null;
@@ -191,7 +198,7 @@ export class EventRunner {
         a.racers.push(A); this.ais.push(A);
       });
     }
-    a.pS = mine ? mine.s : routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.pS; a.drift.far = a.pS;
+    a.pS = mine ? mine.s : routeProgress(route, PV.x, PV.z, 0, 30).s; a.pMax = a.keptS = a.pS; a.drift.far = a.pS;
     this.at.x = PV.x; this.at.z = PV.z; this.tau = 0; this.sx = a.pS; this.hits.length = 0;
     this.placeCpMark(); fx.mark?.('line', 0);
     if (usesLights(ev.type)) {
@@ -249,15 +256,15 @@ export class EventRunner {
     return a.pLap * r.len + (a.pCp < r.cps.length ? r.cps[a.pCp] : r.len);
   }
   private home(): boolean { const a = this.active!; return a.pLap >= (a.route.loop ? a.laps : 1); }
-  /** R, or back at the wheel after a while away: the car stands on the road where the race has got to, short of the gate it has not driven through (before the start line: on its own grid place), and
-   *  stays there for `still` seconds of the race. Whether there was anything to put back: not in the count, a drag, after the end, or while it stands already. */
+  /** R, or back at the wheel after a while away: the car stands on the road where it left it, short of the gate it has not driven through (before the start line: on its own grid place), and stays
+   *  there for `still` seconds of the race. Whether there was anything to put back: not in the count, a drag, after the end, or while it stands already. */
   putBack(still = STILL_S): boolean {
     const a = this.active, V = this.PV; if (!a || a.type === 'drag' || a.state !== 'race' || a.still) return false;
-    const s = Math.min(a.pS, this.gateS() - SHORT), p = routePoint(a.route, s);
+    const s = Math.min(a.keptS, this.gateS() - SHORT), p = routePoint(a.route, s);
     if (s <= 0 && a.startX != null) resetVehicle(V, a.startX, a.startZ!, a.startH!); else resetVehicle(V, p.x, p.z, Math.atan2(p.tx, p.tz));
-    a.pS = a.pMax = this.sx = s; this.at.x = V.x; this.at.z = V.z; a.wrong = 0; a.wrongShown = false; // (it did not drive there)
+    a.pS = a.pMax = a.keptS = this.sx = s; this.at.x = V.x; this.at.z = V.z; a.wrong = 0; a.wrongShown = false; // (it did not drive there)
     if (a.type === 'drift') this.loseChain();
-    a.still = still && a.time + still; a.stillN = 0; if (still) this.countStill();
+    a.still = still && a.time + still; a.clear = a.time + still + UNDER_WAY; a.stillN = 0; this.fx.mark?.('putBack', still); if (still) this.countStill();
     return true;
   }
   /** The seconds the car still stands, on the screen. */
@@ -297,7 +304,7 @@ export class EventRunner {
     this.tau = 0; H.length = 0;
     return end;
   }
-  dragLane(dir: -1 | 1): void { const a = this.active; if (!a || a.type !== 'drag' || a.state !== 'race') return; a.drag.lane = clamp(a.drag.lane + dir, 0, 3); }
+  dragLane(dir: -1 | 1): void { const a = this.active; if (!a || a.type !== 'drag' || a.state !== 'race') return; a.drag.lane = clamp(a.drag.lane + dir, 0, 3); this.fx.mark?.('lane', dir); }
 
   /** One physics step of the event. `behind`: how long before now the step ended (s): a challenge's clock is the room's, read at the step's own time. */
   update(dt: number, behind = 0): void {
@@ -339,18 +346,20 @@ export class EventRunner {
     if (a.goIn <= 0) { a.state = 'race'; a.time = 0; a.lit = 0; for (const r of a.racers) r.hold = false; this.placeCpMark(); fx.mark?.('go', 0); fx.sfx('go'); }
   }
   /** How far along the route the car is, whatever gates it took: the nearest point within REACH of where it was; for a car off that road and on a
-   *  later piece of it, the point there (Harbour's hairpin has no wall inside). The gates say what of it counts. */
+   *  later piece of it, the point there (Harbour's hairpin has no wall inside). The gates say what of it counts. `off`: how far from the road's middle that is. */
+  private off = 0;
   private along(dt: number): number {
-    const a = this.active!, { x, z, u } = this.PV, half = a.gates[0].half, q = routeProgress(a.route, x, z, a.pS + u * dt, REACH); if (q.d <= half) return q.s;
-    const on = routeProgress(a.route, x, z, a.pS + REACH + ACROSS / 2, ACROSS / 2); return on.d < half ? on.s : q.s;
+    const a = this.active!, { x, z, u } = this.PV, half = a.gates[0].half, q = routeProgress(a.route, x, z, a.pS + u * dt, REACH); this.off = q.d; if (q.d <= half) return q.s;
+    const on = routeProgress(a.route, x, z, a.pS + REACH + ACROSS / 2, ACROSS / 2); if (on.d >= half) return q.s; this.off = on.d; return on.s;
   }
   /** `end`: when the player crossed the finish, if they did in this step. The others are moved up to the same instant first, so a photo finish is in crossing order. */
   private updateRace(dt: number, end: number | null): void {
     const a = this.active!, fx = this.fx;
     // progress never runs past a gate that has not been crossed: sectors, standings and R all stay behind it. A place read across a gap beyond one moves
-    // nothing: a short cut over the grass leaves it where the road was left, and R puts the car there and not at the gate
-    const next = end != null ? a.target : this.gateS(), raw = this.along(dt);
+    // nothing. R goes back to where the road was left: over the grass to another piece of it is no way on until the car is on the tarmac there
+    const next = end != null ? a.target : this.gateS(), raw = this.along(dt), half = a.gates[0].half;
     if (raw <= next || raw - a.pS <= REACH) a.pS = Math.min(raw, next - HOLD);
+    if (raw <= next && this.off <= half && (raw - a.keptS < LEAP || this.off <= half - GATE_OVER_M)) a.keptS = a.pS;
     this.sx = raw;
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;

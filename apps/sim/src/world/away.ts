@@ -5,4 +5,7 @@
    not load (LOAD_TIMEOUT_MS, race.ts) and is shorter than the 45 s after which the server drops a silent connection, so the rule
    decides and not the network. Only time hidden counts: a page that is busy (a circuit loading) stops for seconds too. */
 export const REJOIN_S = 3, WITHDRAW_S = 30;
+/** What becomes of a drive as its page is hidden. `people`: a race of people is on, or its circuit is loading: it runs on, and the driver's time away counts. Everything else on the Strip waits
+ *  for its driver with the pause card up: a race against the computer, an outrun, a drive in between; not where another card is up already (`results`; `held`: the map, the race menu, the Garage). */
+export const onHide = (o: { people: boolean; strip: boolean; results: boolean; held: boolean }): 'count' | 'pause' | null => (o.people ? 'count' : o.strip && !o.results && !o.held ? 'pause' : null);
 export const afterAway = (s: number): 'drive' | 'rejoin' | 'withdraw' => (s > WITHDRAW_S ? 'withdraw' : s > REJOIN_S ? 'rejoin' : 'drive');

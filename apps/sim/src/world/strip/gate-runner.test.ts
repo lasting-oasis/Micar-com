@@ -109,10 +109,14 @@ describe('gates in a race', () => {
   });
   it('R lands short of the next gate and never crosses it', () => {
     const { r, a } = racing(synthetic());
-    drive(r, t => [t > 2 ? 25 : 12.5 * t, 50 * t], 60, 8.2, 50);                                           // beside the gate, 10 m past it
+    drive(r, t => [50 * t > 397 ? 25 : 0, 50 * t], 60, 8.2, 50);                                           // beside the gate, 10 m past it
     r.putBack(); expect([r.PV.x, r.PV.z]).toEqual([0, 395]); r.input(NO_INPUT, STEP); r.postStep(STEP); r.update(STEP);
     expect(a.pCp).toBe(1); expect(a.state).toBe('race');
     drive(r, t => [0, 395 + 20 * t], 60, 1, 20); expect(a.pCp).toBe(2);                                    // it counts once driven over
+  });
+  it('R puts the car where it left the road; along the wall beside it that place moves on, over the grass it does not', () => {
+    const past = (x: number) => { const { r } = racing(synthetic()); drive(r, t => [50 * t > 100 ? x : 0, 50 * t], 60, 5, 50); r.putBack(); return r.active!.pS; };
+    expect(past(9)).toBeCloseTo(250, 0); expect(past(25)).toBeCloseTo(100, 0);
   });
   it('the wrong way is said while the car goes it, and no longer once it has turned round', () => {
     const { r, a, log } = racing(synthetic()), says = () => log.banners.at(-1); let z = 0;

@@ -46,11 +46,13 @@ export class LabWorld {
   doneAt = 0;
   /** what drives; default: nobody */
   hands: Hands = () => NO_INPUT;
+  /** the drift switch, and what is in the tank (0..100; nothing is burnt) */
+  drift: boolean; tank = 100;
   private readonly opts: DriveOpts;
   private rec: Recorder | null = null;
 
   constructor(readonly o: WorldOpts = {}) {
-    seedWorld(o.seed ?? 1);
+    seedWorld(o.seed ?? 1); this.drift = !!o.drift;
     const ev = o.event ? eventOf(o.event) : null, track = ev ? trackLoaded(trackOfEvent(ev.id)) : null;
     if (ev && !track) throw new Error(`load the track of ${ev.id} first`);
     this.zone = track ? { kind: 'track', track } : { kind: 'hub' }; setWallZone(zoneWalls(this.zone));
@@ -61,14 +63,14 @@ export class LabWorld {
       params: () => this.D.V.P, roads: () => zoneRoads(this.zone), hub: () => this.zone.kind === 'hub', entered: () => true,
       onResults: r => { this.results.push(r); this.doneAt = this.D.ticks; this.rec?.note('race', 'results', r.pos, r.failed ?? undefined); },
     });
-    this.opts = { drift: !!o.drift, fuel: () => 100, burn: () => {}, ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, !!o.drift); return this.S.drive.map(I, dt); } };
+    this.opts = { drift: this.drift, fuel: () => this.tank, burn: () => {}, ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, this.opts.drift, this.tank <= 0); return this.S.drive.map(I, dt); } };
     if (ev) { this.S.runner.start(ev, { slot: o.grid, round: o.round, falseStart: o.falseStart }); if (o.rivals === false) for (const A of this.S.runner.active!.racers) { A.parked = true; A.x = A.z = -1e4; } }
     else for (let i = 0; i < (o.traffic ?? 14); i++) { const A = makeAI({ kind: 'traffic', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); setWander(A, hubPoint()); this.S.ais.push(A); }
   }
 
   /** Real time for `seconds`, in frames this long (or as long as `frame(i)` says); until `stop` if given. */
   play(seconds: number, frame: number | ((i: number) => number) = STEP, stop?: (w: LabWorld) => boolean): this {
-    for (let i = 0, t = 0; t < seconds - 1e-9 && !stop?.(this); i++) { const dt = typeof frame === 'number' ? frame : frame(i); this.D.stepFrame(dt, NO_INPUT, this.opts); t += dt; }
+    for (let i = 0, t = 0; t < seconds - 1e-9 && !stop?.(this); i++) { const dt = typeof frame === 'number' ? frame : frame(i); this.opts.drift = this.drift; this.D.stepFrame(dt, NO_INPUT, this.opts); t += dt; }
     return this;
   }
   /** Until the event's results are in, or `seconds` have gone. */
