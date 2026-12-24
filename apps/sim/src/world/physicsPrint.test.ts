@@ -20,7 +20,7 @@ const SCRIPT: { t: number; drift?: boolean; on?: SurfaceId; meets?: 'wall' | 'ca
   { t: 7, I: { fwd: 1 } }, { t: 1.2, I: { fwd: .5, steer: .6 } }, { t: 1.2, I: { fwd: 1, steer: -1 } }, { t: 1, I: { back: .5, steer: .4 } }, { t: 1, I: { fwd: 1, nos: true } }, { t: 1.5, I: {} },
   { t: 1.2, drift: true, I: { fwd: 1, steer: 1 } }, { t: .5, drift: true, I: { steer: -.8, hb: true } }, { t: 1.5, drift: true, I: { fwd: .35, steer: -.5 } }, { t: .4, I: { hb: true, steer: 1 } },
   { t: 1, I: { fwd: 1, manual: true, shiftDn: true } }, { t: 2.2, I: { fwd: 1, manual: true, shiftUp: true } }, { t: 3.5, I: { back: 1 } }, { t: 1.2, I: { back: 1, steer: .7 } }, { t: 1.2, I: { fwd: 1, steer: -.3 } },
-  { t: 2.5, I: { hb: true } }, { t: .5, drift: true, I: { fwd: 1, steer: .8 } }, { t: .5, drift: true, I: { fwd: 1, steer: -.8 } }, // off the line with the drift switch on
+  { t: 2.5, I: { hb: true } }, { t: .7, I: { fwd: 1, back: .1 } }, { t: 1.5, I: { hb: true } }, { t: .5, drift: true, I: { fwd: 1, steer: .8 } }, { t: .5, drift: true, I: { fwd: 1, steer: -.8 } }, // off the line with both pedals down, and with the drift switch on
   { t: 1.2, on: 'kerb', I: { fwd: 1, steer: .5 } }, { t: 1.2, on: 'grass', I: { fwd: 1, steer: -.5 } }, { t: 1.2, on: 'gravel', I: { fwd: .6, steer: .5 } }, { t: 1, on: 'grass', I: { back: 1 } }, { t: 2, I: { fwd: 1 } }, { t: 1.5, meets: 'wall', I: { fwd: 1, steer: .4 } }, { t: 1.5, meets: 'car', I: { fwd: 1 } },
 ];
 function drive(): { out: number[]; met: number } {
@@ -41,7 +41,7 @@ function drive(): { out: number[]; met: number } {
 }
 const code = (v: string) => hashString(v).toString(36);
 /** the files a lap time comes from, without comments and spaces */
-const SOURCES = ['physics.ts', 'driver.ts', 'contact.ts', 'surface.ts'], SOURCE_PRINT = '1fz6mmy';
+const SOURCES = ['physics.ts', 'driver.ts', 'contact.ts', 'surface.ts'], SOURCE_PRINT = '1t26382';
 const source = () => code(SOURCES.map(f => readFileSync(path.resolve(process.cwd(), 'src/world', f), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`])\/\/[^\n]*/g, '$1').replace(/\s+/g, '')).join('|'));
 
 describe('the car physics', () => {

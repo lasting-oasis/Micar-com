@@ -3,21 +3,22 @@
    engine torque curve → gearbox → wheels, turbo spool, nitrous bottle, hand brake, counter-steer assist.
    Changed since: the nitrous is paid for by the second (engineStep); a car put back on the road is told apart from one at
    the start of a run (resetVehicle, startVehicle); an electric car has a motor and one gear (motorStep); a car may have a
-   speed limiter (Params.vmax); the drift switch gives a car its other drive only once it slides (stepVehicle); and grip and
-   drag follow what each axle stands on (Vehicle.ground, surface.ts). A car with none of these, on asphalt and with the
-   switch off, drives as it always did, to the last bit (physicsSame.test.ts). */
+   speed limiter (Params.vmax); the drift switch gives a car its other drive only once it slides (stepVehicle); grip and
+   drag follow what each axle stands on (Vehicle.ground, surface.ts); and a car may hold the road better for pulling away and
+   for stopping than in a corner (VehicleSpec.launch, .stop), the second by its brakes too (carParams). A car with none of
+   these, on asphalt and with the switch off, drives as it always did, to the last bit (physicsSame.test.ts). */
 import { HULL_BOX, type Hull } from './contact';
 import type { Ground, Wheels } from './surface';
 
 /** The rules a time was driven under. It changes whenever a car would drive a different time with the same presses, so that a best time or a
  *  recording is only ever put beside one made under the same rules. 'classic-1': everything before the nitrous was paid for by the second.
- *  'classic-2' adds that, the limiters, the later drift split, real contact, the ground under the wheels, motors and the vehicle records. */
+ *  'classic-2' adds that, the limiters, the later drift split, real contact, the ground under the wheels, motors, the vehicle records and brakes that shorten a stop. */
 export const PHYSICS_VERSION = 'classic-2';
 
 export type Drive = 'FWD' | 'RWD' | 'AWD';
 export type VehicleSpec = { id: string; name: string; drive: Drive; mass: number; a: number; b: number; h: number; cd: number; area: number; redline: number; r: number; fin: number; gears: number[]; tq: [number, number][]; gripMul?: number;
   /** the speed its limiter holds it to (m/s) */ vmax?: number;
-  /** how much more grip its tyres have for pulling, and for stopping, than for cornering (none: 1): what a listed 0-60 and a listed 60-0 are met with (fit.ts). Gone once it slides. */ launch?: number; stop?: number;
+  /** how much more grip its tyres have for pulling, and for stopping, than for cornering (none: 1): what a listed 0-60 and a listed 60-0 are met with (fit.ts). Gone once it slides, and the second on loose ground. */ launch?: number; stop?: number;
   /** an electric car: `tq` is not read, `gears` and `fin` are its one reduction */ motor?: Motor;
   /** its size to walls and other cars (hull.ts); none: HULL_BOX */ hull?: Hull };
 /** An electric car's motor (or motors, as one): its most torque (N m) and power (kW), its top speed, and what lifting the pedal gives back: at most
@@ -195,6 +196,8 @@ function hydStep(V: Vehicle, I: Input, dt: number): void {
   const sp = (x: number, v: number, t: number): [number, number] => { v += (k * (t - x) - c * v) * dt; x += v * dt; return [x, v]; };
   [H.f, H.vf] = sp(H.f, H.vf, tf * .3); [H.r, H.vr] = sp(H.r, H.vr, tr * .3); [H.l, H.vl] = sp(H.l, H.vl, tl * .25);
 }
+/** Ground with this much grip or less gives way under the tyre: there nothing stops a car shorter than its plain grip does (grass and gravel, surface.ts). */
+const LOOSE = .55;
 export function stepVehicle(V: Vehicle, I: Input, dt: number, drift: boolean): void {
   const P = V.P, m = P.mass;
   const brk = engineStep(V, I, dt);
@@ -218,7 +221,9 @@ export function stepVehicle(V: Vehicle, I: Input, dt: number, drift: boolean): v
   const Fb = brk * m * G9 * P.brakeMu * 1.1;
   Fxf -= Fb * P.bias * dirU; Fxr -= Fb * (1 - P.bias) * dirU;
   if (I.hb) { Fxr = -dirU * muR * Fzr * 1.2; V.hand = true; } else V.hand = false;
-  const capF = muF * Fzf, capR = muR * Fzr, pull = 1 + ((I.hb ? 1 : brk > 0 ? P.stop : V.thr > 0 ? P.launch : 1) - 1) * (1 - slip), pullF = capF * pull, pullR = capR * pull;
+  // What an axle holds along the car over what it holds across it, by what it is doing and not by which pedal is down (a finger resting on the brake would launch a car on the tyres it stops on): it pushes the car on, or holds it back.
+  const way = dirU || Math.sign(V.Fdrive), along = (F: number, g: number): number => 1 + ((I.hb ? 1 : brk > 0 && F * way <= 0 ? 1 + (P.stop - 1) * clamp((g - LOOSE) / (1 - LOOSE), 0, 1) : V.thr > 0 ? P.launch : 1) - 1) * (1 - slip);
+  const capF = muF * Fzf, capR = muR * Fzr, pullF = capF * along(Fxf, G.f), pullR = capR * along(Fxr, G.r);
   let spinF = 0, spinR = 0;
   if (Math.abs(Fxf) > pullF) { Fxf = Math.sign(Fxf) * pullF * .92; spinF = 1; }
   if (Math.abs(Fxr) > pullR) { Fxr = Math.sign(Fxr) * pullR * .92; spinR = 1; }

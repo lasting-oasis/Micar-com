@@ -140,8 +140,12 @@ describe('what the Garage says a car does', () => {
   it('promises shorter stops with every tier of the brakes, in the slip as in the part\'s own text and its bar', () => {
     for (const car of [{ make: 'BMW', model: '3 Series', bodyStyle: 'sedan' }, { make: 'Tezla', model: 'Modell 3', bodyStyle: 'sedan', year: 2024 }, { make: 'Ford', model: 'F-150', bodyStyle: 'truck' }]) {
       const g = model({ spec: specFor(car), stage: 5 }); g.enterPath(['perf', 'perf.brakes']); expect(g.slipRows().every(r => r.better === 0)).toBe(true);
-      for (const tier of [1, 2, 3]) { g.select(tier); const s = g.slipRows().find(r => r.k === 'slip.stop60')!; expect(g.desc()).toContain('Shorter stops'); expect(s.better, `${car.model} ${tier}: ${s.now} to ${s.next}`).toBe(1); }
+      for (const tier of [1, 2, 3]) { g.select(tier); const s = g.slipRows().find(r => r.k === 'slip.stop60')!; expect(g.desc()).toBe('Shorter stops.'); expect(s.better, `${car.model} ${tier}: ${s.now} to ${s.next}`).toBe(1); }
     }
+  });
+  it('says that the slip counts no nitrous wherever a bottle is looked at: on the kits\' own page, and beside the dyno\'s slider for it', () => {
+    const g = model({ stage: 5 }); g.enterPath(['perf', 'perf.nos']); expect(g.onBottle()).toBe(true); g.back(); expect(g.onBottle()).toBe(false);
+    g.enterPath(['dyno']); const at = g.rowIds().indexOf('nitrous'); expect(at).toBeGreaterThan(0); g.select(at); g.adjust(1); expect(g.onBottle()).toBe(true); expect(g.slipRows().every(r => r.better === 0)).toBe(true); g.select(at + 1); expect(g.onBottle()).toBe(false);
   });
   it('calls the first paint the car\'s own, shows it in that colour, and sells silver like the others', () => {
     const g = model({ money: 1e6 }), row = (v: string) => g.rows()[g.rowIds().indexOf(v)];

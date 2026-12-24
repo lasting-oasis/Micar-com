@@ -12,8 +12,8 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { soundFactsFor } from '../../sound/carSound';
-import { PHYSICS_VERSION } from '../physics';
 import { EVENTS } from '../data';
+import { PHYSICS } from '../rules';
 import { TRACKS, routeFor } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { routeVersion } from '../strip/routes';
@@ -31,7 +31,7 @@ async function suites(names: string[], full: boolean, out: string): Promise<numb
   const all = readdirSync(path.join(here, 'suites')).filter(f => f.endsWith('.ts')).map(f => f.slice(0, -3)).sort(), run = names.length ? names : all;
   for (const n of run) if (!all.includes(n)) { console.error(`no suite '${n}'; there are: ${all.join(', ')}`); return 2; }
   mkdirSync(out, { recursive: true });
-  const head = { build: build(), physics: PHYSICS_VERSION, node: process.version, full, at: new Date().toISOString(), routes: Object.fromEntries(EVENTS.map(e => [e.id, routeVersion(routeFor(e.id))])) };
+  const head = { build: build(), physics: PHYSICS, node: process.version, full, at: new Date().toISOString(), routes: Object.fromEntries(EVENTS.map(e => [e.id, routeVersion(routeFor(e.id))])) };
   const md = [`# Driving lab`, '', `Build ${head.build}, physics ${head.physics}, node ${head.node}, ${full ? 'full' : 'short'} form, ${head.at}.`, '']; const sums: unknown[] = []; let failed = 0;
   for (const n of run) {
     const { suite } = await import(pathOf(n)) as { suite: Suite }, t0 = performance.now(), r = suite.run(full), s = (performance.now() - t0) / 1000;
@@ -46,7 +46,7 @@ const pathOf = (n: string): string => './suites/' + n + '.ts';
 
 function replay(file: string): number {
   const t = readTrace(readFileSync(file, 'utf8')), h = t.header, steps = t.blocks.reduce((a, b) => a + b.n, 0);
-  console.log(`${h.test}: ${h.car.name}, ${h.event ?? 'free driving'}, ${(steps / h.hz).toFixed(1)} s, build ${h.build || 'unknown'}, physics ${h.physics}${h.physics === PHYSICS_VERSION ? '' : ` (this build: ${PHYSICS_VERSION})`}`);
+  console.log(`${h.test}: ${h.car.name}, ${h.event ?? 'free driving'}, ${(steps / h.hz).toFixed(1)} s, build ${h.build || 'unknown'}, physics ${h.physics}${h.physics === PHYSICS ? '' : ` (this build: ${PHYSICS})`}`);
   if (h.event) { const now = routeVersion(routeFor(h.event)); if (h.route && h.route !== now) console.log(`  its route was ${h.route}; here it is ${now}`); }
   const say = (what: string, d: ReturnType<typeof redrive>) => { console.log(d.first ? `  ${what}: differs from step ${d.first.tick} (${d.first.what} was ${d.first.was}, is ${d.first.now}); at most ${d.gap.toFixed(2)} m apart (step ${d.gapAt}), ${d.speed.toFixed(2)} m/s, ${d.turn.toFixed(3)} rad` : `  ${what}: the same on all ${d.steps} steps${d.exact ? '' : ', but for rounding (it was recorded in another JavaScript engine)'}`); return d.first ? 1 : 0; };
   let bad = 0; const event = EVENTS.find(e => e.id === h.event), why = whyNot(t);

@@ -2,7 +2,8 @@ import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { STOCK_CFG, TUNE_DEF, FLEET_SPECS } from '../data';
 import { STEP } from '../driver';
-import { NO_INPUT, carParams } from '../physics';
+import { NO_INPUT, PHYSICS_VERSION, carParams } from '../physics';
+import { PHYSICS, PHYSICS_PRINT } from '../rules';
 import { seedWorld } from '../random';
 import { soundFactsFor } from '../../sound/carSound';
 import { TRACKS } from '../strip/district';
@@ -18,7 +19,7 @@ const recorded = (event = 'mountain_sprint', seconds = 30, o: { seed?: number; r
 
 describe('a recording of a drive', () => {
   it('has every step, what was asked for and what the car had, and comes back from a file to the last digit', () => {
-    const { w, json } = recorded(), t = readTrace(json); expect(t.header).toMatchObject({ test: 'test', event: 'mountain_sprint', seed: 5, physics: 'classic-2', hz: 120, people: 0 });
+    const { w, json } = recorded(), t = readTrace(json); expect(t.header).toMatchObject({ test: 'test', event: 'mountain_sprint', seed: 5, physics: PHYSICS, hz: 120, people: 0 }); expect(PHYSICS).toBe(`${PHYSICS_VERSION}-${PHYSICS_PRINT}`); // (its print too: a change to the cars between two releases says so)
     expect(t.blocks.reduce((a, b) => a + b.n, 0)).toBe(w.D.ticks); expect(w.D.ticks).toBe(3600);
     const last = t.blocks[t.blocks.length - 1]; for (const c of ['x', 'z', 'h', 'u', 'rpm', 'nos'] as const) expect(cell(last, last.n - 1, c)).toBe(w.D.V[c]);
     // on the grid the driver is steering for its line already (asked for) and the race holds the wheel straight (what the car had), in a block of its own

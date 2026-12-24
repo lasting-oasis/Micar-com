@@ -3,7 +3,8 @@
    when asked for (`__micar.record()` in the browser, the lab in node), holds the last two minutes, stays on the machine, and has the
    car, its set-up and the controls in it: nothing about who drove, no messages and no account. */
 import { STEP, type DriveTrace } from '../driver';
-import { PHYSICS_VERSION, copyState, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
+import { copyState, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
+import { PHYSICS } from '../rules';
 
 export const TRACE_VERSION = 1;
 export type TraceHeader = {
@@ -11,6 +12,7 @@ export type TraceHeader = {
   test: string;
   /** the commit or build that made it, when known */
   build: string;
+  /** the rules it was driven under (rules.ts): the version of the car physics, and its print, which any change to a car's driving changes */
   physics: string; hz: number;
   /** the event, its route's version (routeVersion) and the seed the Strip ran on; null: free driving */
   event: string | null; route: string | null; seed: number | null; stage: number;
@@ -101,7 +103,7 @@ export class Recorder implements DriveTrace {
 }
 
 export function headerOf(o: { test: string; car: VehicleSpec; perf: PerfCfg; tune: Tune } & Partial<TraceHeader>): TraceHeader {
-  return { build: '', physics: PHYSICS_VERSION, hz: Math.round(1 / STEP), event: null, route: null, seed: null, stage: 1, people: 0, drift: false, manual: false, device: 'lab', ...o };
+  return { build: '', physics: PHYSICS, hz: Math.round(1 / STEP), event: null, route: null, seed: null, stage: 1, people: 0, drift: false, manual: false, device: 'lab', ...o };
 }
 /** A recording read back from a file; throws when it is not one, or is another version's. */
 export function readTrace(json: string): Trace {

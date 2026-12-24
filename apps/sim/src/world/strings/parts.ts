@@ -51,7 +51,7 @@ export const PART_WORDS: Readonly<Record<string, string>> = {
   'Quicker shifts, less drivetrain loss.': 'Cambios más rápidos y menos pérdida en la transmisión.',
   'Sharper turn-in, more composure.': 'Entra mejor en la curva y se mueve menos.',
   'More grip for cornering, braking and launches.': 'Más agarre en curvas, frenadas y salidas.',
-  'Shorter stops, steadier under braking.': 'Frena en menos distancia y con más estabilidad.',
+  'Shorter stops.': 'Frena en menos distancia.',
   'Lighter car: faster everywhere.': 'Un auto más ligero es más rápido en todo.',
 
   // the dyno's sliders

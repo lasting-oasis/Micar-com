@@ -164,7 +164,7 @@ export class GarageModel {
 
   title(): string { const t = this.top(); return t.cat ? this.catName(t.cat) : this.word(MENU[t.id!].n); }
   /** A bottle is being looked at: the slip, which counts none, has to say so. */
-  onBottle(): boolean { return this.top().cat === 'perf.nos'; }
+  onBottle(): boolean { const t = this.top(); return t.cat === 'perf.nos' || this.kind() === 'dyno' && this.tunes()[t.sel]?.k === 'nitrous'; }
   crumb(): string { return [this.word('Garage'), ...this.state.stack.slice(1, -1).map(s => s.cat ? this.catName(s.cat) : this.word(MENU[s.id!].n))].join('  ›  '); }
 
   private catLabel(k: string): string { const v = getV(this.cur().cfg, k); const it = CATS[k].items.find(i => i.v === v); return it ? this.word(it.n, k) : ''; }

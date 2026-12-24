@@ -4,7 +4,11 @@ import { STEP } from './driver';
 import { baselines, stock } from './lab/cars';
 import { NO_INPUT, carParams, makeVehicle, motorTorque, simStats, stepVehicle, torqueAt, type Input, type Motor, type Params, type PerfCfg, type Vehicle, type VehicleSpec } from './physics';
 import { SURFACES, type SurfaceId } from './surface';
+import { RECORDS, recordSpec, type RecordFit } from './vehicleRecords';
+import table from './vehicles.json';
 
+/** the researched cars as the game has them */
+const researched = () => RECORDS.map(r => ({ name: r.id, spec: recordSpec(r, (table.records as unknown as Record<string, { fit: RecordFit }>)[r.id].fit) }));
 const MPH = .44704, QUARTER = 402.336, DEG = 180 / Math.PI, FLAT = { ...NO_INPUT, fwd: 1 };
 /** A standing start: the time to 60 mph and over a quarter mile. `steer`: the wheel, by the time. */
 function run(P: Params, drift = false, steer: (t: number) => number = () => 0): { t60: number; quarter: number } {
@@ -55,8 +59,23 @@ describe('the drift switch', () => {
   it('still lets a rear-drive car hold a slide', () => { const P = stock(FLEET_SPECS.ronin); expect(slid(P, .6)).toBeGreaterThan(1.5); expect(slid(P, 1)).toBeGreaterThan(1.5); });
 });
 
+describe('both pedals at once', () => {
+  it('a touch of the brake at full throttle takes a little off the launch, and never adds to it: the tyres that pull are not held to the road by the brakes', () => {
+    const gone = (P: Params, back: number): number => { const V = makeVehicle(P); for (let i = 0; i < 3 / STEP; i++) stepVehicle(V, { ...FLAT, back }, STEP, false); return V.odo; }, further: string[] = [];
+    for (const c of [...baselines(), ...researched()]) for (const brakes of [0, 3] as const) { const P = stock(c.spec, { ...STOCK_CFG.perf, brakes }), plain = gone(P, 0); for (const touch of [.051, .1, .2, .4]) if (gone(P, touch) > plain) further.push(`${c.name} ${brakes} ${touch}`); }
+    expect(further).toEqual([]);
+  });
+});
+
 describe('what the wheels stand on', () => {
   const on = (V: Vehicle, s: SurfaceId): void => { V.on.fill(s); const S = SURFACES[s]; V.ground.f = V.ground.r = S.grip; V.ground.drag = S.drag; };
+  it('a car that stops shorter than its corners would say does so on the hard ground: grass and gravel give way under any tyre, and any brakes', () => {
+    for (const c of researched().filter(c => c.spec.stop! > 1)) {
+      const P = stock(c.spec), better = stock(c.spec, { ...STOCK_CFG.perf, brakes: 3 }), plain = (Q: Params): Params => ({ ...Q, stop: 1 });
+      for (const s of ['grass', 'gravel'] as const) for (const Q of [P, better]) expect(stop(Q, s), `${c.name} ${s}`).toBeCloseTo(stop(plain(Q), s), 9);
+      for (const s of ['asphalt', 'kerb'] as const) expect(1 - stop(P, s) / stop(plain(P), s), `${c.name} ${s}`).toBeGreaterThan(.05);
+    }
+  });
   const stop = (P: Params, s: SurfaceId): number => { const V = makeVehicle(P); on(V, s); V.u = V.vz = 60 * MPH; V.gear = P.gears.length; for (let i = 0; i < 20 / STEP && V.u > 0; i++) stepVehicle(V, { ...NO_INPUT, back: V.u > 1 ? 1 : .2 }, STEP, false); return V.odo; };
   it('a car stops longer the less a surface grips, and every car leaves every surface under its own power and reverses off it', () => {
     for (const c of baselines()) {

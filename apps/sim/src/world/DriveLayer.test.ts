@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomView } from './race';
 import { t } from '../i18n';
 import { useGameStore } from '../store';
+import { STOCK_CFG } from './data';
 import { useDriveUi } from './driveUi';
 import { DriveLayer } from './DriveLayer';
 import { goalFoot, messageBox, messageFoot, messageType, type Touch } from './hudLayout';
@@ -59,6 +60,11 @@ describe('what is said in the lobby', () => {
 });
 
 describe('the controls line', () => {
+  it('names the bottle and the gears only for a car that has them', () => {
+    const drive = (car: object, nos: number, ui = {}) => drawn(1366, 625, { driving: true, district: 'strip', gears: true, ...ui }, { drivingCarId: 'c', gameState: { players: { b: { inventory: [{ id: 'c', bodyStyle: 'sedan', year: 2024, ...car }] } } }, strip: { cars: { c: { cfg: { ...STOCK_CFG, perf: { ...STOCK_CFG.perf, nos } } } } } }), says = (car: object, nos: number) => /<div data-help="true"[^>]*>([^<]*)</.exec(drive(car, nos).road)![1], paused = (car: object) => drive(car, 0, { paused: true }).over;
+    const motor = { make: 'Tezla', model: 'Modell 3' }, petrol = { make: 'Toyota', model: 'Camry' }; expect(says(petrol, 1)).toMatch(/nitrous/i); expect(says(petrol, 0)).not.toMatch(/nitrous/i); expect(says(motor, 1)).not.toMatch(/nitrous/i); // (a record from before may hold a tier no motor takes)
+    const up = t('en', 'act.shiftUp'); expect(paused(petrol)).toContain(up); expect(paused(motor)).not.toContain(up);
+  });
   const line = (district: string, ui = {}) => /<div data-help="true" class="([^"]*)" style="([^"]*)">W\/↑ [^<]*<\/div>/.exec(drawn(1366, 625, { driving: true, district, ...ui }).road)!, cls = (district: string) => line(district)[1];
   it('is not cut off in the town, which has nothing else that tells its keys: it takes as many rows as the page needs', () => {
     expect(cls('town')).not.toMatch(/truncate|nowrap/); expect(cls('town')).toMatch(/\bw-max max-w-/); // (without w-max it would have half the page: it starts in its middle)
