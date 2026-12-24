@@ -9,6 +9,7 @@
 // Every table and every row is frozen. Copy a row's figures into a model, never the row object itself: parts change
 // a model in place, and writing to a frozen row throws.
 import type {
+  BrakeGrade,
   AwdKind, BodyClass, DiffKind, DiffModel, Drivetrain, DrivelineModel, EngineLocation, Powertrain, SuspensionGrade,
   TransmissionType, TyreCategory,
 } from './types';
@@ -63,6 +64,8 @@ export type TyreCategoryRow = Readonly<{
   relaxLat: number; relaxLong: number;
   /** Rolling resistance coefficient. */
   rollRes: number;
+  /** Grip over a touring tyre's on a wet road, loose ground and snow; best tread temperature, its spread, C; wear, J (types.ts TyreParams). */
+  wetGrip: number; looseGrip: number; snowGrip: number; tempBest: number; tempSpread: number; wearEnergy: number;
 }>;
 
 /**
@@ -71,19 +74,19 @@ export type TyreCategoryRow = Readonly<{
  */
 export const TYRE_CATEGORY: Readonly<Record<TyreCategory, TyreCategoryRow>> = deepFreeze<Record<TyreCategory, TyreCategoryRow>>({
   // Touring tyre: family cars on it test 0.80 to 0.88 g on a skidpad. 0.23 per degree; rolling resistance 0.007 to 0.010.
-  'all-season': { muY0: 0.92, muY0Min: 0.82, muY0Max: 1.00, muXRatio: 1.08, loadSens: 0.12, slideRatio: 0.80, slideFall: 1.2, cAlphaPerFz: 13, cKappaPerFz: 16, relaxLat: 0.55, relaxLong: 0.20, rollRes: 0.0085 },
+  'all-season': { muY0: 0.92, muY0Min: 0.82, muY0Max: 1.00, muXRatio: 1.08, loadSens: 0.12, slideRatio: 0.80, slideFall: 1.2, cAlphaPerFz: 13, cKappaPerFz: 16, relaxLat: 0.55, relaxLong: 0.20, rollRes: 0.0085, wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 60, tempSpread: 60, wearEnergy: 80e6 },
   // Summer performance tyre: sporty cars on it test 0.88 to 0.98 g. 0.28 per degree.
-  summer: { muY0: 1.02, muY0Min: 0.94, muY0Max: 1.10, muXRatio: 1.10, loadSens: 0.13, slideRatio: 0.82, slideFall: 1.2, cAlphaPerFz: 16, cKappaPerFz: 19, relaxLat: 0.50, relaxLong: 0.18, rollRes: 0.0095 },
+  summer: { muY0: 1.02, muY0Min: 0.94, muY0Max: 1.10, muXRatio: 1.10, loadSens: 0.13, slideRatio: 0.82, slideFall: 1.2, cAlphaPerFz: 16, cKappaPerFz: 19, relaxLat: 0.50, relaxLong: 0.18, rollRes: 0.0095, wetGrip: 1.02, looseGrip: 0.92, snowGrip: 0.65, tempBest: 75, tempSpread: 45, wearEnergy: 60e6 },
   // Max-performance (Pilot Sport 4S class): sports cars on it test 0.95 to 1.08 g. 0.33 per degree.
-  'max-performance': { muY0: 1.12, muY0Min: 1.04, muY0Max: 1.22, muXRatio: 1.12, loadSens: 0.14, slideRatio: 0.83, slideFall: 1.3, cAlphaPerFz: 19, cKappaPerFz: 22, relaxLat: 0.45, relaxLong: 0.16, rollRes: 0.0105 },
+  'max-performance': { muY0: 1.12, muY0Min: 1.04, muY0Max: 1.22, muXRatio: 1.12, loadSens: 0.14, slideRatio: 0.83, slideFall: 1.3, cAlphaPerFz: 19, cKappaPerFz: 22, relaxLat: 0.45, relaxLong: 0.16, rollRes: 0.0105, wetGrip: 1, looseGrip: 0.86, snowGrip: 0.55, tempBest: 80, tempSpread: 40, wearEnergy: 45e6 },
   // Road-legal track tyre (Cup 2, R-compound): 1.05 to 1.2 g in magazine tests. 0.38 per degree.
-  track: { muY0: 1.28, muY0Min: 1.18, muY0Max: 1.40, muXRatio: 1.12, loadSens: 0.15, slideRatio: 0.85, slideFall: 1.5, cAlphaPerFz: 22, cKappaPerFz: 25, relaxLat: 0.40, relaxLong: 0.15, rollRes: 0.012 },
+  track: { muY0: 1.28, muY0Min: 1.18, muY0Max: 1.40, muXRatio: 1.12, loadSens: 0.15, slideRatio: 0.85, slideFall: 1.5, cAlphaPerFz: 22, cKappaPerFz: 25, relaxLat: 0.40, relaxLong: 0.15, rollRes: 0.012, wetGrip: 0.82, looseGrip: 0.75, snowGrip: 0.4, tempBest: 90, tempSpread: 32, wearEnergy: 25e6 },
   // All-terrain: open tread blocks squirm. Trucks on it test 0.70 to 0.80 g. 0.17 per degree; rolling resistance 0.010 to 0.015.
-  'all-terrain': { muY0: 0.80, muY0Min: 0.72, muY0Max: 0.88, muXRatio: 1.05, loadSens: 0.10, slideRatio: 0.80, slideFall: 1.0, cAlphaPerFz: 10, cKappaPerFz: 13, relaxLat: 0.65, relaxLong: 0.25, rollRes: 0.011 },
+  'all-terrain': { muY0: 0.80, muY0Min: 0.72, muY0Max: 0.88, muXRatio: 1.05, loadSens: 0.10, slideRatio: 0.80, slideFall: 1.0, cAlphaPerFz: 10, cKappaPerFz: 13, relaxLat: 0.65, relaxLong: 0.25, rollRes: 0.011, wetGrip: 0.94, looseGrip: 1.18, snowGrip: 1.15, tempBest: 60, tempSpread: 60, wearEnergy: 80e6 },
   // Winter tyre on DRY asphalt: soft siped compound, below an all-terrain. (Snow and ice are surface grip, not this.)
-  winter: { muY0: 0.78, muY0Min: 0.70, muY0Max: 0.86, muXRatio: 1.05, loadSens: 0.10, slideRatio: 0.80, slideFall: 1.0, cAlphaPerFz: 10, cKappaPerFz: 13, relaxLat: 0.65, relaxLong: 0.25, rollRes: 0.011 },
+  winter: { muY0: 0.78, muY0Min: 0.70, muY0Max: 0.86, muXRatio: 1.05, loadSens: 0.10, slideRatio: 0.80, slideFall: 1.0, cAlphaPerFz: 10, cKappaPerFz: 13, relaxLat: 0.65, relaxLong: 0.25, rollRes: 0.011, wetGrip: 1.02, looseGrip: 1.05, snowGrip: 1.5, tempBest: 45, tempSpread: 50, wearEnergy: 50e6 },
   // Drag radial on a prepared, rubbered-in strip: longitudinal friction 1.5 and up is what 1.5 g launches need.
-  drag: { muY0: 1.00, muY0Min: 0.90, muY0Max: 1.10, muXRatio: 1.55, loadSens: 0.10, slideRatio: 0.85, slideFall: 1.0, cAlphaPerFz: 12, cKappaPerFz: 20, relaxLat: 0.60, relaxLong: 0.22, rollRes: 0.014 },
+  drag: { muY0: 1.00, muY0Min: 0.90, muY0Max: 1.10, muXRatio: 1.55, loadSens: 0.10, slideRatio: 0.85, slideFall: 1.0, cAlphaPerFz: 12, cKappaPerFz: 20, relaxLat: 0.60, relaxLong: 0.22, rollRes: 0.014, wetGrip: 0.6, looseGrip: 0.7, snowGrip: 0.4, tempBest: 85, tempSpread: 35, wearEnergy: 12e6 },
 });
 
 /** The grip scales a category allows a calibrated car: its friction range over its starting friction. */
@@ -209,6 +212,17 @@ export const MAX_STEER_DEFAULT = 0.60;
 export const ANTI_DIVE = 0.25;
 /** Anti-squat when not on file: share of the driving pitch moment the rear links take at once (production cars 0.1 to 0.5). */
 export const ANTI_SQUAT = 0.30;
+
+/** Wheel travel up to the bump stop and down to full droop from rest, m: low cars 60 to 80 mm up, family cars 80 to 100, trucks and off-roaders more. */
+export const CLASS_TRAVEL: Readonly<Record<BodyClass, Readonly<{ bump: number; droop: number }>>> = deepFreeze<Record<BodyClass, { bump: number; droop: number }>>({
+  sports: { bump: 0.065, droop: 0.070 }, coupe: { bump: 0.075, droop: 0.085 }, sedan: { bump: 0.085, droop: 0.095 }, hatchback: { bump: 0.080, droop: 0.090 },
+  wagon: { bump: 0.090, droop: 0.100 }, suv: { bump: 0.095, droop: 0.110 }, van: { bump: 0.090, droop: 0.100 }, pickup: { bump: 0.110, droop: 0.120 }, offroad: { bump: 0.125, droop: 0.140 },
+});
+
+/** Where brakes start to fade by grade, C: street pads 350 to 450, performance pads 550 to 650, carbon-ceramic 800 and up. */
+export const FADE_TEMP: Readonly<Record<BrakeGrade, number>> = deepFreeze<Record<BrakeGrade, number>>({ standard: 400, performance: 580, 'carbon-ceramic': 850 });
+/** Heat one disc takes per degree for each N m of torque its brake is built for, J/K: a 330 mm, 10 kg front disc on a 2,300 N m brake is about 5 kJ/K. */
+export const DISC_HEAT_PER_TORQUE = 2.2;
 
 /** Radius of gyration of the sprung mass in roll over the body's width, and in pitch over its length. */
 export const ROLL_GYRATION_PER_WIDTH = 0.36;

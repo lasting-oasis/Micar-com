@@ -170,7 +170,10 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
   }
   const frontDiff = d.layout !== 'RWD' && d.diffFront.kind !== 'open';
   const rearDiff = d.layout !== 'FWD' && d.diffRear.kind !== 'open';
-  const coupled = d.layout === 'AWD' && d.centre.kind === 'coupling' && d.centre.lockTorque > 0;
+  // An electronic coupling opens while ABS works, so that the axles can turn at the speeds their own grip allows; a
+  // part-time transfer case is a lock-up of gears and cannot.
+  const coupled = d.layout === 'AWD' && d.centre.kind === 'coupling' && d.centre.lockTorque > 0
+    && (d.centre.lockTorque === Infinity || !(s.absActive[0] > 0 || s.absActive[1] > 0 || s.absActive[2] > 0 || s.absActive[3] > 0));
   // The coupling's limit as a force at the road (solveCentre works in road speed): its torque at the axle it feeds.
   const centreLimit = coupled ? d.centre.lockTorque / (front > 0.5 ? radius[2] : radius[0]) * h : 0;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
@@ -189,6 +192,16 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
     moved = wider(moved, change(brakeAcc[0], b0)); moved = wider(moved, change(brakeAcc[1], b1));
     moved = wider(moved, change(brakeAcc[2], b2)); moved = wider(moved, change(brakeAcc[3], b3));
     if (!(moved > SETTLED)) break;
+  }
+
+  // An electric motor does what it can of the braking the pedal asks for, and that much goes back to the battery; the
+  // car stops the same. Not while ABS works on the front wheels: real cars hand over to the discs there.
+  if (electric && c.brake > 0 && mode === LOCK && !(s.absActive[0] > 0 || s.absActive[1] > 0)) {
+    let asked = 0;
+    for (let i = 0; i < 4; i++) if (weight[i] > 0) asked += s.wheelBrake[i] * Math.abs(w[i]);
+    const most = engineTorque(e, wE, 1, 1) * wE;
+    const back = asked < most ? asked : most;
+    if (back > 0) s.energyUsed -= back * eta * h;
   }
 
   // 6. Mid-shift the engine is brought to the speed the gear in hand wants (the old one in the first half, the new

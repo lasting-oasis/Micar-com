@@ -17,6 +17,11 @@ export * from './classes';
 export * from './resolve';
 /** The parts catalogue and builds: fitting parts and a setup, what each part did, the Garage's builds as real parts. */
 export * from './parts';
+/** Road surfaces, the ride over bumps and kerbs, heat and wear, and cars that touch or tow each other. */
+export * from './surfaces';
+export { rideHeight, ridePitch, rideRoll, wheelTravel } from './ride';
+export * from './wear';
+export * from './contact';
 /** The bench: acceleration, braking, skidpad, top speed and the dyno. */
 export * from './bench';
 /** Calibration (tyre grip, drag area) and the check against tests. */

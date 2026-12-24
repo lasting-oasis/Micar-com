@@ -112,11 +112,13 @@ export function goldenRun(name: string): number {
  * 1.5 bar at 7,000 rpm), closed-throttle pumping to the overrun's manifold vacuum (35 to 75 kPa), traction control's
  * cut from a share of the pedal to a share of the engine's drive, and the gearbox controller began reading the pedal
  * through a filter, which the hash now folds in, so an automatic no longer hunts when the pedal dips; and set again when
- * ABS began settling wheels under the peak and automatics and CVTs took 2 points more loss (classes.ts).)
+ * ABS began settling wheels under the peak and automatics and CVTs took 2 points more loss (classes.ts); and set again when
+ * ABS began holding the gripping side back on split grip and opening a centre coupling (brakes.ts), and the state took on
+ * the ride, heat, wear and tow.)
  */
 export const GOLDEN: Readonly<Record<string, number>> = {
-  sedan: 336744597,
-  sports: 946339350,
-  coupe: 2554386065,
-  pickup: 41503126,
+  sedan: 111126331,
+  sports: 2787997663,
+  coupe: 3083164110,
+  pickup: 2391599339,
 };

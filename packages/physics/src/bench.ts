@@ -98,6 +98,8 @@ export function copyState(from: VehicleState, to: VehicleState): void {
   to.absActive.set(from.absActive); to.tcsActive = from.tcsActive; to.escActive = from.escActive; to.limiterActive = from.limiterActive;
   to.absHold.set(from.absHold); to.tcsCut = from.tcsCut; to.tcsBrake.set(from.tcsBrake); to.nitrousLeft = from.nitrousLeft;
   to.distance = from.distance; to.energyUsed = from.energyUsed; to.shiftPedal = from.shiftPedal;
+  to.absSplit = from.absSplit; to.ride.set(from.ride); to.draft = from.draft; to.wearRate = from.wearRate;
+  to.tyreTemp.set(from.tyreTemp); to.tyreLife.set(from.tyreLife); to.brakeTemp.set(from.brakeTemp);
 }
 
 /** A bench in progress: one car, one controls record, the substep count every step is cut into. */

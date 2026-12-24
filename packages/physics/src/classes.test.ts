@@ -72,7 +72,7 @@ describe('every member of every union has an entry', () => {
       }
     }
     for (const t of tyreCategories) for (const v of Object.values(TYRE_CATEGORY[t])) { expect(Number.isFinite(v) && v > 0).toBe(true); checked++; }
-    expect(checked).toBe(9 * (14 + 6 + 3) + 7 * 12);
+    expect(checked).toBe(9 * (14 + 6 + 3) + 7 * 18);
   });
 });
 

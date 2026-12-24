@@ -333,7 +333,7 @@ describe('every parameter says how it was reached', () => {
     for (const s of [blank('van'), fullSheet(), tableSheet('pickup', '4WD', TABLE.pickup)]) {
       const { model, basis } = resolveModel(s);
       const keys = parameterKeys(model);
-      expect(keys.length, s.id).toBe(104);
+      expect(keys.length, s.id).toBe(121);
       expect(Object.keys(basis).sort(), s.id).toEqual(keys);
       for (const k of keys) expect(['sourced', 'derived', 'calibrated', 'estimated'], k).toContain(basis[k]);
     }
@@ -344,7 +344,7 @@ describe('every parameter says how it was reached', () => {
       const { basis } = resolveModel(blank(bc));
       const notEstimated = Object.entries(basis).filter(([, b]) => b !== 'estimated').map(([k]) => k);
       expect(notEstimated, bc).toEqual([]);
-      expect(Object.keys(basis).length, bc).toBe(104);
+      expect(Object.keys(basis).length, bc).toBe(121);
     }
   });
 

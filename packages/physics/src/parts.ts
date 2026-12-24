@@ -20,6 +20,7 @@
 // changes is marked 'estimated'. Nothing here runs inside the step, so it may allocate; it keeps to rule 3's
 // arithmetic all the same, so a build resolves to the same bits on every machine.
 import type {
+  TyreParams,
   Basis, Build, ChassisModel, DiffModel, DrivelineModel, EngineAir, EngineModel, FittedPart, PhysicsSheet, Setup,
   TransmissionType, TyreCategory, VehicleModel,
 } from './types';
@@ -160,7 +161,7 @@ const ARB = 1.3;
 /** weight-1/2/3: curb weight -3%, -7%, -12% from the sprung body, the rear a little more: front share +0.3, +0.7, +1.2 points. */
 const WEIGHT = Object.freeze({ share: [0.03, 0.07, 0.12], frontPoints: [0.003, 0.007, 0.012] });
 /** brakes-1/2/3: brake torque capacity x1.15, x1.4, x1.6; the big brake kits weigh 2 and 3 kg more at each front corner. */
-const BRAKES = Object.freeze({ torque: [1.15, 1.4, 1.6], kgPerFrontCorner: [0, 2, 3] });
+const BRAKES = Object.freeze({ fadeTemp: [500, 580, 700], discHeat: [1, 1.3, 1.45], torque: [1.15, 1.4, 1.6], kgPerFrontCorner: [0, 2, 3] });
 /**
  * aero-front-1/2 (splitter): front lift area -0.10, -0.22 m^2 with drag area +0.012, +0.03; aero-rear-1/2 (wing): rear
  * -0.18, -0.40 with +0.03, +0.07. Mass 3 to 8 kg (DESIGN.md's range; the steps are this file's): 3 and 5 kg at the
@@ -680,7 +681,9 @@ function refitTyres(f: Fit, category: TyreCategory, widthAdd: number): void {
   }
   f.category = category; f.gripScale = scale; f.sizeFront = sf; f.sizeRear = sr;
   for (const axle of ['tyreFront', 'tyreRear']) for (const k of ['width', 'fz0', 'muY0', 'cAlpha0', 'fzStiffPeak', 'rollRes']) f.basis[`${axle}.${k}`] = 'estimated';
+  const { fadeTemp } = m.brakes;
   m.brakes = resolveBrakes(f.layout, m.chassis, tyresNow(f), f.basis);
+  m.brakes.fadeTemp = fadeTemp;
   if (f.rollingOnFile) f.chassisDirty = true;
 }
 
@@ -824,8 +827,11 @@ function applyPart(f: Fit, p: PartDef): void {
     case 'brakes':
       m.brakes.maxTorqueFront *= BRAKES.torque[s - 1];
       m.brakes.maxTorqueRear *= BRAKES.torque[s - 1];
+      // Better pads stand more heat; bigger discs take more of it.
+      m.brakes.fadeTemp = Math.max(m.brakes.fadeTemp, BRAKES.fadeTemp[s - 1]);
+      m.brakes.heatFront *= BRAKES.discHeat[s - 1]; m.brakes.heatRear *= BRAKES.discHeat[s - 1];
       if (BRAKES.kgPerFrontCorner[s - 1] > 0) addUnsprungMass(f, 2 * BRAKES.kgPerFrontCorner[s - 1], 0);
-      estimate(f, ['brakes.maxTorqueFront', 'brakes.maxTorqueRear']);
+      estimate(f, ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', 'brakes.fadeTemp', 'brakes.heatFront', 'brakes.heatRear']);
       return;
     case 'aero-front': {
       const a: AeroPart = { lift: AERO.frontLift[s - 1], drag: AERO.frontDrag[s - 1] };
@@ -906,8 +912,10 @@ function fitSetup(f: Fit, setup: Setup, notes: string[] | null): void {
     }
     if (lift !== 0 || fitted !== null) touch(f, 'aero.dragArea');
   }
-  if (isScale(setup.pressureFront) || isScale(setup.pressureRear)) say('tyre pressure: not modelled yet, left as recommended');
-  if (isAmount(setup.camberFront) || isAmount(setup.camberRear)) say('camber: not modelled yet, left as delivered');
+  if (isScale(setup.pressureFront)) { setPressure(m.tyreFront, setup.pressureFront); touchTyre(f, 'tyreFront'); }
+  if (isScale(setup.pressureRear)) { setPressure(m.tyreRear, setup.pressureRear); touchTyre(f, 'tyreRear'); }
+  if (typeof setup.camberFront === 'number' && Number.isFinite(setup.camberFront)) { setCamber(m.tyreFront, setup.camberFront); touchTyre(f, 'tyreFront'); }
+  if (typeof setup.camberRear === 'number' && Number.isFinite(setup.camberRear)) { setCamber(m.tyreRear, setup.camberRear); touchTyre(f, 'tyreRear'); }
 
   applySetup(m, setup, f.basis);
   // applySetup lowers the body and works out the centre of gravity's height; the inertias that move with it are here.
@@ -915,6 +923,41 @@ function fitSetup(f: Fit, setup: Setup, notes: string[] | null): void {
 }
 
 /* ------------------------------------------------------------------ the whole build */
+
+/** Negative camber a car is delivered with, degrees; the most cornering grip comes at CAMBER_BEST and is CAMBER_GAIN more. */
+export const CAMBER_STOCK = 0.8;
+export const CAMBER_BEST = 3.2;
+export const CAMBER_GAIN = 0.04;
+/** Braking and driving grip a degree of camber costs: the patch is pressed on one edge. */
+const CAMBER_LONG_LOSS = 0.012;
+/** Grip lost at a pressure off the recommended one, times the square of the share it is off by (20% off: 2%). */
+const PRESSURE_LOSS = 0.5;
+
+/**
+ * Leans a tyre. A body rolls away from the turn and stands its outer tyres on their outer edge; camber set in brings
+ * them flat again. Too much runs them on the inner edge. Estimates of one road tyre, the same for every car.
+ */
+function setCamber(p: TyreParams, degrees: number): void {
+  const c = degrees < -2 ? -2 : degrees > 6 ? 6 : degrees;
+  const span = CAMBER_BEST - CAMBER_STOCK, off = (c - CAMBER_BEST) / span;
+  const side = 1 + CAMBER_GAIN * (1 - off * off);
+  const along = 1 - CAMBER_LONG_LOSS * (Math.abs(c) - CAMBER_STOCK);
+  p.muY0 *= side;
+  p.muXRatio *= along / side;
+}
+
+/** Sets a tyre's pressure as a multiple of the recommended one: harder is stiffer, quicker and rolls easier, and grips a little less; so does softer. */
+function setPressure(p: TyreParams, multiple: number): void {
+  const k = multiple < 0.6 ? 0.6 : multiple > 1.5 ? 1.5 : multiple;
+  p.muY0 *= 1 - PRESSURE_LOSS * (k - 1) * (k - 1);
+  const stiff = dpow(k, 0.4);
+  p.cAlpha0 *= stiff; p.relaxLat /= stiff; p.relaxLong /= stiff;
+  p.rollRes *= dpow(k, -0.5);
+}
+
+function touchTyre(f: Fit, axle: 'tyreFront' | 'tyreRear'): void {
+  for (const k of ['muY0', 'muXRatio', 'cAlpha0', 'relaxLat', 'relaxLong', 'rollRes']) touch(f, `${axle}.${k}`);
+}
 
 /** What describeBuild says about one part of a build. */
 export type PartReport = {

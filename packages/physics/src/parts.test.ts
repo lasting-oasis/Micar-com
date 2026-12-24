@@ -121,7 +121,9 @@ const PRESSURE: Key = /^engine\.air\.pressureRatio\.\d+$/;
 const REDLINE: Key[] = ['engine.redline', 'engine.limiterBand'];
 const BODY: Key[] = ['chassis.mass', 'chassis.sprungMass', 'chassis.cgHeight', 'chassis.izz', 'chassis.ixx', 'chassis.iyy'];
 const SPLIT: Key[] = ['chassis.a', 'chassis.b'];
-const TYRES: Key[] = [/^tyre(Front|Rear)\./, 'brakes.maxTorqueFront', 'brakes.maxTorqueRear'];
+const TYRES: Key[] = [/^tyre(Front|Rear)\./, 'brakes.maxTorqueFront', 'brakes.maxTorqueRear', 'brakes.heatFront', 'brakes.heatRear'];
+/** What a brake part does for heat (wear.ts). */
+const HEAT = ['brakes.fadeTemp', 'brakes.heatFront', 'brakes.heatRear'];
 
 /** Speed over the stock redline at table point i: the x of section 11's breathing curves. */
 const xOf = (stock: Model, i: number): number => i * stock.engine.dOmega / stock.engine.redline;
@@ -371,9 +373,9 @@ const CASES: PartCase[] = [
   { id: 'weight-1', car: 'sedan', keys: [...BODY, ...SPLIT], amounts: weight(0.03, 0.003) },
   { id: 'weight-2', car: 'sports', keys: [...BODY, ...SPLIT], amounts: weight(0.07, 0.007) },
   { id: 'weight-3', car: 'coupe', keys: [...BODY, ...SPLIT], amounts: weight(0.12, 0.012) },
-  { id: 'brakes-1', car: 'coupe', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear'], amounts: brakes(1.15, 0) },
-  { id: 'brakes-2', car: 'coupe', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', 'chassis.unsprungFront', ...BODY, ...SPLIT], amounts: brakes(1.4, 2) },
-  { id: 'brakes-3', car: 'sedan', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', 'chassis.unsprungFront', ...BODY, ...SPLIT], amounts: brakes(1.6, 3) },
+  { id: 'brakes-1', car: 'coupe', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', ...HEAT], amounts: brakes(1.15, 0) },
+  { id: 'brakes-2', car: 'coupe', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', ...HEAT, 'chassis.unsprungFront', ...BODY, ...SPLIT], amounts: brakes(1.4, 2) },
+  { id: 'brakes-3', car: 'sedan', keys: ['brakes.maxTorqueFront', 'brakes.maxTorqueRear', ...HEAT, 'chassis.unsprungFront', ...BODY, ...SPLIT], amounts: brakes(1.6, 3) },
   { id: 'aero-front-1', car: 'coupe', keys: ['aero.liftAreaFront', 'aero.dragArea', ...BODY, ...SPLIT], amounts: aero('front', -0.10, 0.012, 3) },
   { id: 'aero-front-2', car: 'sports', keys: ['aero.liftAreaFront', 'aero.dragArea', ...BODY, ...SPLIT], amounts: aero('front', -0.22, 0.03, 5) },
   { id: 'aero-rear-1', car: 'coupe', keys: ['aero.liftAreaRear', 'aero.dragArea', ...BODY, ...SPLIT], amounts: aero('rear', -0.18, 0.03, 6) },
@@ -504,8 +506,7 @@ describe('describeBuild says what each part changed, in words and numbers', () =
     const setup = report.setup.join('; ');
     expect(setup).toMatch(/no limited-slip part/);
     expect(setup).toMatch(/no nitrous kit/);
-    expect(setup).toMatch(/tyre pressure: not modelled/);
-    expect(setup).toMatch(/camber: not modelled/);
+    expect(setup).not.toMatch(/tyre pressure|camber/);   // both act now (handling.test.ts)
     expect(report.warnings.join('; ')).toMatch(/past the clutch/);
     expect(describeBuild(proofSheet('sedan'), build(['turbo-kit-3', 'clutch-2'])).warnings).toEqual([]);
   });

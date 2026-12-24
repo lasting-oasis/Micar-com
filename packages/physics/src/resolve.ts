@@ -12,6 +12,7 @@
 // Nothing here runs inside the step, so it may allocate. It still keeps to rule 3's arithmetic (math.ts for anything
 // transcendental), so a sheet resolves to the same bits on every machine.
 import type {
+  BrakeGrade,
   AeroModel, Basis, BodyClass, BrakeModel, Build, ChassisModel, DiffKind, DiffModel, Drivetrain, DrivelineModel,
   EngineKind, EngineLocation, EngineModel, Induction, PhysicsSheet, Powertrain, Setup, Sourced, SystemsModel,
   TransmissionType, TyreCategory, TyreParams, VehicleModel,
@@ -28,7 +29,7 @@ import {
   CLASS_LIMITER, CLASS_LIMITER_PERFORMANCE, CLASS_STEER_RATIO, CLASS_TYRES, CLUTCH_CAPACITY_RATIO, DIFF_DEFAULT,
   DRIVER_MASS, FMEP, FZ_STIFF_PEAK_RATIO, HANDBRAKE_TORQUE, LIMITER_RAISE_BAND, LOADED_RADIUS_RATIO, MAX_STEER_DEFAULT,
   PITCH_GYRATION_PER_LENGTH, REDLINE, ROLL_GYRATION_PER_WIDTH, SINGLE_SPEED_FINAL_DRIVE, SUSPENSION_GRADE,
-  SYSTEMS_STANDARD_FROM, TRAIL0, TRANSMISSION, TYRE_CATEGORY, brakeFrontShare, defaultIdle, defaultRedline,
+  CLASS_TRAVEL, DISC_HEAT_PER_TORQUE, FADE_TEMP, SYSTEMS_STANDARD_FROM, TRAIL0, TRANSMISSION, TYRE_CATEGORY, brakeFrontShare, defaultIdle, defaultRedline,
   drivelineEfficiency, engineInertia, gearRatioAt, peakSpeedShares, tyreGripScaleRange, tyreReferenceLoad,
   weightFrontShare, wheelInertia, wheelMass,
 } from './classes';
@@ -246,6 +247,7 @@ export function tyreParams(size: TyreSize, category: TyreCategory, gripScale: nu
     // A coast-down's A already holds the tyres' rolling loss; counting it twice would slow the car twice.
     rollRes: rollingOnFile ? 0 : t.rollRes,
     trail0: TRAIL0,
+    wetGrip: t.wetGrip, looseGrip: t.looseGrip, snowGrip: t.snowGrip, tempBest: t.tempBest, tempSpread: t.tempSpread, wearEnergy: t.wearEnergy,
   };
 }
 
@@ -286,7 +288,7 @@ export function resolveTyres(sheet: PhysicsSheet, layout: SheetLayout, basis: Re
     basis[`${axle}.muY0`] = gripBasis;
     basis[`${axle}.cAlpha0`] = 'estimated';
     basis[`${axle}.fzStiffPeak`] = 'estimated';
-    for (const k of ['muXRatio', 'loadSens', 'slideRatio', 'slideFall', 'cKappaPerFz', 'relaxLat', 'relaxLong', 'trail0']) basis[`${axle}.${k}`] = 'estimated';
+    for (const k of ['muXRatio', 'loadSens', 'slideRatio', 'slideFall', 'cKappaPerFz', 'relaxLat', 'relaxLong', 'trail0', 'wetGrip', 'looseGrip', 'snowGrip', 'tempBest', 'tempSpread', 'wearEnergy']) basis[`${axle}.${k}`] = 'estimated';
     basis[`${axle}.rollRes`] = rollingOnFile ? 'derived' : 'estimated';
   }
   basis.wheelInertiaFront = 'estimated';
@@ -424,6 +426,7 @@ export function resolveChassis(sheet: PhysicsSheet, layout: SheetLayout, tyres: 
     izz, ixx, iyy,
     springFront, springRear, damperFront, damperRear, arbFront, arbRear,
     rollCentreFront, rollCentreRear, antiDive: ANTI_DIVE, antiSquat: ANTI_SQUAT,
+    bumpTravel: CLASS_TRAVEL[layout.bodyClass].bump, droopTravel: CLASS_TRAVEL[layout.bodyClass].droop,
     maxSteer, steerRatio: ratio !== null ? ratio : CLASS_STEER_RATIO[bc],
   };
 
@@ -441,7 +444,7 @@ export function resolveChassis(sheet: PhysicsSheet, layout: SheetLayout, tyres: 
   basis['chassis.unsprungHeightFront'] = basis['tyreFront.radius'] !== undefined ? basis['tyreFront.radius'] : 'estimated';
   basis['chassis.unsprungHeightRear'] = basis['tyreRear.radius'] !== undefined ? basis['tyreRear.radius'] : 'estimated';
   for (const k of ['izz', 'ixx', 'iyy', 'springFront', 'springRear', 'damperFront', 'damperRear', 'arbFront', 'arbRear',
-    'rollCentreFront', 'rollCentreRear', 'antiDive', 'antiSquat']) basis[`chassis.${k}`] = 'estimated';
+    'rollCentreFront', 'rollCentreRear', 'antiDive', 'antiSquat', 'bumpTravel', 'droopTravel']) basis[`chassis.${k}`] = 'estimated';
   basis['chassis.maxSteer'] = steerBasis;
   basis['chassis.steerRatio'] = ratio !== null ? 'sourced' : 'estimated';
   return chassis;
@@ -948,7 +951,7 @@ export function resolveDriveline(sheet: PhysicsSheet, layout: SheetLayout, input
  * radius, half a wheel. The handbrake: the class tables' torque at each rear wheel. A part that changes the tyre
  * category has to size the brakes again.
  */
-export function resolveBrakes(layout: SheetLayout, chassis: ChassisModel, tyres: ResolvedTyres, basis: Record<string, Basis>, frontShare?: number): BrakeModel {
+export function resolveBrakes(layout: SheetLayout, chassis: ChassisModel, tyres: ResolvedTyres, basis: Record<string, Basis>, frontShare?: number, grade: BrakeGrade = 'standard'): BrakeModel {
   const share = frontShare !== undefined && frontShare >= 0 && frontShare <= 1 ? frontShare : brakeFrontShare(layout.location, layout.drive);
   const stop = idealStop(chassis, tyres);
   let force = BRAKE_SIZING_G * chassis.mass * G;
@@ -957,11 +960,11 @@ export function resolveBrakes(layout: SheetLayout, chassis: ChassisModel, tyres:
   if (hi < 1) force = Math.max(force, BRAKE_AXLE_MARGIN * stop.rear / (1 - hi));
   basis['brakes.maxTorqueFront'] = 'estimated';
   basis['brakes.maxTorqueRear'] = 'estimated';
-  basis['brakes.handbrakeTorque'] = 'estimated';
+  for (const k of ['handbrakeTorque', 'fadeTemp', 'heatFront', 'heatRear']) basis[`brakes.${k}`] = 'estimated';
+  const maxTorqueFront = 0.5 * share * force * tyres.front.radius, maxTorqueRear = 0.5 * (1 - share) * force * tyres.rear.radius;
   return {
-    maxTorqueFront: 0.5 * share * force * tyres.front.radius,
-    maxTorqueRear: 0.5 * (1 - share) * force * tyres.rear.radius,
-    handbrakeTorque: HANDBRAKE_TORQUE,
+    maxTorqueFront, maxTorqueRear, handbrakeTorque: HANDBRAKE_TORQUE,
+    fadeTemp: FADE_TEMP[grade], heatFront: DISC_HEAT_PER_TORQUE * maxTorqueFront, heatRear: DISC_HEAT_PER_TORQUE * maxTorqueRear,
   };
 }
 
@@ -999,6 +1002,9 @@ function touched(basis: Record<string, Basis>, key: string): void {
   basis[key] = derivedBasis(basis[key] !== undefined ? basis[key] : 'estimated');
 }
 
+/** The least travel up to the stops a lowered car keeps, m. */
+const MIN_BUMP_TRAVEL = 0.025;
+
 function goodScale(k: number | undefined): k is number {
   return typeof k === 'number' && Number.isFinite(k) && k > 0 && k !== 1;
 }
@@ -1023,6 +1029,10 @@ export function applySetup(model: VehicleModel, setup: Setup, basis: Record<stri
     const floor = Math.max(c.unsprungHeightFront, c.unsprungHeightRear);
     const hs = Math.max(c.sprungCgHeight - drop, floor);
     c.sprungCgHeight = hs;
+    // The stops stay on the car: what the body comes down by is gone from the travel up and added to the travel down.
+    const by = Math.min(drop, c.bumpTravel - MIN_BUMP_TRAVEL);
+    c.bumpTravel -= by; c.droopTravel = Math.max(c.droopTravel + by, MIN_BUMP_TRAVEL);
+    touched(basis, 'chassis.bumpTravel'); touched(basis, 'chassis.droopTravel');
     c.cgHeight = (c.sprungMass * hs + c.unsprungFront * c.unsprungHeightFront + c.unsprungRear * c.unsprungHeightRear) / c.mass;
     touched(basis, 'chassis.sprungCgHeight');
     touched(basis, 'chassis.cgHeight');
@@ -1062,7 +1072,7 @@ export function resolveStock(sheet: PhysicsSheet): StockCar {
   const engine = resolveEngine(spec, layout);
   const systems = resolveSystems(sheet, layout, chassis, spec, basis);
   const driveline = resolveDriveline(sheet, layout, { engine, chassis, tyres, aero, systems }, basis);
-  const brakes = resolveBrakes(layout, chassis, tyres, basis);
+  const brakes = resolveBrakes(layout, chassis, tyres, basis, undefined, sheet.brakeGrade !== null ? sheet.brakeGrade.value : 'standard');
   basis.nitrous = 'estimated';   // no stock car carries it
 
   const id = sheet.identity;

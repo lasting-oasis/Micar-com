@@ -12,8 +12,9 @@
 // The handbrake is a separate circuit that the unit does not see, so a handbrake turn still locks the rears.
 // Runs inside the step for every wheel: plain arithmetic, nothing allocated.
 import type { Controls, VehicleState } from './types';
-import { dcos, dsin } from './math';
+import { G, dcos, dsin } from './math';
 import { peakSlipRatio } from './tyre';
+import { fade } from './wear';
 
 /** ABS dumps a wheel's pressure while its braking slip is beyond this many peak slips... */
 export const ABS_CUT_SLIP = 1.15;
@@ -47,6 +48,21 @@ export const EBD_MARGIN = 0.15;
 export const EBD_FLOOR = 0.3;
 /** Time constant, s, of the trim: it corrects a bias, not a lock, so it is gentler than a dump. */
 export const EBD_TAU = 0.08;
+/**
+ * Split grip (one side of the car on ice, wet paint or gravel). Left alone, ABS brakes the gripping side fully and the
+ * slippery side hardly at all, and the difference turns the car. Real units hold that back in two ways, and so does this:
+ *  - select low: both rear wheels get the pressure the more slippery one can take, so the rear keeps its side grip;
+ *  - yaw-moment build-up delay: the gripping front wheel starts from the other's pressure and gains on it over this many
+ *    seconds, so that a driver has time to steer against it. (Bosch, Automotive Handbook: "yaw-moment build-up delay".)
+ * Both give up some stopping distance on split grip only. A steered car is let through at once (see splitAllowance).
+ */
+export const SPLIT_BUILD_TIME = 1.2;
+/** Yaw rate toward the gripping side, rad/s, past which a car with a yaw sensor (stability control) stops gaining pressure there. */
+export const SPLIT_YAW_BAND = 0.03;
+/** ...and gives it back in this many seconds per rad/s of yaw beyond the band: 0.1 rad/s over sheds all of it in half a second. */
+export const SPLIT_YAW_GAIN = 0.05;
+/** Difference in pressure between the front wheels that counts as nothing: left and right cycle out of step by this much. */
+export const SPLIT_FLOOR = 0.08;
 // A hold factor this close to 1 is 1: the build is asymptotic and "not acting" must be reachable exactly.
 const HOLD_FULL = 0.999;
 
@@ -55,6 +71,9 @@ function approach(x: number, target: number, h: number, tau: number): number {
   const k = h / tau;
   return (x + target * k) / (1 + k);
 }
+
+/** The share of its force wheel i's brake has left at its disc's heat: all of it unless a race has heat and wear on. */
+function faded(s: VehicleState, i: number): number { return s.wearRate > 0 ? fade(s.model.brakes.fadeTemp, s.brakeTemp[i]) : 1; }
 
 function unit(x: number): number { return x > 0 ? (x < 1 ? x : 1) : 0; }
 
@@ -88,9 +107,10 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
     if (frontSlip < 0) frontSlip = 0;
   }
 
+  if (absOn) splitAllowance(s, pedal, h);
   for (let i = 0; i < 4; i++) {
     const front = i < 2;
-    const pedalTorque = pedal * (front ? b.maxTorqueFront : b.maxTorqueRear);
+    const pedalTorque = pedal * (front ? b.maxTorqueFront : b.maxTorqueRear) * faded(s, i);
     let hold = s.absHold[i];
     const road = absOn ? wheelRoadSpeed(s, i) : 0;
     if (!absOn) {
@@ -114,12 +134,50 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
         else { const aim = hold * ABS_AIM_SLIP * peak / slip; hold = approach(hold, aim < 1 ? aim : 1, h, ABS_AIM_TAU); }
       }
     }
-    if (hold > HOLD_FULL) hold = 1;
-    s.absHold[i] = hold;
+    s.absHold[i] = hold > HOLD_FULL ? 1 : hold;
+  }
+  if (absOn && pedal > 0) { evenOut(s, 0); evenOut(s, 2); }
+  for (let i = 0; i < 4; i++) {
+    const front = i < 2;
+    const pedalTorque = pedal * (front ? b.maxTorqueFront : b.maxTorqueRear) * faded(s, i);
+    const hold = s.absHold[i];
     // The handbrake's own circuit bypasses the unit.
     s.wheelBrake[i] = pedalTorque * hold + (front ? 0 : hand * b.handbrakeTorque);
     s.absActive[i] = hold < 1 && pedalTorque > 0 ? 1 : 0;
   }
+}
+
+/**
+ * How much more of the pedal one wheel of an axle may have than its partner this substep (s.absSplit, 0 to 1). It starts
+ * at nothing when the brakes go on and grows to everything over SPLIT_BUILD_TIME while the wheels differ; a car with a
+ * yaw sensor sheds it again while it is turning toward the side that brakes harder. Steering lets the difference
+ * through at once, in proportion to the sideways acceleration it asks for: in a corner the outer wheels carry more and
+ * must brake more, and a driver already steering against the pull needs no delay.
+ */
+function splitAllowance(s: VehicleState, pedal: number, h: number): void {
+  if (!(pedal > 0) || !(s.u > ABS_MIN_SPEED || s.u < -ABS_MIN_SPEED)) { s.absSplit = 0; return; }
+  const ahead = s.absHold[0] - s.absHold[1];
+  const apart = ahead > SPLIT_FLOOR || ahead < -SPLIT_FLOOR;
+  let allow = s.absSplit;
+  if (!apart && allow === 0) return;
+  // Turning toward the side with the higher pressure (left positive), whichever way the car rolls.
+  const pull = (ahead > 0 ? s.r : -s.r) * (s.u < 0 ? -1 : 1);
+  if (s.model.systems.esc && pull > SPLIT_YAW_BAND) allow -= (pull - SPLIT_YAW_BAND) / SPLIT_YAW_GAIN * h;
+  else allow += h / SPLIT_BUILD_TIME;
+  s.absSplit = unit(allow);
+}
+
+// Holds the wheel of an axle (its left wheel l) that has more of the pedal back to its partner's share plus what the
+// split allows: at the rear nothing beyond what the steering lets through (select low), at the front the allowance.
+function evenOut(s: VehicleState, l: number): void {
+  const r = l + 1, a = s.absHold[l], b = s.absHold[r];
+  const ch = s.model.chassis;
+  const steer = 0.5 * (s.wheelSteer[0] + s.wheelSteer[1]);
+  const asked = s.u * s.u * (steer < 0 ? -steer : steer) / ((ch.a + ch.b) * G);
+  let allow = asked > (l === 0 ? s.absSplit : 0) ? asked : l === 0 ? s.absSplit : 0;
+  allow += SPLIT_FLOOR;
+  if (a > b + allow) s.absHold[l] = b + allow;
+  else if (b > a + allow) s.absHold[r] = a + allow;
 }
 
 // How much slower wheel i turns than the road under it (road: wheelRoadSpeed), as a share of the road speed (0

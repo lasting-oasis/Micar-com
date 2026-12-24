@@ -70,7 +70,7 @@ describe('ABS', () => {
     expect(peakOf(s, 0)).toBeLessThan(0.15);
   });
 
-  it('dumps a front wheel that slips far past the peak within a few substeps, and only that wheel', () => {
+  it('dumps a front wheel that slips far past the peak within a few substeps, and holds its partner back near it (split grip), not the rears', () => {
     const s = rolling(25);
     const c = pedal(1);
     slipWheel(s, 0, 0.3);
@@ -83,7 +83,9 @@ describe('ABS', () => {
     // 0.1 s is over three time constants of 0.03 s: almost all the pressure is out.
     expect(s.wheelBrake[0]).toBeLessThan(0.05 * full(s, 0));
     expect(s.absActive[0]).toBe(1);
-    for (let i = 1; i < 4; i++) { expect(s.wheelBrake[i]).toBeCloseTo(full(s, i), 9); expect(s.absActive[i]).toBe(0); }
+    // The gripping front wheel gains on the dumped one with time: 0.1 s into 1.2 s it has under a quarter of the pedal.
+    expect(s.wheelBrake[1]).toBeLessThan(0.25 * full(s, 1)); expect(s.wheelBrake[1]).toBeGreaterThan(0.1 * full(s, 1));
+    for (let i = 2; i < 4; i++) { expect(s.wheelBrake[i]).toBeCloseTo(full(s, i), 9); expect(s.absActive[i]).toBe(0); }
   });
 
   it('builds the pressure back once the wheel has spun up, more slowly than it let it out, and then stops acting', () => {
@@ -363,6 +365,6 @@ describe('a stop in reverse', () => {
     slipWheel(s, 0, 1);
     run(s, pedal(1), 0.1);
     expect(s.wheelBrake[0]).toBeLessThan(0.05 * full(s, 0));
-    expect(s.wheelBrake[1]).toBe(full(s, 1));
+    expect(s.wheelBrake[3]).toBe(full(s, 3));
   });
 });

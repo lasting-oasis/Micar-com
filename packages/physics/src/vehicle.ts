@@ -16,10 +16,13 @@ import { staticLoads, steerAngles, suspensionStep, wheelLoads } from './chassis'
 import { drivelineStep, surfaceRolling } from './driveline';
 import { throttleForShare } from './engine';
 import { G, HASH_START, datan, datan2, dcos, dsin, hashNumber } from './math';
+import { rideHeight, rideStep, wheelTravel } from './ride';
 import { createState } from './state';
+import { onLoose, surfaceGrip } from './surfaces';
 import { autoShift, limiterCut, shiftPedalStep, stabilityControl, tractionControl } from './systems';
 import { elasticShare, lowSpeedDamping, lowSpeedFade, maxDeflectionX, maxDeflectionY, peakSlipRatio, peakSlipTan, relaxStep, tyreForces, tyreMuY } from './tyre';
 import { RPM } from './units';
+import { conditionGrip, wearStep } from './wear';
 
 /** Seconds one step advances the car: 120 steps a second, the game's own rate. */
 export const STEP = 1 / 120;
@@ -32,7 +35,12 @@ const MAX_SUBSTEPS = 1024;
 
 const tyreOut: TyreOut = { fx: 0, fy: 0, mz: 0, use: 0 };
 const air: AeroOut = { drag: 0, liftFront: 0, liftRear: 0 };
-const surface: SurfaceSample = { height: 0, gradX: 0, gradY: 0, grip: 1, rolling: 1 };
+const surface: SurfaceSample = { height: 0, gradX: 0, gradY: 0, grip: 1, rolling: 1, wet: 0, loose: 0, snow: 0 };
+/** The road's height under each wheel, m, and how loose the ground there is. */
+const roadHeight = new Float64Array(4);
+const loose = new Float64Array(4);
+// Each wheel's tyre as it behaves on the loose ground under it (surfaces.ts onLoose), filled only when it is on some.
+const looseTyre: TyreParams[] = [0, 1, 2, 3].map(() => ({ radius: 0, width: 0, fz0: 0, muY0: 0, muXRatio: 0, loadSens: 0, slideRatio: 0, slideFall: 0, cAlpha0: 0, fzStiffPeak: 0, cKappaPerFz: 0, relaxLat: 0, relaxLong: 0, rollRes: 0, trail0: 0, wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 0, tempSpread: 1, wearEnergy: 1 }));
 /** The surface grip under each wheel (what brakes.ts and systems.ts read). */
 const grip = new Float64Array(4);
 // Each wheel's place in the body (x forward, y left), m, and the cosine and sine of its steer angle.
@@ -54,6 +62,9 @@ const turnZ = new Float64Array(4);
 // The mean slope under the car this substep (rise over run along world X and Y).
 let slopeX = 0;
 let slopeY = 0;
+
+/** The most drag a car close behind another is spared (stock-car and touring-car tests: 25 to 40% nose to tail). */
+export const DRAFT_MOST = 0.35;
 
 // The share of grip each tyre used in the last substep, per car, for telemetry. It is an output, not state (nothing
 // in the next step reads it), so it lives beside the state rather than in it and the hash leaves it out.
@@ -123,9 +134,10 @@ export function placeVehicle(s: VehicleState, x: number, y: number, hx: number, 
   s.gearNext = s.gear; s.shiftTimer = 0;
   const t = s.model.driveline.transmission;
   if ((t === 'cvt' || t === 'ecvt') && s.gear > 0) s.ratio = restingRatio(s.model);
-  s.tcsActive = 0; s.escActive = 0; s.limiterActive = 0; s.tcsCut = 1;
+  s.tcsActive = 0; s.escActive = 0; s.limiterActive = 0; s.absSplit = 0; s.tcsCut = 1;
   const use = GRIP_USE.get(s);
   if (use !== undefined) for (let i = 0; i < 4; i++) use[i] = 0;
+  s.ride.fill(0); s.draft = 0;
   setShiftPedal(s, 0);
 }
 
@@ -164,15 +176,21 @@ function substep(s: VehicleState, c: Controls, world: WorldQuery, h: number, use
 
   // 2. Air, at the forward speed the substep starts with.
   aeroForces(m.aero, s.u, air);
+  if (s.draft > 0) {
+    // In another car's tow the air is already moving: less drag, and less downforce with it.
+    const calm = 1 - DRAFT_MOST * (s.draft < 1 ? s.draft : 1);
+    air.drag *= calm; air.liftFront *= calm; air.liftRear *= calm;
+  }
 
   // 3. Loads, from the last substep's accelerations.
   wheelLoads(s, air);
 
   // 4. The ground under each wheel, then each tyre's force from its slip states.
   sampleGround(s, world);
+  if (s.ride[0] !== 1 || roadHeight[0] !== 0 || roadHeight[1] !== 0 || roadHeight[2] !== 0 || roadHeight[3] !== 0) rideStep(s, roadHeight, posX, posY, h);
   wheelVelocities(s);
   for (let i = 0; i < 4; i++) {
-    const p = tyreOf(m, i);
+    const p = tyreOn(m, i);
     const slide = Math.sqrt(slipX[i] * slipX[i] + slipY[i] * slipY[i]);
     tyreForces(p, s.wheelLoad[i], s.wheelSlipRatio[i], s.wheelSlipTan[i], slide, grip[i], tyreOut);
     s.wheelFx[i] = tyreOut.fx;
@@ -209,6 +227,8 @@ function substep(s: VehicleState, c: Controls, world: WorldQuery, h: number, use
   wheelVelocities(s);
   for (let i = 0; i < 4; i++) slipStates(s, i, h);
 
+  if (s.wearRate > 0) wearStep(s, slipX, slipY, h);
+
   // 10.
   s.time += h;
 }
@@ -225,7 +245,7 @@ function substep(s: VehicleState, c: Controls, world: WorldQuery, h: number, use
  * nothing changes.
  */
 function slipStates(s: VehicleState, i: number, h: number): void {
-  const p = tyreOf(s.model, i), fz = s.wheelLoad[i], g = grip[i];
+  const p = tyreOn(s.model, i), fz = s.wheelLoad[i], g = grip[i];
   const vx = slipX[i], vy = slipY[i];
   const x0 = s.wheelDefX[i], y0 = s.wheelDefY[i];
   let defX = relaxStep(x0, vx, rollSpeed[i], p.relaxLong, maxDeflectionX(p, fz, g), h);
@@ -254,6 +274,10 @@ function slipStates(s: VehicleState, i: number, h: number): void {
 // Front tyres on wheels 0 and 1, rear on 2 and 3.
 function tyreOf(m: VehicleModel, i: number): TyreParams { return i < 2 ? m.tyreFront : m.tyreRear; }
 
+// Wheel i's tyre as it behaves on the ground under it this substep. The car's own systems (brakes.ts, systems.ts) do not
+// know the ground: they aim for the slip of a hard road, as real ones do, which is why ABS stops longer on gravel.
+function tyreOn(m: VehicleModel, i: number): TyreParams { return loose[i] > 0 ? looseTyre[i] : tyreOf(m, i); }
+
 // Where each wheel sits on the body, and its steer angle's cosine and sine, for this substep.
 function wheelGeometry(s: VehicleState): void {
   const ch = s.model.chassis;
@@ -269,15 +293,23 @@ function wheelGeometry(s: VehicleState): void {
 
 // Asks the world what lies under each wheel's contact patch: its grip, and the slope, averaged over the four.
 function sampleGround(s: VehicleState, world: WorldQuery): void {
+  const worn = s.wearRate > 0, fx = s.model.tyreFront, rx = s.model.tyreRear;
   let gx01 = 0, gx23 = 0, gy01 = 0, gy23 = 0;
   for (let i = 0; i < 4; i++) {
     const X = s.x + s.hx * posX[i] - s.hy * posY[i];
     const Y = s.y + s.hy * posX[i] + s.hx * posY[i];
     // Defaults first, so a world that fills only some fields gets flat dry asphalt for the rest.
-    surface.height = 0; surface.gradX = 0; surface.gradY = 0; surface.grip = 1; surface.rolling = 1;
+    surface.height = 0; surface.gradX = 0; surface.gradY = 0; surface.grip = 1; surface.rolling = 1; surface.wet = 0; surface.loose = 0; surface.snow = 0;
     world.surfaceAt(X, Y, surface);
     // No grip (or a nonsense figure) is no friction at all, not a negative one.
-    grip[i] = surface.grip > 0 ? surface.grip : 0;
+    const tyre = i < 2 ? fx : rx;
+    const plain = surface.wet === 0 && surface.loose === 0 && surface.snow === 0;
+    grip[i] = plain ? (surface.grip > 0 ? surface.grip : 0) : surfaceGrip(tyre, surface, s.u);
+    if (worn) grip[i] *= conditionGrip(tyre, s.tyreTemp[i], s.tyreLife[i]);
+    const soft = !plain && surface.loose !== undefined && surface.loose > 0 ? (surface.loose < 1 ? surface.loose : 1) : 0;
+    loose[i] = soft;
+    if (soft > 0) onLoose(tyre, soft, looseTyre[i]);
+    roadHeight[i] = surface.height === surface.height ? surface.height : 0;
     // The ground's rolling resistance under this wheel, for the driveline (not a number: asphalt; below zero: none).
     const rolling = surface.rolling;
     surfaceRolling[i] = rolling === rolling ? (rolling > 0 ? rolling : 0) : 1;
@@ -316,7 +348,7 @@ function lowSpeedDamp(s: VehicleState, i: number, h: number): void {
   const fade = lowSpeedFade(rollSpeed[i]);
   const fz = s.wheelLoad[i];
   if (!(fade > 0) || !(fz > 0) || !(grip[i] > 0)) return;
-  const m = s.model, p = tyreOf(m, i);
+  const m = s.model, p = tyreOn(m, i);
   const corner = fz / G;
   const c = lowSpeedDamping(p, fz, corner) * fade;
   if (!(c > 0)) return;
@@ -444,6 +476,8 @@ export function telemetry(s: VehicleState, out: Telemetry): void {
   out.escActive = s.escActive > 0;
   out.limiterActive = s.limiterActive > 0;
   out.nitrousLeft = s.nitrousLeft;
+  for (let i = 0; i < 4; i++) out.wheelTravel[i] = wheelTravel(s, i);
+  out.rideHeight = rideHeight(s);
 }
 
 // How far the clutch (or converter) slips, as a share of engine speed: 0 locked, 1 with the driven wheels still and
@@ -493,12 +527,14 @@ export function hashState(s: VehicleState): number {
   h = hashArray(h, s.absActive);
   h = hashNumber(h, s.tcsActive); h = hashNumber(h, s.escActive); h = hashNumber(h, s.limiterActive);
   h = hashArray(h, s.absHold);
-  h = hashNumber(h, s.tcsCut);
+  h = hashNumber(h, s.absSplit); h = hashNumber(h, s.tcsCut);
   h = hashArray(h, s.tcsBrake);
   h = hashNumber(h, s.nitrousLeft);
   h = hashNumber(h, s.distance); h = hashNumber(h, s.energyUsed);
   // The gearbox controller's pedal: it decides the next gear.
   h = hashNumber(h, s.shiftPedal);
+  h = hashArray(h, s.ride); h = hashNumber(h, s.wearRate); h = hashNumber(h, s.draft);
+  h = hashArray(h, s.tyreTemp); h = hashArray(h, s.tyreLife); h = hashArray(h, s.brakeTemp);
   return h;
 }
 
