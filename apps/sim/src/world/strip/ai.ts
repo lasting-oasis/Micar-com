@@ -1,47 +1,38 @@
 // AI drivers and collisions (pure, mesh-free, metres). Ported from Night Tuner 05-world.js.
 // The mesh `m` and `tag` are opaque handles owned by the renderer; visibility toggling lives there.
 import { clamp, syncBody, type Vehicle } from '../physics';
-import { buildRoute, routePoint, routeProgress, type Pt, type Route } from './routes';
-import { roadAhead, wanderFrom, extendWander } from './roadGraph';
+import { routePoint, routeProgress, type Pt, type Route } from './routes';
 import type { Pace } from './pace';
+import type { Trip } from './traffic';
 
 export type AI = {
   x: number; z: number; h: number; v: number; s: number; lane: number;
-  route: Route | null; path: Pt[] | null;
+  route: Route | null;
   vmax: number; acc: number; brk: number; stun: number; nm: number; laps: number; done: boolean; ft: number | null;
-  kind: 'traffic' | 'rival' | 'racer'; name: string; wander: boolean; score: number; hold: boolean; parked: boolean; steer: number; cool: number;
+  kind: 'traffic' | 'rival' | 'racer'; name: string; score: number; hold: boolean; parked: boolean; steer: number; cool: number;
   /** the speed it keeps to along its route (pace.ts); without one it slows for the bends it sees */
   pace?: Pace;
+  /** a car of the hub's traffic: where it is going (traffic.ts drives it), and how long it stays in a portal */
+  trip?: Trip; rest: number;
+  /** the player is passing it closely: a near miss, if they part without touching */
+  pass?: boolean;
   /** how far the car hangs out of its way, rad (a drift racer: drawn, not driven) */
   slip?: number;
   m?: unknown; tag?: unknown;
 };
 
 export function makeAI(opts: Partial<AI> = {}): AI {
-  return Object.assign({ x: 0, z: 0, h: 0, v: 0, s: 0, lane: 3.2, route: null, path: null, vmax: 13, acc: 5, brk: 8, stun: 0, nm: 0, laps: 0, done: false, ft: null, kind: 'traffic' as const, name: '', wander: false, score: 0, hold: false, parked: false, steer: 0, cool: 0 }, opts) as AI;
-}
-
-export function setWander(A: AI, at: Pt): void {
-  A.path = wanderFrom(at, 400); A.route = buildRoute(A.path, false); A.s = 0; A.wander = true; A.done = false; A.parked = false;
-  const p = routePoint(A.route, 0); A.x = p.x - p.tz * A.lane; A.z = p.z + p.tx * A.lane; A.h = Math.atan2(p.tx, p.tz); A.v = 0;
-}
-
-/** Back to wandering from where it is, the way it is going (after an outrun): no jump. */
-export function resumeWander(A: AI): void {
-  A.path = roadAhead([A.x, A.z], A.h, 400); A.route = buildRoute(A.path, false); A.s = routeProgress(A.route, A.x, A.z, 0, 60).s; A.wander = true; A.pace = undefined;
+  return Object.assign({ x: 0, z: 0, h: 0, v: 0, s: 0, lane: 3.2, route: null, vmax: 13, acc: 5, brk: 8, stun: 0, nm: 0, laps: 0, done: false, ft: null, kind: 'traffic' as const, name: '', rest: 0, score: 0, hold: false, parked: false, steer: 0, cool: 0 }, opts) as AI;
 }
 
 export function parkAI(A: AI): void { A.parked = true; A.x = -1e4; A.z = -1e4; }
 
 export function stepAI(A: AI, dt: number, playerS: number | null, _stage: number): void {
   if (A.hold || A.done || A.parked || !A.route) return;
-  if (A.wander && A.path && A.s > A.route.len - 60) {
-    let k = 0, bd = Infinity;
-    for (let i = 0; i < A.path.length; i++) { const d = (A.path[i][0] - A.x) ** 2 + (A.path[i][1] - A.z) ** 2; if (d < bd) { bd = d; k = i; } }
-    A.path = extendWander(A.path.slice(Math.max(0, k - 2)), 400); A.route = buildRoute(A.path, false); A.s = routeProgress(A.route, A.x, A.z, 0, 60).s;
-  }
   const rt = A.route, la = 7 + A.v * .5;
-  const p = routePoint(rt, A.s + la); const tx = p.x - p.tz * A.lane, tz = p.z + p.tx * A.lane;
+  const p = routePoint(rt, A.s + la); let lane = A.lane;
+  if (A.kind === 'rival') { const o = routePoint(rt, A.s); lane += clamp(Math.atan2(o.tz * p.tx - o.tx * p.tz, o.tx * p.tx + o.tz * p.tz) * (la / 2 - 1.44), -4, 4); } // aiming at a point ahead cuts the bend by this much: past the traffic it keeps to the middle
+  const tx = p.x - p.tz * lane, tz = p.z + p.tx * lane;
   const want = Math.atan2(tx - A.x, tz - A.z); let dh = want - A.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
   const steer = clamp(dh * 1.8, -.6, .6); A.steer += (steer - A.steer) * Math.min(1, dt * 8); A.h += clamp(A.v * Math.tan(A.steer) / 2.6, -2.5, 2.5) * dt;
   let vT = A.vmax; let pa = Math.atan2(p.tx, p.tz);

@@ -10,7 +10,8 @@ const { StripScene, STRIP_SPAWN } = await import('./scene');
 const { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF } = await import('../data');
 const { carParams, makeVehicle, resetVehicle } = await import('../physics');
 const { GHOST_DT, GhostRecorder } = await import('./ghost');
-const { TRACKS, routeFor } = await import('./district');
+const { HUB, TRACKS, routeFor } = await import('./district');
+const { onLoop } = await import('./traffic');
 const { readTrackSync, setTrackDir } = await import('./districtNode');
 const { routePoint } = await import('./routes');
 const { WORLD_PER_M } = await import('../units');
@@ -39,11 +40,11 @@ describe('the ghost in the scene', () => {
 });
 describe('an outrun in the scene', () => {
   it('is offered beside a rival, marks its road and its finish, and leaves the rival on its way', () => {
-    const { S, PV, won } = setup(), R = S.ais.find(A => A.kind === 'rival')!; for (let i = 0; i < 60; i++) S.update(1 / 60, true);
-    for (const A of S.ais) A.cool = A === R ? 0 : 99; // (they start anywhere on the loop: only this one is asked)
+    const { S, PV, won } = setup(), R = S.ais.find(A => A.kind === 'rival')!; for (let i = 0; i < 60 || !onLoop(R); i++) S.update(1 / 60, true); // out on the loop: on the apron there is nothing to race for
+    for (const A of S.ais) A.cool = A === R ? 0 : 99; R.v = 0; // (they start anywhere on the loop: only this one is asked, and from a stand, or on a long straight it is 300 m ahead before contact is lost)
     PV.x = R.x + Math.cos(R.h) * 4; PV.z = R.z - Math.sin(R.h) * 4; PV.h = R.h + Math.PI; expect(S.promptText()).toBe(''); PV.h = R.h; expect(S.promptText()).toBe('Enter · Outrun ' + R.name); expect(S.pressEnter()).toBe(true); const o = S.outrun!; expect(o.route.len).toBeGreaterThan(1500); expect(named(S, 'outrunRibbon')).toHaveLength(1); expect(S.hub!.cpMark.visible).toBe(true); expect(R.pace).toBeDefined();
     const d = Math.hypot(PV.x, PV.z), ux = PV.x / d, uz = PV.z / d; // straight out of the city: the agreed road goes round it, so the car never meets it again, wherever the rival was
     let n = 0; while (S.outrun && n++ < 60 * 60) { PV.x += ux * 1.4; PV.z += uz * 1.4; PV.vx = ux * 84; PV.vz = uz * 84; S.update(1 / 60, true); }
-    expect([won, o.why]).toEqual([[false], 'route']); expect(S.outrun).toBeNull(); expect(named(S, 'outrunRibbon')).toEqual([]); expect(S.hub!.cpMark.visible).toBe(false); expect([R.vmax, R.acc, R.brk, R.pace, R.wander]).toEqual([16, 6, 8, undefined, true]); expect(R.cool).toBeGreaterThan(19); S.dispose();
+    expect([won, o.why]).toEqual([[false], 'route']); expect(S.outrun).toBeNull(); expect(named(S, 'outrunRibbon')).toEqual([]); expect(S.hub!.cpMark.visible).toBe(false); expect([R.vmax, R.acc, R.brk, R.pace]).toEqual([16, 6, 8, undefined]); expect(onLoop(R)).toBe(true); expect(HUB.portals[R.trip!.to]).toBeDefined(); expect(R.cool).toBeGreaterThan(19); S.dispose();
   });
 });

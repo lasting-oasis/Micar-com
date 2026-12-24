@@ -6,8 +6,7 @@ import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, type CarCfg, type EventDef } 
 import type { Tune } from '../physics';
 import { seedWorld } from '../random';
 import { HUB, trackLoaded, trackOfEvent } from '../strip/district';
-import { makeAI, setWallZone, setWander } from '../strip/ai';
-import { hubPoint } from '../strip/roadGraph';
+import { makeAI, setWallZone } from '../strip/ai';
 import { zoneRoads, zoneWalls, type Zone } from '../strip/zone';
 import { StripSim } from '../strip/sim';
 import type { EventResults } from '../strip/events';
@@ -65,7 +64,7 @@ export class LabWorld {
     });
     this.opts = { drift: this.drift, fuel: () => this.tank, burn: () => {}, ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, this.opts.drift, this.tank <= 0); return this.S.drive.map(I, dt); } };
     if (ev) { this.S.runner.start(ev, { slot: o.grid, round: o.round, falseStart: o.falseStart }); if (o.rivals === false) for (const A of this.S.runner.active!.racers) { A.parked = true; A.x = A.z = -1e4; } }
-    else for (let i = 0; i < (o.traffic ?? 14); i++) { const A = makeAI({ kind: 'traffic', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); setWander(A, hubPoint()); this.S.ais.push(A); }
+    else { for (let i = 0; i < (o.traffic ?? 14); i++) this.S.ais.push(makeAI({ kind: 'traffic', vmax: 11 + (i % 5), acc: 4, brk: 7 })); this.S.traffic.scatter(this.D.V); }
   }
 
   /** Real time for `seconds`, in frames this long (or as long as `frame(i)` says); until `stop` if given. */

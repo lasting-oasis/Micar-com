@@ -1,32 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { makeAI, setWander, stepAI, separateAIs, setWallZone, collideWalls, collideCar } from './ai';
-import { nearestRoadPoint, type Pt } from './routes';
-import { pointOnRoad } from './roadGraph';
-import { HUB } from './district';
+import { makeAI, separateAIs, setWallZone, collideWalls, collideCar } from './ai';
+import type { Pt } from './routes';
 import { setTrackDir, readTrackSync } from './districtNode';
 import { zoneWalls } from './zone';
 import { makeVehicle, carParams, resetVehicle } from '../physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from '../data';
 
 const car = () => makeVehicle(carParams(ARCHETYPES.sedan, STOCK_CFG.perf, TUNE_DEF));
-const roadDist = (x: number, z: number) => { const q = nearestRoadPoint(x, z, HUB.roads); return Math.hypot(q.x - x, q.z - z); };
 const WALL: Pt[][] = [[[0, -50], [0, 50]]];
 setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks'));
 
 describe('strip AI and collisions', () => {
-  it("a wandering AI advances along the hub's loop road", () => {
-    const A = makeAI({ vmax: 12, acc: 5, brk: 8, kind: 'traffic', lane: 3.2 }); setWander(A, pointOnRoad('loop', 0));
-    const s0 = A.s; for (let i = 0; i < 60 * 5; i++) stepAI(A, 1 / 60, null, 1);
-    expect(A.s).toBeGreaterThan(s0 + 20); expect(Math.abs(A.v)).toBeGreaterThan(5); expect(roadDist(A.x, A.z)).toBeLessThan(8);
-  });
-  it('a long wander keeps extending without stalling', () => {
-    const A = makeAI({ vmax: 12, acc: 5, brk: 8, kind: 'traffic', lane: 3.2 }); setWander(A, pointOnRoad('loop', 0));
-    let dist = 0, px = A.x, pz = A.z, maxD = 0, maxStep = 0, maxDs = 0;
-    for (let i = 0; i < 60 * 120; i++) { const s0 = A.s; stepAI(A, 1 / 60, null, 1); const st = Math.hypot(A.x - px, A.z - pz); maxStep = Math.max(maxStep, st); maxDs = Math.max(maxDs, A.s - s0); dist += st; px = A.x; pz = A.z; maxD = Math.max(maxD, roadDist(A.x, A.z)); }
-    expect(maxStep).toBeLessThan(2); expect(maxDs).toBeLessThanOrEqual(20);
-    expect(A.s).toBeGreaterThan(0); expect(A.route!.len).toBeGreaterThanOrEqual(400); expect(maxD).toBeLessThan(8); expect(dist).toBeGreaterThan(500);
-  });
   it('separateAIs pushes two overlapping cars apart', () => { const a = makeAI({ x: 0, z: 0 }), b = makeAI({ x: 1, z: 0 }); separateAIs([a, b]); expect(b.x - a.x).toBeGreaterThan(3.7); });
   it('collideWalls pushes a car out of a wall and bounces it', () => {
     const V = car(); resetVehicle(V, 0.5, 0, 0); V.vx = -10; V.vz = 0; V.u = 0;

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { DRAG_LANES, EventRunner, countBegun, countProgress, sortStandings, type EventFx, type NetField, type Racer } from './events';
 import { HOLD_MAX_S, soloCountLen } from './lights';
-import { makeAI, setWander, type AI } from './ai';
+import { makeAI, type AI } from './ai';
 import { cpPoint, routePoint } from './routes';
 import { gridPlace } from './grid';
 import { routeFor, TRACKS } from './district';
@@ -26,8 +26,9 @@ function stubFx(): StubFx {
 }
 function runner(_ev: EventDef): EventRunner {
   const ais: AI[] = [];
-  for (let i = 0; i < 6; i++) { const A = makeAI({ kind: 'traffic', vmax: 12, acc: 5, brk: 8, lane: 3.2 }); setWander(A, pointOnRoad('loop', i * 100)); ais.push(A); }
-  const R = makeAI({ kind: 'rival', vmax: 16, acc: 6, brk: 10, lane: 3.2, name: 'Rico' }); setWander(R, pointOnRoad('loop', 450)); ais.push(R);
+  const at = (s: number) => { const [x, z] = pointOnRoad('loop', s); return { x, z }; };
+  for (let i = 0; i < 6; i++) ais.push(makeAI({ kind: 'traffic', vmax: 12, acc: 5, brk: 8, ...at(i * 100) }));
+  ais.push(makeAI({ kind: 'rival', vmax: 16, acc: 6, brk: 10, name: 'Rico', ...at(450) }));
   return new EventRunner(makeVehicle(sedan()), ais, stubFx(), sedan);
 }
 function tick(r: EventRunner, seconds: number): void {

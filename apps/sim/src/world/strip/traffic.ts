@@ -1,0 +1,309 @@
+/* The hub's traffic (pure, metres; what is random in it comes from rnd(), so a seeded world has the same traffic): 14 cars and 3 named rivals, each on its way from one circuit's portal, out of
+   the gate, round the loop and to another's. A car follows its trip's line and leaves it only to go round something: it
+   keeps its distance from what is ahead, gives way where lines cross (the loop first, then who turns, then the apron; the
+   player before all), goes round a car left standing in its way, and the last resort for one still stuck is to start
+   afresh somewhere else, out of the player's sight. */
+import { clamp } from '../physics';
+import { rnd } from '../random';
+import { HUB, type Pt } from './district';
+import { buildRoute, nearestRoadPoint, roadRoute, routePoint, tidy, type Route } from './routes';
+import { across, FENCES, GATE, onApron, segDist, SOLIDS } from './nav';
+import { parkAI, type AI } from './ai';
+
+/** what the traffic makes way for besides itself: the player's car, a rival who is racing them */
+export type Mover = { x: number; z: number; h: number; vx: number; vz: number };
+/** a trip's way: `dirs`, which way it runs at each of its points */
+export type Line = Route & { dirs: Pt[] };
+export type Trip = {
+  /** the portals it goes between */
+  from: string; to: string;
+  line: Line;
+  /** the speed the line allows at each of its points (STEP metres apart) */
+  lim: number[];
+  /** metres along the line: where it gives way to the loop, is on the loop, leaves it, is back through the gate */
+  give: number; join: number; leave: number; gate: number;
+  /** metres right of the line now; and where it has to be from `at` to `till` (round something left standing), swinging out `k` metres a metre; where it waits for that */
+  lat: number; side: number; at: number; till: number; k: number; hold: number;
+  /** it has the right of way along its line as far as here (through the junction, round something): see `claim` */
+  claim: number;
+  /** the angle between car and line, the speed it may do, seconds it has stood, and until it looks for a way round again */
+  slip: number; vT: number; wait: number; plan: number;
+  /** the car of the traffic nearest ahead in its way; seconds left of slipping past the others (a knot nothing else undid) */
+  by: AI | null; loose: number;
+  /** where it was left last frame (anywhere else: something pushed it) */
+  x: number; z: number;
+};
+
+/** the loop's lanes; the points of a line; a car's two hull circles, and the room they need; the apron's speed */
+const LANE = 3.2, STEP = 2, HULL = 1.2, NEAR = 2.4, APRON_V = 9;
+/** a car decides ten times a second, looking SEE steps of DT seconds ahead, along a point every GRID metres of its way */
+const THINK = .1, SEE = 12, DT = .4, GRID = 1.5, LOOSE = 40;
+/** ways round (metres right of the line), nearest first, and how sharply it swings out: gently, or at a crawl */
+const ROUND = [-1.4, 1.4, -2.1, 2.1, -2.8, 2.8, -3.4, 3.4, -4.2, 4.2, -5, 5, -5.8, 5.8, -6.6, 6.6, -7.4, 7.4], SWING = [.5, 1];
+const WANDER = HUB.roads.find(r => r.id === HUB.wander)!, LOOP_Z = nearestRoadPoint(GATE.x, GATE.z + 30, [WANDER]).z, PORTALS = Object.keys(HUB.portals);
+/** aisles over the apron: in on the right of the spawn, out on its left (clear of it, the rental bay and the portals' rings) */
+const IN: Pt[] = [GATE.in, [GATE.in[0], GATE.z - 12], [27, 92], [27, -8]], OUT: Pt[] = [[-27, -8], [-27, 92], [GATE.out[0], GATE.z - 12], GATE.out];
+
+// ---- the lines
+type P = { x: number; z: number; h: number };
+/** the line `off` metres to the right of a polyline */
+const beside = (p: Pt[], off: number): Pt[] => p.map((q, i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [q[0] - (b[1] - a[1]) / L * off, q[1] + (b[0] - a[0]) / L * off]; });
+const lanes = new Map<number, Pt[]>();
+/** The loop's lane for one way round (1: the way its points run), once round from the gate's road. */
+function lane(dir: 1 | -1): Pt[] {
+  let l = lanes.get(dir); if (l) return l;
+  const r = roadRoute(WANDER), s0 = nearestRoadPoint(GATE.x, LOOP_Z, [WANDER]).s, n = Math.round(r.len / STEP);
+  l = beside(Array.from({ length: n + 1 }, (_, k): Pt => { const p = routePoint(r, s0 + dir * k * r.len / n); return [p.x, p.z]; }), LANE); lanes.set(dir, l); return l;
+}
+/** A line with round corners, and how fast each point of it may be taken: slowly on the apron, by its bend, and in time for what follows. */
+function lay(pts: Pt[]): Pick<Trip, 'line' | 'lim'> {
+  const r = buildRoute(tidy(pts, false, STEP, 3, 2), false), q = r.pts, n = q.length, line: Line = { ...r, dirs: q.map((_, i): Pt => { const a = q[Math.max(0, i - 1)], b = q[Math.min(n - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; }) };
+  const turn = (a: Pt, b: Pt, c: Pt) => Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])));
+  const lim = q.map((p, i) => Math.min(onApron(p[0], p[1]) ? APRON_V : 99, Math.sqrt(6.4 * STEP / Math.max(1e-3, turn(q[Math.max(0, i - 2)], p, q[Math.min(n - 1, i + 2)])))));
+  lim[n - 1] = 2; for (let i = n - 2; i >= 0; i--) lim[i] = Math.min(lim[i], Math.sqrt(lim[i + 1] ** 2 + 4.4 * STEP));
+  return { line, lim };
+}
+/** From portal `from` out of the gate, `laps` times round the loop, in again and to portal `to`: on the right all the way. */
+export function tripLine(from: string, to: string, dir: 1 | -1, laps: number): Pick<Trip, 'line' | 'lim' | 'give' | 'join' | 'leave' | 'gate'> {
+  const L = lane(dir), z = L[0][1], cut = Math.round(14 / STEP), leg = (a: Pt, b: Pt) => beside(tidy(across(a, b), false, STEP, 3, 2), 2.4), pts: Pt[] = [...leg(HUB.portals[from], OUT[0]).slice(0, -4), ...OUT, [GATE.x - LANE, GATE.z + 8], [GATE.x - LANE, z]];
+  for (let n = 0; n < laps; n++) pts.push(...L.slice(n ? 1 : cut, n === laps - 1 ? -cut : undefined));
+  pts.push([GATE.x + LANE, z], [GATE.x + LANE, GATE.z + 8], ...IN, ...leg(IN[IN.length - 1], HUB.portals[to]).slice(4));
+  const l = lay(pts), q = l.line.pts, side = (p: Pt) => p[1] > GATE.z + 20 ? Math.abs(p[0] - GATE.x) : 0, last = (f: (p: Pt) => boolean) => { let i = q.length - 1; while (i > 0 && !f(q[i])) i--; return i; };
+  const at = [q.findIndex(p => p[1] > LOOP_Z - 11), q.findIndex(p => side(p) > 12), last(p => side(p) > 9), last(p => p[1] > GATE.z)].map(i => l.line.cum[i]);
+  return { ...l, give: at[0], join: at[1], leave: at[2], gate: at[3] };
+}
+/** the last point of a line before `s` */
+const before = (l: Line, s: number): number => { let lo = 0, hi = l.cum.length - 1; while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (l.cum[mid] <= s) lo = mid; else hi = mid; } return lo; };
+const limitAt = (T: Trip, s: number): number => T.lim[before(T.line, s)];
+/** the place `off` metres right of a line at `s`, and which way the line runs there */
+function spot(l: Line, s: number, off = 0): P {
+  s = clamp(s, 0, l.len); const i = before(l, s), t = (s - l.cum[i]) / (l.cum[i + 1] - l.cum[i] || 1), mix = (a: Pt, b: Pt, k: 0 | 1) => a[k] + (b[k] - a[k]) * t, tx = mix(l.dirs[i], l.dirs[i + 1], 0), tz = mix(l.dirs[i], l.dirs[i + 1], 1);
+  return { x: mix(l.pts[i], l.pts[i + 1], 0) - tz * off, z: mix(l.pts[i], l.pts[i + 1], 1) + tx * off, h: Math.atan2(tx, tz) };
+}
+/** who goes first where lines cross: on the loop 3, leaving it 2, joining it 1, on the apron 0, going round something -1 */
+const rank = (A: AI): number => { const T = A.trip!, s = A.s; return T.side ? -1 : s < T.give ? 0 : s < T.join ? 1 : s < T.leave ? 3 : s < T.gate ? 2 : 0; };
+/** The T where the gate's road meets the loop. Whoever is in it finishes; the others wait at its edge while their ways cross. */
+const inBox = ({ x, z }: { x: number; z: number }): boolean => Math.abs(x - GATE.x) < 11 && z > GATE.z + 19;
+/** A rival can be challenged while it is on the loop (or about to be). */
+export const onLoop = (A: AI): boolean => !!A.trip && A.s > A.trip.give - 10 && A.s < A.trip.leave;
+/** A car's middle may be `off` metres right of its line at `s`: on the tarmac, or on the apron clear of what stands there. */
+function room(T: Trip, s: number, off: number, x: number, z: number): boolean {
+  if (s > T.join + 12 && s < T.leave - 12) return Math.abs(LANE + off) < 4.9;
+  if (z > GATE.z + 4) return Math.abs(x - GATE.x) < 4.9 || Math.abs(z - LOOP_Z) < 4.9;
+  for (const [ax, az, bx, bz, r] of FENCES) if (segDist(x, z, ax, az, bx, bz) < r + 1.3) return false;
+  for (const [ax, az, bx, bz, r] of SOLIDS) if (segDist(x, z, ax, az, bx, bz) < r + 1.3) return false;
+  return true;
+}
+
+/** Where the player (or a rival who races them) will be every DT seconds: on along the loop if that is where it drives, else straight on. */
+function course(M: Mover): P[] {
+  const r = roadRoute(WANDER), s = nearestRoadPoint(M.x, M.z, [WANDER]).s, p = routePoint(r, s), along = M.vx * p.tx + M.vz * p.tz, lat = (M.z - p.z) * p.tx - (M.x - p.x) * p.tz, on = Math.abs(lat) < 7 && Math.abs(along) > .8 * Math.hypot(M.vx, M.vz);
+  return Array.from({ length: SEE + 1 }, (_, k): P => { if (!on) return { x: M.x + M.vx * k * DT, z: M.z + M.vz * k * DT, h: M.h }; const q = routePoint(r, s + along * k * DT); return { x: q.x - q.tz * lat, z: q.z + q.tx * lat, h: along < 0 ? Math.atan2(-q.tx, -q.tz) : Math.atan2(q.tx, q.tz) }; });
+}
+
+/** two cars closer than r (between their hull circles) at these places */
+export const touch = (a: P, b: P, r: number): boolean => { if (Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6) return false; for (const i of [HULL, -HULL]) for (const j of [HULL, -HULL]) if (Math.hypot(a.x + Math.sin(a.h) * i - b.x - Math.sin(b.h) * j, a.z + Math.cos(a.h) * i - b.z - Math.cos(b.h) * j) < r) return true; return false; };
+const half = (a: P, b: P): P => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, h: b.h });
+/** the speed that still stops in time behind something doing vl m/s, `gap` metres on */
+const safe = (gap: number, vl = 0): number => gap <= 0 ? 0 : Math.max(0, -1.6 + Math.sqrt(2.56 + vl * vl + 6.4 * gap));
+/** how far right of its line a car at s0 will be at `s`: over to `side` between `at` and `till`, else back on it */
+function beam(T: Trip, s0: number, s: number, side = T.side, at = T.at, till = T.till, k = T.k): number {
+  const go = (lat: number, to: number, d: number, by = SWING[0]) => lat + clamp(to - lat, -d * by, d * by);
+  if (!side) return go(T.lat, 0, s - s0);
+  if (s <= at) return T.lat;
+  const over = go(T.lat, side, Math.max(0, Math.min(s, till) - Math.max(s0, at)), k); return s <= till ? over : go(over, 0, s - Math.max(s0, till));
+}
+
+/** what is left standing on a car's way: how far on, and whether it is one of the traffic */
+type Left = { d: number; M: Mover; B: AI | null };
+
+export class Traffic {
+  /** how often a car went round something, had to start afresh, or to slip past others (the tests' and the lab's counters) */
+  readonly stats = { rounds: 0, afresh: 0, slips: 0 };
+  private think = 0;
+  /** `onTrip`: a car set off (its rival's sign names where to) */
+  constructor(private readonly ais: AI[], private readonly onTrip?: (A: AI) => void) {}
+  private get mine(): AI[] { return this.ais.filter(A => A.kind !== 'racer'); }
+  private any<T>(a: readonly T[]): T { return a[Math.floor(rnd() * a.length)]; }
+
+  /** Everyone somewhere along a new trip, clear of `V` (the hub opens, or its player is back from a circuit). */
+  scatter(V: { x: number; z: number } | null = null): void {
+    const cars = this.mine; for (const A of cars) this.off(A, 0);
+    for (const A of cars) {
+      A.hold = false;
+      for (let k = 0; k < 40; k++) {
+        this.setOff(A, this.any(PORTALS)); this.put(A, 10 + rnd() * (A.trip!.line.len - 40));
+        if (Math.hypot(A.x - GATE.x, A.z - LOOP_Z) > 35 && (!V || Math.hypot(V.x - A.x, V.z - A.z) > 40) && !cars.some(B => B !== A && !B.parked && Math.hypot(B.x - A.x, B.z - A.z) < 16)) break;
+      }
+      A.v = Math.min(A.vmax, limitAt(A.trip!, A.s));
+    }
+  }
+  /** On round the loop from where it is, the way it is going, then to a portal like the others (an outrun is done with it; it cannot get in at the gate). No jump. */
+  onward(A: AI): void {
+    const r = roadRoute(WANDER), p = routePoint(r, nearestRoadPoint(A.x, A.z, [WANDER]).s), { x, z, h, v } = A;
+    this.setOff(A, this.any(PORTALS), Math.sin(A.h) * p.tx + Math.cos(A.h) * p.tz >= 0 ? 1 : -1, 2);
+    const T = A.trip!; let s = T.join, bd = Infinity; for (let i = 0; i < T.line.pts.length; i++) { const c = T.line.cum[i], d = Math.hypot(T.line.pts[i][0] - x, T.line.pts[i][1] - z); if (c > T.join && c < T.leave && d < bd) { bd = d; s = c; } }
+    this.put(A, s); const dx = x - A.x, dz = z - A.z, tx = Math.sin(A.h), tz = Math.cos(A.h); s += dx * tx + dz * tz; A.s = s; T.lat = clamp(dz * tx - dx * tz, -7.4, 7.4); T.slip = Math.atan2(Math.sin(A.h - h), Math.cos(A.h - h));
+    if (v > A.vmax) Object.assign(T, { side: T.lat, at: s, till: s + (v * v - A.vmax * A.vmax) / 16 + 10 }); // still at an outrun's pace: it stays between the lanes until it has slowed down
+    Object.assign(T, { x, z }); Object.assign(A, { x, z, h, v });
+  }
+  /** Off the road for `rest` seconds. */
+  private off(A: AI, rest: number): void { parkAI(A); A.v = 0; A.rest = rest; }
+  /** Somewhere to go, from portal `from`: another portal, one to three times round the loop on the way. */
+  private setOff(A: AI, from: string, dir: 1 | -1 = rnd() < .5 ? 1 : -1, laps = 1 + Math.floor(rnd() * (A.kind === 'rival' ? 2 : 3))): void {
+    const to = this.any(PORTALS.filter(p => p !== from));
+    A.trip = { from, to, ...tripLine(from, to, dir, laps), lat: 0, side: 0, at: 0, till: 0, k: SWING[0], hold: Infinity, claim: 0, slip: 0, vT: 0, wait: 0, plan: 0, by: null, loose: 0, x: 0, z: 0 };
+    A.parked = false; A.stun = 0; this.put(A, 1); this.onTrip?.(A);
+  }
+  private put(A: AI, s: number): void { A.s = s; this.pose(A); }
+  /** The car's place, from how far along and beside its line it is. */
+  private pose(A: AI): void {
+    const T = A.trip!, { x, z, h } = spot(T.line, A.s, T.lat), turn = spot(T.line, A.s + 3).h - h;
+    T.x = A.x = x; T.z = A.z = z; A.h = h - T.slip; A.steer = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) + T.slip * .5, -.5, .5);
+  }
+
+  /** One frame. `V`: the player's car (null: not in the hub); `lent`: the rival an outrun is driving. */
+  step(dt: number, V: Mover | null, lent: AI | null = null): void {
+    if (dt <= 0) return;
+    const movers: Mover[] = V ? [V] : [], cars = this.mine.filter(A => A !== lent && !A.hold);
+    if (lent) movers.push({ x: lent.x, z: lent.z, h: lent.h, vx: Math.sin(lent.h) * lent.v, vz: Math.cos(lent.h) * lent.v });
+    for (const A of cars) { A.cool = Math.max(0, A.cool - dt); if ((A.parked || !A.trip) && (A.rest -= dt) <= 0) this.comeOut(A, movers); }
+    const out = cars.filter(A => !A.parked && A.trip);
+    if ((this.think -= dt) <= 0) { this.think = Math.max(0, this.think + THINK); this.decide(out, movers); }
+    for (const A of out) this.move(A, dt, movers);
+  }
+  /** Out of the portal it went into, when nobody is in its ring or about to drive in; else a little later, or out of another. */
+  private comeOut(A: AI, movers: Mover[]): void {
+    const from = A.trip?.to ?? this.any(PORTALS), [x, z] = HUB.portals[from], near = (o: { x: number; z: number }, r: number) => Math.hypot(o.x - x, o.z - z) < r;
+    if (!movers.some(M => near(M, 22)) && !this.ais.some(B => B !== A && !B.parked && (near(B, 14) || (B.trip?.to === from && B.trip.line.len - B.s < 60)))) { this.setOff(A, from); A.v = 0; return; }
+    A.rest = 1; if (rnd() < .2) A.trip = undefined;
+  }
+  private move(A: AI, dt: number, movers: Mover[]): void {
+    const T = A.trip!, dx = A.x - T.x, dz = A.z - T.z;
+    if (dx || dz) { const h = spot(T.line, A.s).h, tx = Math.sin(h), tz = Math.cos(h); A.s = clamp(A.s + dx * tx + dz * tz, 0, T.line.len); T.lat = clamp(T.lat - dx * tz + dz * tx, -7.4, 7.4); } // something pushed it: on from there
+    const vT = A.stun > 0 ? Math.min(T.vT, A.v * .9) : T.vT; A.stun = Math.max(0, A.stun - dt);
+    A.v = A.v < vT ? Math.min(vT, A.v + A.acc * .7 * dt) : Math.max(vT, A.v - 8 * dt); A.s += A.v * dt;
+    if (T.side && A.s > T.till) { T.side = 0; T.hold = Infinity; }
+    const was = T.lat, k = T.side ? T.k : SWING[0];
+    if (!T.side || A.s > T.at) T.lat += clamp(T.side - T.lat, -A.v * k * dt, A.v * k * dt);
+    T.slip += ((A.v > .3 ? Math.atan2(T.lat - was, A.v * dt) : 0) - T.slip) * Math.min(1, dt * 5);
+    this.pose(A);
+    T.wait = A.v < .5 ? T.wait + dt : A.v > 2 ? 0 : T.wait;
+    if (A.s > T.line.len - 2) this.off(A, (A.kind === 'rival' ? 3 : 5) + rnd() * (A.kind === 'rival' ? 4 : 15));
+    else if (T.wait > 25 && !movers.some(M => Math.hypot(M.x - A.x, M.z - A.z) < 70)) { this.stats.afresh++; A.trip = undefined; this.off(A, 2); }
+  }
+
+  // ---- ten times a second: how fast each may go, and round what
+  /** Where a car will be every DT seconds if it keeps its speed, or (`go`) if it drives on as fast as its line allows. */
+  private ahead(A: AI, go: boolean, n = SEE): (P & { s: number })[] {
+    const T = A.trip!, out: (P & { s: number })[] = []; let s = A.s, v = A.v;
+    for (let k = 0; k <= n; k++) { const top = limitAt(T, s) + .5; out.push({ ...spot(T.line, s, beam(T, A.s, s)), s }); v = go ? Math.min(A.vmax, top, v + A.acc * .7 * DT) : Math.min(v, top); s += v * DT; }
+    return out;
+  }
+  /** The way a car will take: a point every GRID metres from where it is as far as `end`. */
+  private way(A: AI, end: number): P[] {
+    const T = A.trip!, out: P[] = []; for (let s = A.s; s <= end; s += GRID) out.push(spot(T.line, s, beam(T, A.s, s))); return out;
+  }
+  private decide(cars: AI[], movers: Mover[]): void {
+    const keep = cars.map(A => this.ahead(A, false)), go = cars.map(A => this.ahead(A, true)), ranks = cars.map(rank);
+    const theirs = movers.map(course), speed = movers.map(M => Math.hypot(M.vx, M.vz));
+    // the claims in force: ways through the junction, or round something, that a car has begun
+    // the knot nobody foresaw: whoever has stood longest, after LOOSE seconds, slips past the other traffic (not the player); one at a time
+    if (!cars.some(A => A.trip!.loose > 0)) { const A = cars.reduce<AI | null>((a, B) => (B.trip!.wait > (a ? a.trip!.wait : LOOSE) ? B : a), null); if (A) { A.trip!.loose = 6; this.stats.slips++; } }
+    const claims = cars.map((A): P[] | null => {
+      const T = A.trip!; if (T.wait > 1 && !T.side && !inBox(A)) T.claim = 0; // come to a stand short of the junction: it is somebody else's turn
+      if (T.claim > A.s) return this.way(A, T.claim); T.claim = 0; return null;
+    });
+    const near = (a: P, b: P, r: number): boolean => Math.abs(a.x - b.x) < r && Math.abs(a.z - b.z) < r && Math.hypot(a.x - b.x, a.z - b.z) < r;
+    const same = (w: P, B: P): boolean => near(w, B, 2) && Math.cos(w.h - B.h) > .5; // B is on this way, going along it
+    for (const i of cars.map((_, k) => k).sort((a, b) => ranks[b] - ranks[a] || a - b)) {
+      const A = cars[i], T = A.trip!, reach = 8 + A.v + A.v * A.v / 6.4, W = this.way(A, A.s + Math.max(22 + A.v * 3, reach + 54)), lead = new Set<unknown>();
+      // the junction on my way, from W[a] to W[b]: I look past it before I go in
+      const a = W.findIndex(inBox); let b = a; while (a >= 0 && b + 1 < W.length && inBox(W[b + 1])) b++;
+      const beyond = b * GRID + 6, look = Math.min((W.length - 1) * GRID, Math.max(22 + A.v * 3, a < 0 || a * GRID > reach ? 0 : beyond + 24));
+      // claims that count for this car: not of one it follows or one that follows it on the same way
+      const loose = T.loose > 0, theirWays = claims.filter((Q, k): Q is P[] => !loose && k !== i && !!Q && !W.some(w => same(w, cars[k])) && !Q.some(q => same(q, A))), crossed = (w: P): boolean => theirWays.some(Q => Q.some(q => near(q, w, 2.8)));
+      let vT = Math.min(A.vmax, limitAt(T, A.s + A.v * .1)), first = Infinity, parked = Infinity, slow = false, left = null as Left | null, by = null as AI | null;
+      // what is ahead on my way: as fast as still stops behind it. `left`: the first of it is something left standing
+      const front = (o: P, v: number, M: Mover | null, B: AI | null): void => {
+        if (Math.hypot(o.x - A.x, o.z - A.z) > look + 6 || (B && loose)) return;
+        const fx = Math.sin(o.h) * HULL, fz = Math.cos(o.h) * HULL, k = W.findIndex((w, j) => j > 0 && (Math.hypot(o.x + fx - w.x, o.z + fz - w.z) < NEAR || Math.hypot(o.x - fx - w.x, o.z - fz - w.z) < NEAR)), d = k * GRID;
+        if (k < 0 || d > look) return;
+        const c = Math.cos(o.h - W[k].h), along = v * c, still = !!M && v < .6; if (B && c > .5 && T.wait > 2 && B.trip!.wait > 2 && T.by === B && B.trip!.by === A && i < cars.indexOf(B)) return; // side by side, each in the other's way: the first of us goes
+        lead.add(o); if (still) parked = Math.min(parked, d);
+        vT = Math.min(vT, c < -.5 && !still ? safe(along < -1 ? d / 2 - 3.2 : d - 6.4) : safe(d - (M ? still ? 10.2 : 5.2 : 3.7), Math.max(0, along)));
+        if (d >= first) return; first = d; by = B; slow = !still && along < 3;
+        left = still ? { d, M: M!, B } : B && c < .5 && T.wait > 2 && B.trip!.wait > 2 ? { d, M: { ...o, vx: 0, vz: 0 }, B } : null; // or: we stand in each other's way
+      };
+      movers.forEach((M, k) => front(M, speed[k], M, null)); for (const B of cars) if (B !== A) front(B, B.v, null, B);
+      // whose way crosses mine in the next seconds: the lower rank waits short of it (after a while: only for the nearest)
+      const giveWay = (Q: P[], M: Mover | null, B: AI | null): void => {
+        if (B && loose) return;
+        if (lead.has(M ?? B!) || (B && (A.x - B.x) * Math.sin(B.h) + (A.z - B.z) * Math.cos(B.h) > 3 && Q.some(q => touch(A, q, NEAR - .1)))) return; // it is ahead of me; or I am in its way: clear it
+        const n = T.wait > 8 ? SEE / 2 : SEE, r = M ? 3.2 : B!.v < .3 ? 2.2 : 2.8;
+        for (let k = 1; k <= n; k++) if (touch(go[i][k], Q[k], r)) {
+          if ((Q[0].x - A.x) * Math.sin(A.h) + (Q[0].z - A.z) * Math.cos(A.h) < -4.5 && Math.cos(Q[0].h - A.h) > .3) return; // it comes from behind: its business (beside me: mine)
+          const s = go[i][k].s - 6, gap = (A.s < T.give && s > T.give ? T.give : s) - A.s;
+          if (B && gap < A.v * THINK + A.v * A.v / 16 && !go[i].some((p, j) => j > 0 && (touch(p, Q[j], 2.2) || touch(half(go[i][j - 1], p), half(Q[j - 1], Q[j]), 2.2)))) return; // too late to stop short of it, and room enough: on, not to a stand in its way
+          vT = Math.min(vT, safe(gap)); return;
+        }
+      };
+      movers.forEach((M, k) => { if (speed[k] > .6 && Math.hypot(M.x - A.x, M.z - A.z) < 90) giveWay(theirs[k], M, null); });
+      const free = vT; if (!claims[i]) cars.forEach((B, k) => { if (k !== i && (claims[k] || ranks[k] > ranks[i] || (ranks[k] === ranks[i] && k < i)) && Math.hypot(B.x - A.x, B.z - A.z) < 90) { giveWay(keep[k], null, B); if (go[k][SEE].s > keep[k][SEE].s + 3) giveWay(go[k], null, B); } }); // as it drives now, and as it may once it has pulled away
+      if ((T.plan -= THINK) <= 0) {
+        T.plan = .6;
+        if (left && (!T.side || T.wait > 2)) {
+          // free: no claim crosses it, nor the way anyone else needs to stop on; and nobody going my way stands on it
+          this.goRound(A, left, movers, a >= 0 ? beyond : 12, Q => !Q.some(crossed) && !cars.some((B, k) => {
+            if (k === i || B === left!.B || Math.hypot(B.x - A.x, B.z - A.z) > 110) return false;
+            if (Q.some(q => same(q, B))) return !loose && B.v < 1;
+            const R = [spot(B.trip!.line, B.s - HULL, B.trip!.lat), ...this.way(B, Math.max(B.trip!.claim + 8, B.s + 6 + B.v + B.v * B.v / 6.4))]; return !loose && !R.some(r => same(r, A)) && R.some(r => Q.some(q => near(r, q, 3))); // (not of one who comes up behind me)
+          }));
+          claims[i] = T.claim > A.s ? this.way(A, T.claim) : null;
+        } else if (!T.side) T.hold = Infinity;
+      }
+      // at the junction's edge a car claims its way through, unless that crosses a claim, or would leave it standing in there
+      if (!claims[i] && a >= 0 && a * GRID <= reach) {
+        const x = W.slice(a, b + 7).findIndex(crossed), stop = safe((a || x) * GRID - (a ? 3 : 5));
+        // (one already in it, from going round something at its edge: on, unless a claim crosses its way and it can still wait for that)
+        if (a === 0 ? x < 0 || T.wait > 2 || x * GRID - 5 < A.v * A.v / 15 : x < 0 && !(slow && first < b * GRID + 7) && parked - 15 > beyond && (vT > free - .1 || vT > stop + .5)) { T.claim = A.s + b * GRID + 2; claims[i] = W.slice(0, b + 2); } else vT = Math.min(vT, stop);
+      }
+      // elsewhere: short of a way round that somebody has begun, if there is still room to stop
+      if (!claims[i]) for (let k = 1; k * GRID < look; k++) if (crossed(W[k])) { if (k * GRID - 2 > A.v * A.v / 15) vT = Math.min(vT, safe(k * GRID - 6)); break; }
+      T.by = by; T.loose = Math.max(0, T.loose - THINK);
+      T.vT = Math.min(vT, safe(T.hold - A.s), loose ? 4 : 99, T.side ? Math.max(T.k > SWING[0] ? 2 : 5, safe(T.at - A.s)) : 99);
+    }
+  }
+  /** Something left standing on a car's line with nothing between them: the nearest way round it that is wide enough, and
+   *  free to claim; if only the traffic is in the way, wait where the swing would begin. In its portal's ring: to another portal. */
+  private goRound(A: AI, left: Left, movers: Mover[], reach: number, free: (W: P[]) => boolean): void {
+    const T = A.trip!, M = left.M, there = A.s + left.d; let hold = Infinity;
+    if (T.line.len - there < 12) { this.divert(A, movers); return; }
+    for (const k of SWING) for (const o of ROUND) {
+      const at = Math.max(A.s, there - Math.abs(o - T.lat) / k - 3);
+      next: for (const past of [8, 14, 22]) {
+        const till = there + past, W: P[] = []; let end = till + Math.abs(o) / SWING[0] + 2; while (end < T.line.len && inBox(spot(T.line, end))) end += STEP; // not only halfway through the junction
+        for (let s = A.s + 1; s < end; s += 1.5) {
+          const off = beam(T, A.s, s, o, at, till, k), p = spot(T.line, s, off), w = W[W.length - 1]; W.push(p);
+          if (w && Math.hypot(p.x - w.x, p.z - w.z) < .45) continue next; // no turning on the spot, on the inside of a bend
+          // both ends of the car, turned the way it goes (to this point and on from the last one: its tail swings), clear of the car left standing and of what stands on the apron
+          const L = w ? Math.hypot(p.x - w.x, p.z - w.z) : 1, ux = w ? (p.x - w.x) / L : Math.sin(p.h), uz = w ? (p.z - w.z) / L : Math.cos(p.h);
+          for (const q of w ? [p, w] : [p]) for (const i of [HULL, -HULL]) {
+            const x = q.x + ux * i, z = q.z + uz * i;
+            for (const j of [HULL, -HULL]) if (Math.hypot(M.x + Math.sin(M.h) * j - x, M.z + Math.cos(M.h) * j - z) < NEAR + .1) continue next;
+            if (Math.abs(off) > .4 && !room(T, s, off, x, z)) continue next;
+          }
+        }
+        if (at > A.s + reach || !free(W)) { hold = Math.min(hold, at); continue; }
+        T.side = o; T.at = at; T.till = till; T.k = k; T.hold = Infinity; T.claim = end; this.stats.rounds++; return;
+      }
+    }
+    T.hold = hold; if (T.side) T.side = T.claim = 0; // the way it had begun is shut now: nobody is to wait for it
+    if (T.wait > 4 && A.s > T.leave - 6 && A.z > LOOP_Z - 5) this.onward(A);
+  }
+  /** Its portal's ring is taken: a new line from where it stands to another portal, over the apron. */
+  private divert(A: AI, movers: Mover[]): void {
+    const T = A.trip!, free = PORTALS.filter(p => p !== T.to && !movers.some(M => Math.hypot(M.x - HUB.portals[p][0], M.z - HUB.portals[p][1]) < 30)), to = this.any(free), f: Pt = [Math.sin(A.h), Math.cos(A.h)], on = (d: number): Pt => [A.x + f[0] * d, A.z + f[1] * d];
+    Object.assign(T, { to, ...lay([on(-3), on(0), on(2), ...across(on(4), HUB.portals[to])]), give: 0, join: 0, leave: 0, gate: 0, lat: 0, side: 0, slip: 0, hold: Infinity, claim: 0 }); this.put(A, 3); this.onTrip?.(A);
+  }
+}

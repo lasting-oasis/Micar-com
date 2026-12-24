@@ -12,12 +12,12 @@ import { outOfTouch } from './fieldRules';
 import { GRID_PLACES, gridPlace, type GridPlace } from './grid';
 import { cpPoint, routePoint, routeProgress, snapToRoad, type RoadData, type Route } from './routes';
 import { HUB, routeFor, trackLoaded } from './district';
-import { hubPoint } from './roadGraph';
 import { NEAR_M } from './nav';
 import { bankDrift, DRIFT_RANK, driftSeed, freshDrift, planAt, planDrift, slipAt, stepDrift, type DriftPlan, type DriftState } from './drift';
 import { GhostRecorder } from './ghost';
 import { cutsOf, Splits, type Secs } from './splits';
-import { makeAI, parkAI, separateAIs, setWander, stepAI, type AI } from './ai';
+import { makeAI, parkAI, separateAIs, stepAI, type AI } from './ai';
+import { onLoop } from './traffic';
 import { LIGHTS, NET_HOLD_S, lightsLit, soloCountLen, soloHold, usesLights } from './lights';
 import { RaceTiming, SECTORS, withTiming } from './timing';
 import { crossGate, gatesOf, GATE_OVER_M, type Gate } from './gates';
@@ -482,8 +482,7 @@ export class EventRunner {
     if (!a.results) { if (a.state === 'done' && !a.net) this.onLate?.(this.results()!); else this.onAbandon?.(a.ev); }
     for (const R of a.racers) { const i = this.ais.indexOf(R); if (i >= 0) this.ais.splice(i, 1); this.fx.disposeMesh(R.m); }
     for (const o of a.drag.ai) this.fx.disposeMesh(o.m);
-    for (const t of a.drag.trafficA) { setWander(t.A, hubPoint()); }
-    for (const A of this.ais) { if ((A.kind === 'traffic' || A.kind === 'rival') && A.parked) setWander(A, hubPoint()); A.hold = false; }
+    for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.parked = false; A.trip = undefined; A.rest = 0; } A.hold = false; } // the traffic sets off again (traffic.ts), out of a portal
     this.fx.placeCp(null); this.fx.banner(''); this.active = null;
     this.onCleanup?.();
   }
@@ -504,8 +503,8 @@ export function nearEvent(PV: Vehicle, markers: { ev: EventDef; x: number; z: nu
   for (const m of markers) { if (m.ev.stage > stage) continue; if (Math.hypot(PV.x - m.x, PV.z - m.z) < NEAR_M) return m.ev; }
   return null;
 }
-/** The rival an outrun is offered with: within 32 m and going the player's way. One coming the other way is as far ahead as it takes to turn round. */
+/** The rival an outrun is offered with: within 32 m, out on the loop and going the player's way. One coming the other way is as far ahead as it takes to turn round. */
 export function nearRival(PV: { x: number; z: number; h: number }, ais: AI[]): AI | null {
-  for (const A of ais) { if (A.kind !== 'rival' || A.parked || A.cool > 0 || Math.cos(A.h - PV.h) <= 0) continue; if (Math.hypot(PV.x - A.x, PV.z - A.z) < 32) return A; }
+  for (const A of ais) { if (A.kind !== 'rival' || A.parked || A.cool > 0 || (A.trip && !onLoop(A)) || Math.cos(A.h - PV.h) <= 0) continue; if (Math.hypot(PV.x - A.x, PV.z - A.z) < 32) return A; }
   return null;
 }

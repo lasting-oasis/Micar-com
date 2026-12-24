@@ -1,12 +1,11 @@
-// The hub's roads as a graph: shortest paths for the GPS, random walks for the wandering traffic (pure geometry).
+// The hub's roads as a graph: shortest paths for the GPS, the road ahead for an outrun (pure geometry).
 import { HUB, type Pt, type RoadData } from './district';
 import { roadRoute, routePoint } from './routes';
-import { rnd } from '../random';
 
 type Edge = { to: number; w: number };
 type Graph = { pts: Pt[]; adj: Edge[][] };
 let graph: Graph | undefined;
-const JUNCTION = 3, MERGE = 0.05, STRAIGHT_ON = 0.6;
+const JUNCTION = 3, MERGE = 0.05;
 
 function roadById(id: string): RoadData {
   const r = HUB.roads.find((x) => x.id === id);
@@ -40,13 +39,6 @@ function build(): Graph {
 }
 const G = (): Graph => (graph ??= build());
 
-// Ties go to the lowest index (harmless: coincident nodes are merged).
-function nearestNode(g: Graph, x: number, z: number): number {
-  let best = 0, bd = Infinity;
-  for (let i = 0; i < g.pts.length; i++) { const d = (g.pts[i][0] - x) ** 2 + (g.pts[i][1] - z) ** 2; if (d < bd) { bd = d; best = i; } }
-  return best;
-}
-
 /** The point of the roads nearest (x, z), and the edge (nodes a, b) it lies on. */
 function onEdge(g: Graph, x: number, z: number): { a: number; b: number; p: Pt; d: number } {
   let out = { a: 0, b: 0, p: g.pts[0], d: Infinity };
@@ -77,55 +69,6 @@ export function shortestPath(from: Pt, to: Pt): Pt[] {
   return out.filter((p, i) => !i || i === out.length - 1 || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > .01);
 }
 
-
-/** Walk on from node cur (arrived from prevNode, heading dir) until `length` m have been added to out. */
-function walk(g: Graph, cur: number, prevNode: number, dir: Pt | null, length: number, out: Pt[]): void {
-  let got = 0, guard = 0;
-  while (got < length && guard++ < 100000) {
-    let opts = g.adj[cur].filter((e) => e.to !== prevNode);
-    if (!opts.length) opts = g.adj[cur];
-    if (!opts.length) break;
-    if (dir && opts.length > 1) {
-      const d = dir;
-      const fwd = opts.filter((e) => {
-        const vx = g.pts[e.to][0] - g.pts[cur][0], vz = g.pts[e.to][1] - g.pts[cur][1];
-        return (vx * d[0] + vz * d[1]) / (Math.hypot(vx, vz) || 1) >= -0.5;
-      });
-      if (fwd.length) opts = fwd;
-    }
-    let pick = opts[0];
-    if (opts.length > 1) {
-      const dx = dir ? dir[0] : 0, dz = dir ? dir[1] : 0;
-      const score = (e: Edge) => { const vx = g.pts[e.to][0] - g.pts[cur][0], vz = g.pts[e.to][1] - g.pts[cur][1]; return (vx * dx + vz * dz) / (Math.hypot(vx, vz) || 1); };
-      let straight = opts[0];
-      for (const e of opts) if (score(e) > score(straight)) straight = e;
-      if (!dir || rnd() < STRAIGHT_ON) pick = straight;
-      else { const others = opts.filter((e) => e !== straight); pick = others[Math.floor(rnd() * others.length)]; }
-    }
-    const vx = g.pts[pick.to][0] - g.pts[cur][0], vz = g.pts[pick.to][1] - g.pts[cur][1], L = Math.hypot(vx, vz) || 1;
-    if (L > 0.01) dir = [vx / L, vz / L]; got += pick.w; prevNode = cur; cur = pick.to;
-    out.push([g.pts[cur][0], g.pts[cur][1]]);
-  }
-}
-
-export function wanderFrom(at: Pt, length: number): Pt[] {
-  const g = G(), s = nearestNode(g, at[0], at[1]), out: Pt[] = [[g.pts[s][0], g.pts[s][1]]];
-  walk(g, s, -1, null, length, out);
-  return out;
-}
-
-export function extendWander(path: Pt[], length: number): Pt[] {
-  if (!path.length) return [];
-  const g = G(), last = path[path.length - 1], cur = nearestNode(g, last[0], last[1]), out = path.slice();
-  let prevNode = -1, dir: Pt | null = null;
-  if (path.length > 1) {
-    const p = path[path.length - 2], vx = last[0] - p[0], vz = last[1] - p[1], L = Math.hypot(vx, vz);
-    if (L > 1e-6) { dir = [vx / L, vz / L]; const pn = nearestNode(g, p[0], p[1]); if (pn !== cur) prevNode = pn; }
-  }
-  walk(g, cur, prevNode, dir, length, out);
-  return out;
-}
-
 /** The road ahead of a car at `at` facing `h`: straight on at every fork, for `length` metres or to a dead end. It starts at
  *  the nearest point of a road that runs the car's way: at a junction the side road's end can be nearer than the car's own road. */
 export function roadAhead(at: Pt, h: number, length: number): Pt[] {
@@ -145,5 +88,3 @@ export function pointOnRoad(roadId: string, s: number): Pt {
   const p = routePoint(roadRoute(roadById(roadId)), s);
   return [p.x, p.z];
 }
-/** A random point on the hub's wander road (where hub traffic and rivals are put back). */
-export function hubPoint(): Pt { return pointOnRoad(HUB.wander, rnd() * roadRoute(roadById(HUB.wander)).len); }

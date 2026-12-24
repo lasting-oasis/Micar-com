@@ -21,7 +21,7 @@ import { rnd } from '../random';
 import { t, type Lang } from '../../i18n';
 import { buildRentalLot } from '../../scene/world/rentalLot';
 import { RENTAL_BAY, RENTAL_CAM, RENTAL_KIOSK } from '../rental';
-import { buildHub, mountTrack, sessionTrackLib, rewriteSign, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
+import { buildHub, mountTrack, sessionTrackLib, nameSprite, rewriteSign, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
 import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
@@ -31,9 +31,9 @@ import { RacerField } from './field';
 import type { Look } from './fieldRules';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
-import { hubPoint } from './roadGraph';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
-import { makeAI, parkAI, setWallZone, setWander, type AI } from './ai';
+import { makeAI, parkAI, setWallZone, type AI } from './ai';
+import { onLoop } from './traffic';
 import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
 import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun, type Racer } from './events';
 import { StripSim } from './sim';
@@ -117,6 +117,14 @@ const recOf = (g: THREE.Object3D) => g.userData.strip as CarRec;
 type ModelNodes = { pivots: THREE.Object3D[]; wheels: THREE.Object3D[] };
 
 
+/** A rival's sign over its car: its name, and under that where it is going (null without a DOM). It is sized for the
+ *  camera that draws it, a frame behind: about one size on the screen, but never more than a car's length. */
+function rivalSign(car: THREE.Group, name: string): THREE.Sprite | null {
+  const tag = nameSprite(name); if (!tag) return null;
+  const fit = (dist: number): void => { const w = clamp(dist * .19, 1.5, 5); tag.scale.set(w * W, w / 4 * W, 1); tag.position.set(0, (1.875 + w / 8) * W, 0); };
+  tag.onBeforeRender = (_r, _s, cam) => { const c = cam.matrixWorld.elements, at = car.matrixWorld.elements; fit(Math.hypot(c[12] - at[12], c[13] - at[13], c[14] - at[14]) / W); };
+  fit(Infinity); car.add(tag); return tag;
+}
 /** The driver's ghost: one mesh of a car's far shape (some 330 to 410 triangles), see-through, unlit, casting nothing. */
 const GHOST_TINT = '#bfe6ff', GHOST_ALPHA = .38, GHOST_NEAR = 3, GHOST_FULL = 9, GHOST_FAR = 300; // metres: not drawn over the player's own car, and not at all past GHOST_FAR
 function ghostMesh(style: BodyStyle): THREE.Mesh {
@@ -144,8 +152,6 @@ export class StripScene {
 
   private readonly opts: StripSceneOpts;
   private readonly kitted = new Set<THREE.Group>();
-  private tags: THREE.Sprite[] = [];
-  private tagTex: THREE.Texture | null = null;
   /** reflections for each look: the hub's sunny day, the circuits' overcast one */
   private env: Record<Weather, THREE.WebGLRenderTarget> | null = null;
   private gpsMesh: THREE.Mesh | null = null;
@@ -209,9 +215,9 @@ export class StripScene {
     if (this.opts.renderer) { this.env = { hub: makeEnv(this.opts.renderer, 'hub'), circuit: makeEnv(this.opts.renderer, 'circuit') }; this.scene.environment = this.env.hub.texture; }
     for (const st of STYLES) getStyleGeometry(st); // every body style now, so a race start never builds one
     this.gpsMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    this.tagTex = radialTexture();
     this.spawnTraffic(STRIP_TRAFFIC);
     this.spawnRivals();
+    this.sim.traffic.scatter();
     this.ready = true;
   }
 
@@ -265,25 +271,20 @@ export class StripScene {
     const kit = g.userData.ntParts as PartsKit | undefined;
     if (kit) disposeParts(kit);
     this.kitted.delete(g);
+    const tag = g.userData.tag as THREE.Sprite | null | undefined; if (tag) { tag.removeFromParent(); tag.material.map?.dispose(); tag.material.dispose(); g.userData.tag = undefined; }
     disposeCarModel(g);
   }
   private spawnTraffic(count: number): void {
     for (let k = 0; k < count; k++) {
       const m = this.spawnCar(pick(STYLES), pick(TRAFFIC_COLS));
-      const A = makeAI({ m, vmax: 11 + rnd() * 5, acc: 4, brk: 7, kind: 'traffic', lane: 3.2 });
-      setWander(A, hubPoint());
-      this.ais.push(A);
+      this.ais.push(makeAI({ m, vmax: 11 + rnd() * 5, acc: 4, brk: 7, kind: 'traffic' }));
     }
   }
   private spawnRivals(): void {
     for (let k = 0; k < STRIP_RIVALS; k++) {
       const c = clone(STOCK_CFG); c.color = pick(PALETTE)[0]; c.spoiler = (2 + k) as CarCfg['spoiler']; c.rim = 'mesh'; c.neon = RIVAL_NEON[k]; c.finish = 'candy';
-      const m = this.spawnCar(pick(STYLES), c.color, c);
-      const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tagTex, color: 0xffffff, transparent: true, depthWrite: false }));
-      tag.position.set(0, 2.6 * W, 0); tag.scale.set(1.2 * W, 1.2 * W, 1); m.add(tag); this.tags.push(tag);
-      const A = makeAI({ m, vmax: 16, acc: 6, brk: 8, kind: 'rival', lane: 3.0, name: RIVAL_NAMES[k], tag });
-      setWander(A, hubPoint());
-      this.ais.push(A);
+      const m = this.spawnCar(pick(STYLES), c.color, c), tag = m.userData.tag = rivalSign(m, RIVAL_NAMES[k]);
+      this.ais.push(makeAI({ m, vmax: 16, acc: 6, brk: 8, kind: 'rival', name: RIVAL_NAMES[k], tag: tag ?? undefined }));
     }
   }
   /** roll the wheels `v` m/s for dt, steer the front ones */
@@ -410,8 +411,8 @@ export class StripScene {
     this.sim.reported = null;
     this.sim.endOutrun();
     this.unmount();
-    for (const A of this.ais) { if (A.kind === 'traffic' || A.kind === 'rival') { A.hold = false; setWander(A, hubPoint()); } }
     if (place) this.placePlayer(SPAWN.x, SPAWN.z, SPAWN.h);
+    this.sim.traffic.scatter(this.PV);
     this.opts.onZone?.(this.zone, this.PV);
   }
 
@@ -468,10 +469,14 @@ export class StripScene {
   signOf(id: TrackId): [name: string, sub: string, grey: boolean] {
     const l = this.opts.lang?.() ?? 'en', o = trackOffer(id, this.stage()); return [TRACK_NAMES[id]?.[l] ?? id, o.from ? t(l, 'races.stage').replace('{n}', String(o.from)) : o.types.map(k => t(l, 'ev.' + k)).join(' · '), !!o.from];
   }
+  /** A rival's destination, in the player's language: "to Royal Park". */
+  private bound(A: AI): string { const l = this.opts.lang?.() ?? 'en', to = A.trip?.to; return to ? t(l, 'city.to').replace('{place}', TRACK_NAMES[to]?.[l] ?? to) : ''; }
   private signKey = '';
-  /** The portals' signs, written again when the language or the stage has changed. */
+  /** The portals' signs, written again when the language or the stage has changed; and a rival's, when it has somewhere else to go. */
   private writeSigns(): void {
-    if (this.zone.kind !== 'hub') return; const key = (this.opts.lang?.() ?? 'en') + this.stage(); if (key === this.signKey) return; this.signKey = key;
+    if (this.zone.kind !== 'hub') return;
+    for (const A of this.ais) { const tag = A.tag as THREE.Sprite | undefined, to = tag && A.trip ? this.bound(A) : ''; if (to && tag!.userData.to !== to) { tag!.userData.to = to; rewriteSign(tag, A.name, to); } }
+    const key = (this.opts.lang?.() ?? 'en') + this.stage(); if (key === this.signKey) return; this.signKey = key;
     for (const m of this.markers) if (m.kind === 'portal' && m.sign) rewriteSign(m.sign, ...this.signOf(m.id));
   }
   /** What Enter would do here (empty when nothing; nothing while an event or an outrun runs). */
@@ -530,7 +535,7 @@ export class StripScene {
       if (ticket !== this.startTicket || !this.ready || gen !== this.gen || !this.entered || this.zone.kind !== 'track' || this.zone.track.id !== id) return;
       this.sim.endOutrun();
       this.sim.reported = null;
-      if (this.runner.active) this.runner.cleanup(); // the run this one replaces ends first: sending the hub's cars on their way again takes chances too, and those are not this race's
+      if (this.runner.active) this.runner.cleanup(); // the run this one replaces ends first: whatever chances that takes are not this race's
       this.opts.onBeforeStart?.(ev);
       const best = o.net ? null : this.opts.best?.(ev) ?? null;
       this.runner.start(ev, { ...o, round: this.opts.wins?.(ev.id) ?? 0, slot: best?.slot });
@@ -588,7 +593,7 @@ export class StripScene {
       if (!R.done) { R.s = p.s; R.score = p.sc; }
     }
   }
-  /** Night Tuner's updateMarkers: pulse the open markers, dim the locked ones, hide all during an event; blink the rivals' tags */
+  /** Night Tuner's updateMarkers: pulse the open markers, dim the locked ones, hide all during an event; the rivals' names */
   private updateMarkers(t: number): void {
     const a = this.runner.active, st = this.stage();
     for (const m of this.markers) {
@@ -599,7 +604,7 @@ export class StripScene {
     }
     for (const A of this.ais) {
       const tag = A.tag as THREE.Sprite | undefined; if (!tag) continue;
-      tag.visible = !a && !A.parked; (tag.material as THREE.SpriteMaterial).opacity = .5 + .5 * Math.sin(t / 200);
+      tag.visible = !a && !A.parked; (tag.material as THREE.SpriteMaterial).opacity = A === this.outrun?.A || (A.cool <= 0 && onLoop(A)) ? 1 : .45; // faint while it cannot be challenged
     }
   }
 
@@ -653,7 +658,7 @@ export class StripScene {
       const px = (n: number) => n / sc; g.textAlign = 'center';
       for (const m of this.markers) { const hot = !!sel?.ev && trackOfEvent(sel.ev.id) === m.id, r = hot ? 11 : 7; if (m.kind !== 'portal' || (!hot && sc < 1.3)) continue; const [name, sub, grey] = this.signOf(m.id); g.fillStyle = grey ? '#9aa6b8' : ACCENT; g.font = `700 ${px(12)}px ` + MAP_FONT; g.fillText(name, m.x, m.z - r - px(5)); g.fillStyle = 'rgba(223,231,242,.8)'; g.font = `600 ${px(10)}px ` + MAP_FONT; g.fillText(sub, m.x, m.z + r + px(13)); }
     }
-    for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); }
+    for (const c of this.ais) { if (c.parked || c.kind === 'traffic') continue; g.fillStyle = c.kind === 'rival' ? TUBE_BLUE : CHROME; g.beginPath(); g.arc(c.x, c.z, 7, 0, 7); g.fill(); if (c.kind === 'rival' && c.trip) { g.font = `600 ${11 / sc}px ` + MAP_FONT; g.textAlign = 'center'; g.fillText(c.name + ' ' + this.bound(c), c.x, c.z + 7 + 14 / sc); } }
     g.save(); g.translate(PV.x, PV.z); g.rotate(Math.PI - PV.h); g.fillStyle = ACCENT; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.restore();
     g.restore();
     // the circuits and the hub are drawn from OpenStreetMap data (ODbL): credited on the map in both zones
@@ -668,8 +673,6 @@ export class StripScene {
     if (this.runner.active) this.runner.cleanup();
     for (const A of this.ais) this.disposeCar(A.m as THREE.Group | undefined);
     this.ais.length = 0;
-    for (const t of this.tags) t.material.dispose(); this.tags = [];
-    this.tagTex?.dispose(); this.tagTex = null;
     this.dropRibbon(); this.dropGate();
     this.setGps(null); this.gpsMat?.dispose(); this.gpsMat = null;
     if (this.env) { this.env.hub.dispose(); this.env.circuit.dispose(); this.env = null; }

@@ -43,7 +43,8 @@ export const rivalReach = (topMs: number, accel: number, mu: number, stage: numb
 /** `mu` the player's tyres, `v` the player's speed: the rival is already moving when the flag drops, so a flying start is worth nothing. */
 export function startOutrun(A: AI, topMs: number, accel: number, stage: number, fx?: Fx, o: { mu?: number; v?: number; route?: Route } = {}): Outrun {
   const route = o.route ?? outrunRoute(A), r = rivalReach(topMs, accel, o.mu ?? 1, stage), s = routeProgress(route, A.x, A.z, OUTRUN.BACK, 45).s;
-  A.route = route; A.path = null; A.wander = false; A.s = s; A.pace = paceOf(route, r); A.vmax = r.top; A.acc = r.acc; A.brk = r.brk + 2; A.v = Math.max(A.v, Math.min(o.v ?? 0, A.pace.at(s)));
+  A.route = route; A.lane = 0; A.s = s; // down the middle: between the two lanes of the traffic
+  A.pace = paceOf(route, r); A.vmax = r.top; A.acc = r.acc; A.brk = r.brk + 2; A.v = Math.max(A.v, Math.min(o.v ?? 0, A.pace.at(s)));
   fx?.banner('Outrun: get 300 m ahead'); fx?.sfx('go');
   return { A, t: 0, state: 'run', t2: 0, route, finish: Math.max(0, Math.min(route.len - 50, s + OUTRUN.LEN)), at: null, cut: 0, off: OUTRUN.OFF_S - OUTRUN.JOIN_S, drove: 0, gap: 0 };
 }
