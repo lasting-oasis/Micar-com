@@ -72,7 +72,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       best: () => { const r = rec(), s = st(); return r ? quickBests(withDevice(r, s.playerId ? s.gameState?.players[s.playerId]?.accountId : null)) : {}; },
       // the options are saved (world/options.ts) and read by the driving: transmission, units, camera, sound
       getOpt: (k) => getOption(k),
-      setOpt: (k, v) => { setOption(k, v); if (k === 'mute') audio.current?.setMute(!!getOptions().mute); if (k === 'models') setCarModels(getOptions().models); },
+      setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); },
       lang: () => live.current.lang,
     });
     model.current.predictor = new Predictor();
@@ -84,7 +84,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
 
   // sound, and the world under the garage drawn sparingly while it is covered
   useEffect(() => {
-    audio.current = new Audio(getOptions().mute);
+    audio.current = new Audio(getOptions().mute); audio.current.follow();
     const s = useGameStore.getState(), was = s.menuCoversWorld; s.setMenuCoversWorld(true);
     return () => { audio.current?.dispose(); audio.current = null; useGameStore.getState().setMenuCoversWorld(was); };
   }, []);

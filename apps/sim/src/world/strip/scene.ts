@@ -42,6 +42,7 @@ import { WarmupView } from './warmupView';
 import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
 import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun, type Racer } from './events';
 import { StripSim } from './sim';
+import { Opponents } from './heard';
 
 const W = WORLD_PER_M;
 /** a circuit is fetched from this far off its portal (m; they stand 50 apart); an event waits this long for its circuit's scenery (ms) */
@@ -262,6 +263,10 @@ export class StripScene {
   drawField(cam: THREE.Vector3, high: boolean): void { this.field?.draw(cam, high); }
   /** how each of them was drawn last (the smoke) */
   fieldLooks(): Look[] { return (this.runner.active?.racers ?? []).filter(R => R.remote).map(R => this.field?.look(R.m as THREE.Group) ?? 'none'); }
+  /** The other cars the sound is told of, once per frame after draw(); and the engine of a rival who may be raced soon (heard.ts). */
+  private readonly opponents = new Opponents(); private readonly drawnAs = (A: AI): BodyStyle => recOf(A.m as THREE.Group).style;
+  heard(dt: number): ReturnType<Opponents['now']> { return this.opponents.now(this.sim, dt, this.drawnAs); }
+  soonHeard(): ReturnType<Opponents['soon']> { return this.opponents.soon(this.sim, this.PV, this.drawnAs); }
   /** Their names over their cars, for the HUD's canvas: `w` x `h` px, its top `top` px down the page the 3D view fills.
    *  None over a car that has gone quiet or is not drawn. */
   labels(cam: THREE.PerspectiveCamera, { w, h, top }: { w: number; h: number; top: number }): readonly Label[] {

@@ -17,7 +17,8 @@ export type TyreLevels = { scrub: number; slide: number; spin: number; lock: num
 /** `scrub`: the front lets go (the car runs wide); `slide`: the rear steps out; `spin`: more power than the tyres can put down; `lock`: more brake than they can. */
 export function tyreLevels(V: Vehicle, out: TyreLevels): TyreLevels {
   const P = V.P, sp = Math.abs(V.u), ux = Math.max(sp, 1.2), slow = Math.min(1, sp / 9), dz = -V.ax * P.h / P.L * 2 / 9.81;
-  const af = Math.abs(V.delta - Math.atan2(V.v + P.a * V.w, ux)) / peakSlip(P.B), ar = Math.abs(Math.atan2(V.v - P.b * V.w, ux)) / peakSlip(P.B * 1.05);
+  // against the way the tyre is rolling, as physics.ts has it: backwards, the steering counts the other way round
+  const af = Math.abs((V.u < 0 ? -V.delta : V.delta) - Math.atan2(V.v + P.a * V.w, ux)) / peakSlip(P.B), ar = Math.abs(Math.atan2(V.v - P.b * V.w, ux)) / peakSlip(P.B * 1.05);
   out.scrub = clamp((af - .58) / .5, 0, 1) * slow * clamp(1 + dz, .5, 1.5); out.slide = Math.max(clamp((ar - .6) / .7, 0, 1), V.hand ? .7 : 0) * slow * clamp(1 - dz, .5, 1.5);
   const over = Math.max(V.spinF, V.spinR); out.spin = V.brk > .05 || V.hand || V.thr < .05 ? 0 : over * Math.min(1, sp / 3 + .2); out.lock = V.brk > .05 ? over * Math.min(1, sp / 6) : 0;
   out.scrub = Math.min(1, out.scrub); out.slide = Math.min(1, out.slide); return out;

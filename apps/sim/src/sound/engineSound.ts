@@ -39,7 +39,7 @@ class Seg {
   }
 }
 
-export type EngineSoundOptions = { seed?: number; /** 0 = both tailpipes in the middle, 1 = one per side. */ spread?: number };
+export type EngineSoundOptions = { seed?: number; /** 0 = both tailpipes in the middle, 1 = one per side. */ spread?: number; /** It already turns this fast; without it, it starts from a stand. */ rpm?: number };
 
 export class EngineSound {
   // What the driving model sets, as often as it likes. Smoothed inside.
@@ -84,7 +84,7 @@ export class EngineSound {
   constructor(facts: SoundFacts, sampleRate: number, opts: EngineSoundOptions = {}) {
     const sr = this.sr = sampleRate, e = facts.engine, x = facts.exhaust;
     this.rotary = e.layout === 'rotary';
-    this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1;
+    this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1; this.rpmS = opts.rpm ?? 0;
     this.kS = 1 - Math.exp(-1 / (0.015 * sr));
     this.spoolUp = 1 - Math.exp(-1 / (0.20 * sr));
     this.spoolDown = 1 - Math.exp(-1 / (0.14 * sr));

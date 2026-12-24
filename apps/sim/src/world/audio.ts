@@ -1,6 +1,9 @@
 // Synth audio, ported as is from Night Tuner 08-hud.js: a three-oscillator engine through a
 // lowpass, turbo whine, tyre skid / nitrous hiss / wind noise beds, and the blip/burst sfx table;
-// and since then two more noise beds: the ground under the wheels, and a scrape along a wall.
+// and since then two more noise beds (the ground under the wheels, a scrape along a wall), a noise for
+// each end of the car's tyres in place of the one, and the nearest rivals. Everything goes through one
+// of four volumes (the engine, the world outside it, the effects, the signals), then the main one,
+// then, only while they are on, one speaker and the quiet room.
 // The AudioContext is made lazily on resume() (call it from a user gesture); before that, and in
 // node where there is no AudioContext, every call is a no-op.
 // The physical model in ../sound normally voices the engine. The oscillators cover browsers without
@@ -8,7 +11,14 @@
 import { clamp, torqueAt, type Vehicle } from './physics';
 import { groundSound, looseShare } from './surface';
 import type { DriveEvent } from './driver';
+import { getOptions, onOptions, type DriveOptions } from './options';
 import type { SoundFacts } from '../sound/facts';
+import { CAMERA_MIX, hear, pickVoices, tyreLevels, type CameraMix, type Ear, type Source } from '../sound/mix';
+import { MOTOR_PARTS, MOTOR_Q, motorSound } from '../sound/motor';
+import { LEAST_PULL, MODEL_GAIN, loopLoud, loopSpeed, type Loops, type RivalEngine } from '../sound/rivalLoop';
+import { RIVAL_LOOPS, type LoopShelf } from '../sound/rivalLoops';
+
+export { motorSound };
 
 export type SoundMode = 'classic' | 'model';
 /** Which engine sound the page asked for; the physical model is the default. */
@@ -32,19 +42,21 @@ export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; th
 /** The firing comes back for at least this long between two gear changes that follow each other at once, so that each is heard (s). */
 const BITE = .03;
 
-/** What an electric car's motor is heard as: its pitch from its own revs, whatever the road does (a wheel that spins hurries it), and its
- *  loudness from its work. Pulling is the loudest, giving power back to the battery is heard too, with an edge of its own, and coasting is
- *  the quietest. `third`: the third oscillator's step above the first. */
-export function motorSound(V: Vehicle): { f: number; third: number; cutoff: number; gain: number } {
-  const pull = Math.max(0, V.mot), regen = Math.max(0, -V.mot), f = 52 + .035 * V.rpm * (1 + .35 * Math.max(V.spinF, V.spinR));
-  return { f, third: 3 + .5 * regen, cutoff: f * (2 + Math.abs(V.mot)), gain: Math.min(1, V.rpm / 1500) * (.018 + .055 * pull + .035 * regen) };
-}
+/** What the driver's options say of the sound: how loud each part is (0 to 1), a quiet room, one speaker. */
+export type Volumes = Pick<DriveOptions, 'volMaster' | 'volEngine' | 'volWorld' | 'volFx' | 'volUi' | 'night' | 'mono'>;
+const FULL: Volumes = { volMaster: 1, volEngine: 1, volWorld: 1, volFx: 1, volUi: 1, night: false, mono: false }, HEARD = Object.keys(FULL) as (keyof Volumes)[];
+/** The quiet room's compressor makes up for more than it takes: with this after it a coasting engine comes up by 8 dB, and one flat out, over the engines of the game, comes down by 0 to 6. */
+const NIGHT_TRIM = .42;
+/** A rival as the sound is told of it each frame: where it is and how it moves, its engine (null: the same as the player's own), its revs, and how hard it pulls (0: coasting, to 1). */
+export type Opponent = Source & { engine: RivalEngine | null; rpm: number; load: number };
+/** One rival sounding: its two loops in step, pulling and coasting, then what distance takes off the top, how loud, and where between the ears. `ends`: when the last of it is out (s). */
+type Playing = { id: number; L: Loops; on: AudioBufferSourceNode; off: AudioBufferSourceNode; pull: GainNode; coast: GainNode; lp: BiquadFilterNode; g: GainNode; pan: StereoPannerNode | null; at: { id: number; gain: number; pan: number; pitch: number; dull: number }; fresh: boolean; ends: number };
 
 type Ctx = AudioContext;
 type Nodes = {
-  master: GainNode; noise: AudioBuffer;
+  master: GainNode; /** the four volumes before it */ eng: GainNode; world: GainNode; fx: GainNode; ui: GainNode; noise: AudioBuffer;
   e1: OscillatorNode; e2: OscillatorNode; e3: OscillatorNode; ef: BiquadFilterNode; eg: GainNode;
-  wh: OscillatorNode; whg: GainNode; skg: GainNode; nsg: GainNode; wdg: GainNode;
+  wh: OscillatorNode; whg: GainNode; /** the front tyres' noise and the rear's */ ftf: BiquadFilterNode; ftg: GainNode; rtf: BiquadFilterNode; rtg: GainNode; nsg: GainNode; wdg: GainNode;
   gdf: BiquadFilterNode; gdg: GainNode; scg: GainNode;
 };
 /** A low band has less of the noise in it than a high one: made up for against this one (Hz), so that a surface is as loud as its figure says. */
@@ -65,6 +77,11 @@ export class Audio {
   private quiet = true;
   private facts: SoundFacts | null = null;
   private electric = false;
+  /** the engine a rival with the same car has: the player's own */ private own: RivalEngine | null = null;
+  private vol: Volumes = FULL; private cam: CameraMix = CAMERA_MIX[0]; private readonly tyres = { scrub: 0, slide: 0, spin: 0, lock: 0 };
+  /** What stands between the master and the speakers, and which modes that is for (-1: nothing is connected yet). */ private after: AudioNode[] = []; private routed = -1;
+  /** The rivals heard: which car each of the two voices is for, and what it plays. */ private readonly slots = [-1, -1]; private readonly playing: (Playing | null)[] = [null, null];
+  /** s: a frame's length, evened out over about five, and how long each leads the engine's continuous controls */ private even = 1 / 60; private lead = .01;
   private node: AudioWorkletNode | null = null;
   private nodeGain: GainNode | null = null;
   /** What the Garage changed that the model was last told: a turbo fitted, and the redline (an ECU remap raises it). */
@@ -131,11 +148,11 @@ export class Audio {
   /** Forget what the looks saw: the output was changed on purpose (a tab shown again), so the next look starts afresh. */
   private forget(): void { this.seenTime = -1; this.seenState = ''; this.lookedAt = this.fineAt = -1; this.movedAt = this.stillAt = NaN; }
 
-  constructor(private muted = false, private mode: SoundMode = 'classic') {}
+  constructor(private muted = false, private mode: SoundMode = 'classic', private readonly loops: Pick<LoopShelf, 'get' | 'work'> = RIVAL_LOOPS) {}
 
   /** The car being driven, for the engine sound model (null: no piston engine to model). Safe before resume(). */
   setCar(voice: SoundFacts | 'electric' | null): void {
-    this.electric = this.mode === 'model' && voice === 'electric';
+    this.own = voice; this.electric = this.mode === 'model' && voice === 'electric';
     this.facts = voice === 'electric' ? null : voice;
     this.sentTurbo = false;
     this.sentRedline = this.facts?.redline ?? 0;
@@ -163,7 +180,7 @@ export class Audio {
     this.node?.port.postMessage({ facts: g, ownVent: !this.sentTurbo });
   }
 
-  private startModel(AC: Ctx, master: GainNode): void {
+  private startModel(AC: Ctx, out: GainNode): void {
     if (this.mode !== 'model' || !AC.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
     // The build bundles the worklet into one file. The dev server's worker wrapper does not run in a
     // worklet, so in development the module is loaded as the dev server serves it.
@@ -173,8 +190,8 @@ export class Audio {
     loaded
       .then(() => {
         if (this.AC !== AC) return; // disposed while loading
-        const node = new AudioWorkletNode(AC, 'micar-engine', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { facts: this.facts } });
-        const g = AC.createGain(); g.gain.value = 0; node.connect(g).connect(master);
+        const node = new AudioWorkletNode(AC, 'micar-engine', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { facts: this.facts }, parameterData: { exhaust: this.cam.exhaust, intake: this.cam.intake, bay: this.cam.bay } });
+        const g = AC.createGain(); g.gain.value = 0; node.connect(g).connect(out);
         // A processor counts its own fresh starts; the readout keeps counting across rebuilds and ignores a processor gone since.
         const before = this.modelResets;
         node.port.onmessage = (e: MessageEvent<{ resets?: number }>) => { if (this.node === node && typeof e.data?.resets === 'number') this.modelResets = before + e.data.resets; };
@@ -198,7 +215,31 @@ export class Audio {
   }
   private wakeUp(AC: Ctx): void { if (AC.state !== 'running' && AC.state !== 'closed') void AC.resume().catch(() => {}); }
 
-  setMute(m: boolean): void { this.muted = m; if (this.A) this.A.master.gain.value = m ? 0 : .55; }
+  private unfollow: (() => void) | null = null;
+  /** From here on what the driver's options say of the sound is heard the moment it is chosen, on whatever screen; dispose() ends it. */
+  follow(): void { const heed = () => { const o = getOptions(); if (o.mute !== this.muted) this.setMute(o.mute); if (HEARD.some(k => o[k] !== this.vol[k])) this.volumes(o); }; this.unfollow?.(); this.unfollow = onOptions(heed); heed(); }
+  private loud(): number { return this.muted ? 0 : .55 * this.vol.volMaster ** 2; }
+  setMute(m: boolean): void { this.muted = m; if (this.A) this.A.master.gain.value = this.loud(); }
+  /** The volumes (squared: half way sounds like half), one speaker, the quiet room: heard at once. */
+  volumes(o: Volumes): void {
+    this.vol = { ...o }; const AC = this.AC, A = this.A; if (!AC || !A) return; const t = AC.currentTime;
+    for (const [g, v] of [[A.master, this.loud()], [A.eng, o.volEngine ** 2], [A.world, o.volWorld ** 2], [A.fx, o.volFx ** 2], [A.ui, o.volUi ** 2]] as const) g.gain.setTargetAtTime(v, t, .05);
+    this.route(AC, A.master);
+  }
+  /** From the master to the speakers: one speaker (both sides the same), then the quiet room (what is faint comes up, what is loud stays), each there only while it is on.
+   *  A browser without a compressor keeps the sound as it is: this runs inside the tap that makes the output, and throwing here would leave none. */
+  private route(AC: Ctx, master: GainNode): void {
+    const { mono, night } = this.vol, want = (mono ? 1 : 0) + (night ? 2 : 0); if (want === this.routed) return; const way: AudioNode[] = [];
+    if (mono) { const m = AC.createGain(); m.channelCount = 1; m.channelCountMode = 'explicit'; way.push(m); }
+    if (night && AC.createDynamicsCompressor) { const c = AC.createDynamicsCompressor(), g = AC.createGain(); c.threshold.value = -40; c.ratio.value = 4; c.knee.value = 12; c.attack.value = .004; c.release.value = .18; g.gain.value = NIGHT_TRIM; way.push(c, g); }
+    if (this.routed >= 0) master.disconnect(this.after[0] ?? AC.destination); for (const n of this.after) n.disconnect(); // ?audiodebug listens to the master too: only this way out goes
+    let from: AudioNode = master; for (const n of [...way, AC.destination]) { from.connect(n); from = n; } this.after = way; this.routed = want;
+  }
+  /** Which camera listens (0 chase, 1 far, 2 hood). The chase mix is the one the game had. */
+  camera(mode: number): void {
+    const c = CAMERA_MIX[mode] ?? CAMERA_MIX[0]; if (c === this.cam) return; this.cam = c; const AC = this.AC, p = this.node?.parameters; if (!AC || !p) return;
+    for (const k of ['exhaust', 'intake', 'bay'] as const) p.get(k)?.setTargetAtTime(c[k], AC.currentTime, .15);
+  }
 
   /** What the physics steps of this frame did, each heard once and at its own moment. With the engine model playing, a gear change cuts its firing
    *  and a turbo vents through it; the oscillators have only the noise bursts. */
@@ -233,20 +274,22 @@ export class Audio {
     }
   }
 
-  /** Night Tuner's engineAudio, once per frame: `speed` in m/s; `on` false fades every bed out. */
-  engine(V: Vehicle, sp: number, on: boolean): void {
+  /** Night Tuner's engineAudio, once per frame: `speed` in m/s; `on` false fades every bed out; `dt`: the frame's length (s). */
+  engine(V: Vehicle, sp: number, on: boolean, dt = 1 / 60): void {
     const AC = this.AC, A = this.A; if (!AC || !A) return; const t = AC.currentTime;
     this.watch();
     if (!on) { this.silence(); return; }
-    this.quiet = false;
+    if (this.quiet) for (const g of this.beds(A)) g.cancelScheduledValues(t); // back before the fade is over: the 0 at its end is still to come, and would cut in
+    this.quiet = false; this.even += (Math.min(dt, .1) - this.even) * .2;
+    const lead = this.lead = clamp(.6 * this.even, .008, .03); // most of a frame: at 30 a second .01 is a stair. Evened, for a time that jumps with every dropped frame makes the pitch less even than .01 does
     const model = this.modelActive && this.node && this.nodeGain;
     const d = engineDrive(V, this.facts?.engine.induction === 'turbo');
     if (model) {
       if (!!V.P.turbo !== this.sentTurbo || V.P.redline !== this.sentRedline) { this.sentTurbo = !!V.P.turbo; this.sentRedline = V.P.redline; this.send(); }
       const p = this.node!.parameters;
-      for (const k of ['rpm', 'throttle', 'load', 'boost', 'limit'] as const) p.get(k)?.setTargetAtTime(d[k], t, .01);
+      for (const k of ['rpm', 'throttle', 'load', 'boost', 'limit'] as const) p.get(k)?.setTargetAtTime(d[k], t, lead);
       p.get('cut')?.setTargetAtTime(V.blown ? 1 : 0, t, .01); // a gear change cuts by its own event, the limiter by its own beat: read here, both would follow the frame rate
-      this.nodeGain!.gain.setTargetAtTime(this.muted ? 0 : .9, t, .03);
+      this.nodeGain!.gain.setTargetAtTime(this.muted ? 0 : MODEL_GAIN, t, .03);
     } else if (this.nodeGain) this.nodeGain.gain.setTargetAtTime(0, t, .03);
     // While the worklet loads (or on browsers without one), keep the firing pitch of this engine.
     // Explicit classic mode keeps the original three-oscillator patch.
@@ -263,11 +306,12 @@ export class Audio {
     const fallbackBoost = !this.electric && !model && (tb || engine?.induction === 'turbo') ? d.boost : 0;
     A.whg.gain.setTargetAtTime(fallbackBoost * .014 * (1 + (tb?.gain ?? 0) * 4), t, .08);
     A.wh.frequency.setTargetAtTime(1400 + V.rpm * .5 + fallbackBoost * 800, t, .05);
-    const skid = clamp((Math.abs(V.beta) - .14) * 3, 0, 1) * Math.min(1, sp / 12) + Math.max(V.spinF, V.spinR) * .6 * Math.min(1, sp / 4) + (V.hand ? .5 * Math.min(1, sp / 6) : 0);
-    A.skg.gain.setTargetAtTime(Math.min(1, skid) * .16 * (1 - looseShare(V.on)), t, .05); // a tyre does not squeal on grass
+    const T = tyreLevels(V, this.tyres), hard = .16 * (1 - looseShare(V.on)) * this.cam.road; // a tyre does not squeal on grass
+    A.ftg.gain.setTargetAtTime(hard * Math.max(T.scrub, T.lock), t, .05); A.rtg.gain.setTargetAtTime(hard * Math.max(T.slide, T.spin), t, .05);
+    if (T.scrub + T.lock > .01) A.ftf.frequency.setTargetAtTime(700 + 1200 * T.lock / (T.scrub + T.lock), t, .05); if (T.slide + T.spin > .01) A.rtf.frequency.setTargetAtTime(T.spin > T.slide ? 1150 : 1500, t, .05); // (one that has fallen silent keeps its note)
     const G = groundSound(V.on, sp); if (G.hz) A.gdf.frequency.setTargetAtTime(G.hz, t, .04);
-    A.gdg.gain.setTargetAtTime(G.hz ? G.gain * Math.sqrt(EVEN_HZ / G.hz) : 0, t, .04);
-    A.nsg.gain.setTargetAtTime(V.nosOn ? .09 : 0, t, .05); A.wdg.gain.setTargetAtTime(Math.min(.12, sp * sp * .00006), t, .1);
+    A.gdg.gain.setTargetAtTime(G.hz ? G.gain * Math.sqrt(EVEN_HZ / G.hz) * this.cam.road : 0, t, .04);
+    A.nsg.gain.setTargetAtTime(V.nosOn ? .09 : 0, t, .05); A.wdg.gain.setTargetAtTime(Math.min(.12, sp * sp * .00006) * this.cam.wind, t, .1);
   }
 
   /** The car slides along something it leans on, this fast (m/s; 0: it does not): once per frame, after engine(). A hit is the crash's sound, not this one. */
@@ -276,18 +320,51 @@ export class Audio {
     A.scg.gain.setTargetAtTime(Math.min(.14, .006 * speed), AC.currentTime, speed > 0 ? .02 : .06);
   }
 
-  /** Fade every bed (engine, turbo, skid, nitrous, wind, ground, scrape) to silence: out of the car, paused, the Garage.
+  /** Whose engine may be heard soon: an opponent's who is near, or (null) one like the player's, which a race's rivals drive. Its loops are begun. */
+  soon(e: RivalEngine | null): void { const k = e ?? this.own; if (k && this.AC && !this.deaf) this.loops.get(k, this.AC.sampleRate); }
+  /** Muted, or turned down to nothing: no rival is worth a loop. */
+  private get deaf(): boolean { return this.muted || !this.vol.volMaster || !this.vol.volWorld; }
+  /** The other racers, once per frame after engine(): the two that matter most to the ear are heard, each where it is. A loop takes a while to make: that goes on here, a little in every frame. */
+  rivals(cars: readonly Opponent[], ear: Ear): void {
+    const AC = this.AC, A = this.A; if (!AC || !A || this.quiet) return; const t = AC.currentTime;
+    pickVoices(this.deaf ? [] : cars, ear, this.slots);
+    this.slots.forEach((id, i) => {
+      const car = id < 0 ? undefined : cars.find(c => c.id === id), e = car && (car.engine ?? this.own), L = e ? this.loops.get(e, AC.sampleRate) : null; let p = this.playing[i];
+      if (p && (p.id !== id || p.L !== L)) this.fade(p, t); if (p && t >= p.ends) { this.unhook(p); p = null; } // the old one is out before the new one comes in: never more than two
+      if (!car || !e || !L || (p && p.ends < Infinity)) return; p ??= this.playing[i] = this.voice(AC, A.world, id, L);
+      const h = hear(car, ear, p.at), rate = loopSpeed(e, car.rpm) * h.pitch, pull = clamp(car.load, LEAST_PULL, 1), set = (q: AudioParam, v: number, tc: number) => { if (p!.fresh) q.value = v; else q.setTargetAtTime(v, t, tc); };
+      set(p.on.playbackRate, rate, this.lead); set(p.off.playbackRate, rate, this.lead); set(p.pull.gain, pull, .03); set(p.coast.gain, 1 - pull, .03); set(p.lp.frequency, h.dull, .05); if (p.pan) set(p.pan.pan, h.pan, .05);
+      p.g.gain.setTargetAtTime(h.gain * L.level * loopLoud(e, car.rpm), t, .05); p.fresh = false;
+    });
+    this.loops.work();
+  }
+  /** The rivals sounding now, each as the ear has it. */
+  voices(): { id: number; gain: number; pan: number }[] { return this.playing.flatMap(p => p && p.ends === Infinity ? [{ id: p.id, gain: p.at.gain, pan: p.at.pan }] : []); }
+  private voice(AC: Ctx, out: GainNode, id: number, L: Loops): Playing {
+    const loop = (d: Float32Array) => { const b = AC.createBuffer(1, d.length, L.sampleRate), s = AC.createBufferSource(); b.getChannelData(0).set(d); s.buffer = b; s.loop = true; return s; }, gain = () => { const g = AC.createGain(); g.gain.value = 0; return g; };
+    const on = loop(L.on), off = loop(L.off), pull = gain(), coast = gain(), lp = AC.createBiquadFilter(), g = gain(), pan = AC.createStereoPanner ? AC.createStereoPanner() : null; lp.type = 'lowpass';
+    on.connect(pull).connect(lp); off.connect(coast).connect(lp); if (pan) lp.connect(g).connect(pan).connect(out); else lp.connect(g).connect(out);
+    const p: Playing = { id, L, on, off, pull, coast, lp, g, pan, at: { id, gain: 0, pan: 0, pitch: 1, dull: 0 }, fresh: true, ends: Infinity }, t = AC.currentTime, from = id * .382 % 1 * L.on.length / L.sampleRate; // two of the same engine do not start on the same sample
+    on.onended = () => this.unhook(p); on.start(t, from); off.start(t, from); return p;
+  }
+  private fade(p: Playing, t: number): void { if (p.ends < Infinity) return; p.ends = t + .12; const g = p.g.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .02); g.setValueAtTime(0, p.ends); p.on.stop(p.ends); p.off.stop(p.ends); }
+  private unhook(p: Playing): void { for (const n of [p.on, p.off, p.pull, p.coast, p.lp, p.g, p.pan]) n?.disconnect(); const i = this.playing.indexOf(p); if (i >= 0) this.playing[i] = null; }
+
+  /** What sounds for as long as one drives: the engine, the turbo, the tyres, the nitrous, the wind, the ground, a scrape, the engine model. */
+  private beds(A: Nodes): AudioParam[] { return [A.eg, A.whg, A.ftg, A.rtg, A.nsg, A.wdg, A.gdg, A.scg, ...(this.nodeGain ? [this.nodeGain] : [])].map(g => g.gain); }
+  /** Fade every bed and every rival to silence: out of the car, paused, the Garage.
    *  A short fade, then exactly 0 from 0.4 s on. Once quiet, later calls schedule nothing. */
   silence(): void {
     const AC = this.AC, A = this.A; if (!AC || !A || this.quiet) return; const t = AC.currentTime;
-    for (const g of [A.eg, A.whg, A.skg, A.nsg, A.wdg, A.gdg, A.scg, ...(this.nodeGain ? [this.nodeGain] : [])]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .05); g.gain.setValueAtTime(0, t + .4); }
+    for (const g of this.beds(A)) { g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .05); g.setValueAtTime(0, t + .4); }
+    for (const p of this.playing) if (p) this.fade(p, t); this.slots.fill(-1);
     this.quiet = true;
   }
 
   /** the output's clock (s); 0 before the sound is on */
   now(): number { return this.AC?.currentTime ?? 0; }
-  /** The beds' current gains (engine, turbo, skid, nitrous, wind, ground, scrape); [] before the context exists. */
-  levels(): number[] { const A = this.A; return A ? [A.eg, A.whg, A.skg, A.nsg, A.wdg, A.gdg, A.scg].map(g => g.gain.value) : []; }
+  /** The beds' current gains (engine, turbo, tyres: the louder end, nitrous, wind, ground, scrape); [] before the context exists. */
+  levels(): number[] { const A = this.A, v = (g: GainNode) => g.gain.value; return A ? [v(A.eg), v(A.whg), Math.max(v(A.ftg), v(A.rtg)), v(A.nsg), v(A.wdg), v(A.gdg), v(A.scg)] : []; }
 
   /** Suspend the context (the tab is hidden); wake() picks it up again. */
   suspend(): void { const AC = this.AC; if (AC && AC.state === 'running') void AC.suspend().catch(() => {}); }
@@ -310,7 +387,7 @@ export class Audio {
 
   /** Close the context (leaving the world): it closes only with its last user. */
   dispose(): void {
-    const AC = this.AC;
+    const AC = this.AC; this.unfollow?.(); this.unfollow = null;
     this.drop();
     if (AC && shared?.AC === AC) { shared.users.delete(this); if (!shared.users.size) { shared = null; void AC.close().catch(() => {}); } }
   }
@@ -319,11 +396,12 @@ export class Audio {
   private drop(): void {
     if (this.AC) {
       for (const src of this.sources) { try { src.stop(); } catch { /* never started */ } }
+      for (const p of this.playing) if (p) { p.on.stop(); p.off.stop(); this.unhook(p); } for (const n of this.after) n.disconnect();
       try { this.node?.disconnect(); } catch { /* not connected */ }
       if (this.node) this.node.port.onmessage = null;
       try { this.A?.master.disconnect(); } catch { /* not connected */ }
     }
-    this.sources = []; this.AC = null; this.A = null; this.node = null; this.nodeGain = null; this.probe = null; this.quiet = true; this.forget();
+    this.slots.fill(-1); this.after = []; this.routed = -1; this.sources = []; this.AC = null; this.A = null; this.node = null; this.nodeGain = null; this.probe = null; this.quiet = true; this.forget();
     this.offState?.(); this.offState = null;
   }
 
@@ -339,23 +417,24 @@ export class Audio {
     else { try { AC = new Ctor(); } catch { return null; } shared = { AC, users: new Set([this]) }; } // the browser can refuse (it throws): the next tap tries again
     const onState = () => { this.stateChanges++; };
     AC.addEventListener('statechange', onState); this.offState = () => AC.removeEventListener('statechange', onState);
-    const master = AC.createGain(); master.gain.value = this.muted ? 0 : .55; master.connect(AC.destination);
+    const master = AC.createGain(), vol = this.vol, bus = (v: number) => { const g = AC.createGain(); g.gain.value = v * v; g.connect(master); return g; }; master.gain.value = this.loud(); this.route(AC, master);
+    const eng = bus(vol.volEngine), world = bus(vol.volWorld), fx = bus(vol.volFx), ui = bus(vol.volUi);
     const nb = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const noiseSrc = () => { const s = AC.createBufferSource(); s.buffer = nb; s.loop = true; s.start(); return s; };
     const e1 = AC.createOscillator(); e1.type = 'sawtooth'; const e2 = AC.createOscillator(); e2.type = 'square'; const e3 = AC.createOscillator(); e3.type = 'sawtooth';
-    const ef = AC.createBiquadFilter(); ef.type = 'lowpass'; ef.Q.value = 4; const eg = AC.createGain(); eg.gain.value = 0;
-    const m2 = AC.createGain(); m2.gain.value = .5; const m3 = AC.createGain(); m3.gain.value = .35;
-    e1.connect(ef); e2.connect(m2).connect(ef); e3.connect(m3).connect(ef); ef.connect(eg).connect(master); e1.start(); e2.start(); e3.start();
-    const wh = AC.createOscillator(); wh.type = 'sine'; const whg = AC.createGain(); whg.gain.value = 0; wh.connect(whg).connect(master); wh.start();
-    const sk = noiseSrc(); const skf = AC.createBiquadFilter(); skf.type = 'bandpass'; skf.frequency.value = 1500; skf.Q.value = 3; const skg = AC.createGain(); skg.gain.value = 0; sk.connect(skf).connect(skg).connect(master);
-    const ns = noiseSrc(); const nf = AC.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1800; const nsg = AC.createGain(); nsg.gain.value = 0; ns.connect(nf).connect(nsg).connect(master);
-    const wd = noiseSrc(); const wf = AC.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 600; const wdg = AC.createGain(); wdg.gain.value = 0; wd.connect(wf).connect(wdg).connect(master);
-    const gd = noiseSrc(); const gdf = AC.createBiquadFilter(); gdf.type = 'bandpass'; gdf.frequency.value = 420; gdf.Q.value = .5; const gdg = AC.createGain(); gdg.gain.value = 0; gd.connect(gdf).connect(gdg).connect(master);
-    const sc = noiseSrc(); const scf = AC.createBiquadFilter(); scf.type = 'bandpass'; scf.frequency.value = 2200; scf.Q.value = 1; const scg = AC.createGain(); scg.gain.value = 0; sc.connect(scf).connect(scg).connect(master);
-    this.AC = AC; this.A = { master, noise: nb, e1, e2, e3, ef, eg, wh, whg, skg, nsg, wdg, gdf, gdg, scg };
+    const ef = AC.createBiquadFilter(); ef.type = 'lowpass'; ef.Q.value = MOTOR_Q; const eg = AC.createGain(); eg.gain.value = 0;
+    const m2 = AC.createGain(); m2.gain.value = MOTOR_PARTS[1]; const m3 = AC.createGain(); m3.gain.value = MOTOR_PARTS[2];
+    e1.connect(ef); e2.connect(m2).connect(ef); e3.connect(m3).connect(ef); ef.connect(eg).connect(eng); e1.start(); e2.start(); e3.start();
+    const wh = AC.createOscillator(); wh.type = 'sine'; const whg = AC.createGain(); whg.gain.value = 0; wh.connect(whg).connect(eng); wh.start();
+    const ty = noiseSrc(), tyre = (hz: number, q: number) => { const f = AC.createBiquadFilter(), g = AC.createGain(); f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = q; g.gain.value = 0; ty.connect(f).connect(g).connect(world); return [f, g] as const; }, [ftf, ftg] = tyre(700, 2.2), [rtf, rtg] = tyre(1500, 3);
+    const ns = noiseSrc(); const nf = AC.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1800; const nsg = AC.createGain(); nsg.gain.value = 0; ns.connect(nf).connect(nsg).connect(eng);
+    const wd = noiseSrc(); const wf = AC.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 600; const wdg = AC.createGain(); wdg.gain.value = 0; wd.connect(wf).connect(wdg).connect(world);
+    const gd = noiseSrc(); const gdf = AC.createBiquadFilter(); gdf.type = 'bandpass'; gdf.frequency.value = 420; gdf.Q.value = .5; const gdg = AC.createGain(); gdg.gain.value = 0; gd.connect(gdf).connect(gdg).connect(world);
+    const sc = noiseSrc(); const scf = AC.createBiquadFilter(); scf.type = 'bandpass'; scf.frequency.value = 2200; scf.Q.value = 1; const scg = AC.createGain(); scg.gain.value = 0; sc.connect(scf).connect(scg).connect(world);
+    this.AC = AC; this.A = { master, eng, world, fx, ui, noise: nb, e1, e2, e3, ef, eg, wh, whg, ftf, ftg, rtf, rtg, nsg, wdg, gdf, gdg, scg };
     this.setOscillatorTypes(this.A);
-    this.sources = [e1, e2, e3, wh, sk, ns, wd, gd, sc];
-    this.startModel(AC, master);
+    this.sources = [e1, e2, e3, wh, ty, ns, wd, gd, sc];
+    this.startModel(AC, eng);
     return AC;
   }
 
@@ -364,13 +443,13 @@ export class Audio {
     const o = AC.createOscillator(), v = AC.createGain(), t0 = AC.currentTime + when; o.type = type;
     o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
     v.gain.setValueAtTime(g, t0); v.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    o.connect(v).connect(A.master); o.start(t0); o.stop(t0 + dur + .05);
+    o.connect(v).connect(A.ui); o.start(t0); o.stop(t0 + dur + .05);
   }
 
   private burst(dur: number, freq: number, g: number, type: BiquadFilterType = 'highpass', when = 0): void {
     const AC = this.AC, A = this.A; if (!AC || !A || this.muted) return;
     const s = AC.createBufferSource(); s.buffer = A.noise; const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq;
     const v = AC.createGain(), t0 = AC.currentTime + when; v.gain.setValueAtTime(g, t0); v.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    s.connect(f).connect(v).connect(A.master); s.start(t0); s.stop(t0 + dur + .05);
+    s.connect(f).connect(v).connect(A.fx); s.start(t0); s.stop(t0 + dur + .05);
   }
 }

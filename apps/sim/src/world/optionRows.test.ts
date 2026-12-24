@@ -20,6 +20,13 @@ describe('the option rows', () => {
   it('hold buttons: none for a bottle the car does not have, none in a drag but nitrous and looking back', () => {
     expect(shownHolds(['nos', 'drift'], false, false)).toEqual([null, 'drift']); expect(shownHolds(['nos', 'drift'], true, true)).toEqual(['nos', null]); expect(shownHolds(['handbrake', 'lookBack'], false, true)).toEqual([null, 'lookBack']);
   });
+  it('the sound: on or off, then five volumes with the main one first, each down in five steps to off and round, then the quiet room and one speaker', () => {
+    const rows = ROWS.filter(r => r.group === 'sound'), vols = rows.slice(1, 6); expect(rows.map(r => r.id)).toEqual(['mute', 'volMaster', 'volEngine', 'volWorld', 'volFx', 'volUi', 'night', 'mono']); expect(rows.map(r => r.k)).toEqual(rows.map(r => r.id));
+    for (const r of vols) { let o: DriveOptions = { ...OPTION_DEFAULTS }; const said: string[][] = []; for (let i = 0; i < 6; i++) { said.push(words(r.lab[at(r, o)])); o = parseOptions(JSON.stringify({ ...o, [r.k]: stepped(r, o) })); } expect(said, r.id).toEqual([['100%', '100 %'], ['80%', '80 %'], ['60%', '60 %'], ['40%', '40 %'], ['20%', '20 %'], ['Off', 'Sin sonido']]); expect(o[r.k]).toBe(1); }
+    // the Garage lists every row with no heading over it: each says by itself what it turns down
+    for (const l of [0, 1]) { const names = rows.map(r => words('opt.' + r.id)[l]); expect(new Set(names).size).toBe(rows.length); expect(names.every(n => n.length <= 34)).toBe(true); }
+    expect(groupFields('sound')).toEqual(['mute', 'volMaster', 'volEngine', 'volWorld', 'volFx', 'volUi', 'night', 'mono']);
+  });
   it('without a touch screen there are no touch rows', () => { expect(rowsFor(false).some(r => r.touch)).toBe(false); expect(rowsFor(true).length).toBe(ROWS.length); expect(groupFields('controls')).toEqual(['steer', 'controls', 'leftHanded', 'holds']); });
   it('with the old buttons the two hold buttons are always nitrous and hand brake, so they have no rows', () => {
     const ids = (controls: 'sticks' | 'buttons') => rowsFor(true, { controls }).map(r => r.id); expect(ids('sticks')).toEqual(ROWS.map(r => r.id)); expect(ids('buttons')).toEqual(ROWS.map(r => r.id).filter(id => !/^hold/.test(id)));

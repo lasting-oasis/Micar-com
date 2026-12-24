@@ -28,7 +28,7 @@ import { pauseCard, shownResults } from './world/results';
 import { Hud, kmhOf, mapFoot, spdNum, type HudState } from './world/hud';
 import { Shed } from './world/shed';
 import { forget } from './world/strip/warm';
-import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
+import { Audio as NtAudio, STEP_SOUND, soundMode, type Opponent } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
 import { STEER_CURVE, captionsOn, firstTime, getOptions, lowMotion, reducedMotion } from './world/options';
 import { keyLabel, padKind, padLabel } from './world/bindings';
@@ -707,7 +707,8 @@ export function VanillaThreeScene() {
             const b = buildOf(localDrivingCarId!);
             return { perf: b.cfg.perf, tune: b.tune, drift: driftMode, manual: manualNow(), device: touchUi ? 'touch' as const : 'keyboard' as const, stage: stripStage(), build: Array.from(document.scripts, x => x.src).find(x => x.includes('/assets/'))?.split('/').pop() ?? 'dev' };
         }, () => (district === 'strip' ? strip?.runner.active ?? null : null), () => (district === 'strip' && strip?.zone.kind === 'track' ? strip.zone.track.id : null));
-        const audio = new NtAudio(getOptions().mute, soundMode(window.location.search)); // the Garage's Options: Sound; the physical engine model unless ?sound=classic
+        const audio = new NtAudio(getOptions().mute, soundMode(window.location.search)); audio.follow(); // the Options: Sound; the physical engine model unless ?sound=classic
+        const ear = { x: 0, z: 0, h: 0, vx: 0, vz: 0 }, looksTo = new THREE.Vector3(), NOBODY: readonly Opponent[] = []; // what hears the other cars
         const resumeAudio = () => audio.resume();
         // An iPhone lets sound start only inside a tap it counts (touchend, click), so listen to those too. Capture: a
         // control that stops the event (the sticks) still wakes the sound.
@@ -1210,7 +1211,6 @@ export function VanillaThreeScene() {
         const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
             const id = localDrivingCarId!, mesh = carMeshes[id], D = driver!, V = D.V, opt = getOptions();
             if (opt.cam !== camOpt) chase.mode = camOpt = opt.cam;
-            if (opt.mute !== audio.isMuted) audio.setMute(opt.mute);
             const st = useGameStore.getState(), S = district === 'strip' ? strip : null;
             avatar.visible = false;
             // fuel: adopt a server refuel (a big jump, or the full tank just paid for at a pump)
@@ -1316,7 +1316,7 @@ export function VanillaThreeScene() {
                 if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();
-            audio.engine(V, Math.abs(V.u), !halt && !garageOpen); if (scraped !== null) audio.scrape(scraped);
+            audio.camera(chase.mode); audio.engine(V, Math.abs(V.u), !halt && !garageOpen, real); if (scraped !== null) audio.scrape(scraped);
 
             // ---- the car follows the physics
             const p = D.pose();
@@ -1330,6 +1330,10 @@ export function VanillaThreeScene() {
             const cnt = inStrip ? strip!.runner.active : null;
             if (cnt && cnt.state === 'count') { countdownSeen = true; chase.preview(cnt.route, countProgress(cnt), V); }
             else { if (countdownSeen) { countdownSeen = false; chase.reset(V); } chase.update(V, simDt, V.nosOn); }
+            // the others, heard from the driver's seat, left and right as the picture has them; none behind the results
+            driveCam.getWorldDirection(looksTo); ear.x = V.x; ear.z = V.z; ear.h = Math.atan2(looksTo.x, looksTo.z); ear.vx = V.vx; ear.vz = V.vz;
+            if (inStrip) audio.soon(strip!.soonHeard());
+            audio.rivals(inStrip && !halt && !resultsShown ? strip!.heard(real) : NOBODY, ear);
 
             // ---- HUD
             if (hud && hudCanvas) {
@@ -1401,6 +1405,8 @@ export function VanillaThreeScene() {
             district: () => district,
             /** the sound beds' gains (engine, turbo, skid, nitrous, wind, ground, scrape); all 0 once out of the car */
             audioLevels: () => audio.levels(),
+            /** the other cars sounding now: how loud and from where (-1 left to 1 right) */
+            audioVoices: () => audio.voices(),
             /** your money (dollars), as the client has it */
             money: (): number => meNow()?.money ?? 0,
             /** the ids of the cars you hold (the smoke checks a returned rental is gone) */

@@ -14,6 +14,9 @@ describe('what the tyres are saying', () => {
   it('the front lets go: scrub, not the rear\'s slide', () => { const l = heard(26, 2, () => ({ steer: 1, fwd: .2 })); expect(l.scrub).toBeGreaterThan(.5); expect(l.slide).toBeLessThan(l.scrub / 2); });
   it('the hand brake: the rear\'s slide', () => { const l = heard(20, 1.2, () => ({ steer: .6, hb: true })); expect(l.slide).toBeGreaterThan(.6); });
   it('full brakes: lock, never spin', () => { const l = heard(35, 1.2, () => ({ back: 1 })); expect(l.lock).toBeGreaterThan(.3); expect(l.spin).toBe(0); });
+  it('nothing while backing out with the wheel turned: rolling backwards the steering works the other way round, and the front grips', () => {
+    for (const back of [.35, 1]) for (const steer of [.2, .5, 1]) { const V = makeVehicle(P), l = none(); let top = 0; for (let i = 0; i < 8 * 120; i++) { stepVehicle(V, { ...NO_INPUT, back, steer }, 1 / 120, false); top = Math.max(top, tyreLevels(V, l).scrub); } expect(V.u).toBeLessThan(-7); expect(top, `pedal ${back}, wheel ${steer}`).toBeLessThan(.1); }
+  });
   it('nothing from a car that stands still', () => { const l = none(); tyreLevels(makeVehicle(P), l); expect(l).toEqual(none()); });
 });
 
@@ -38,6 +41,9 @@ describe('rivals near enough to hear', () => {
     const v = { id: 0, gain: 0, pan: 0, pitch: 1, dull: 0 }, right = -6; // facing +z, the right hand points to -x
     expect(hear(at(1, right, 0), ear, v).pan).toBeGreaterThan(.8); expect(hear(at(1, -right, 0), ear, v).pan).toBeLessThan(-.8);
     expect(hear(at(1, right, -30, 45), ear, v).pitch).toBeGreaterThan(1.03); expect(hear(at(1, right, 30, 45), ear, v).pitch).toBeLessThan(.97);
+    for (const [h, x, z] of [[0, right, 0], [Math.PI / 2, 0, 6], [Math.PI, 6, 0], [-Math.PI / 2, 0, -6]]) { // whichever way one faces: what is on the right hand, then the same behind one's back
+      expect(hear(at(1, x, z), { ...ear, h }, v).pan, `facing ${h}`).toBeGreaterThan(.8); expect(hear(at(1, x, z), { ...ear, h: h + Math.PI }, v).pan).toBeLessThan(-.8); expect(hear(at(1, x, z), { ...ear, h: h + Math.PI / 2 }, v).pan).toBeCloseTo(0, 9);
+    }
     const near = hear(at(1, right, 5), ear, v).gain; expect(hear(at(1, right, 40), ear, v).gain).toBeLessThan(near / 3); expect(hear(at(1, right, 95), ear, v).gain).toBe(0);
   });
 });

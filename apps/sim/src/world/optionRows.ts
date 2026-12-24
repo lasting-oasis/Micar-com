@@ -10,6 +10,8 @@ import { getLang, t, type Lang } from '../i18n';
 export type Row = { id: string; group: 'drive' | 'controls' | 'comfort' | 'sound' | 'picture'; k: keyof DriveOptions; vals: readonly unknown[]; /** i18n keys of the values */ lab: readonly string[]; note?: boolean; /** touch: only where there is a touch screen */ touch?: boolean;
   /** which part of the field (the two hold buttons) */ part?: 0 | 1 };
 const hold = (part: 0 | 1): Row => ({ id: 'hold' + (part + 1), group: 'controls', k: 'holds', vals: HOLDS, lab: HOLDS.map(h => 'hold.' + h), touch: true, part });
+/** A press turns it down a step; after off it is all the way up again. */
+const volume = (k: 'volMaster' | 'volEngine' | 'volWorld' | 'volFx' | 'volUi'): Row => ({ id: k, group: 'sound', k, vals: [1, .8, .6, .4, .2, 0], lab: [100, 80, 60, 40, 20, 0].map(p => 'opt.vol.' + p) });
 export const ROWS: readonly Row[] = [
   { id: 'manual', group: 'drive', k: 'manual', vals: [false, true], lab: ['opt.manual.0', 'opt.manual.1'], note: true },
   { id: 'falseStart', group: 'drive', k: 'falseStart', vals: [false, true], lab: ['opt.no', 'opt.yes'], note: true },
@@ -24,6 +26,9 @@ export const ROWS: readonly Row[] = [
   { id: 'motion', group: 'comfort', k: 'motion', vals: ['auto', 'low', 'full'], lab: ['opt.motion.0', 'opt.motion.1', 'opt.motion.2'], note: true },
   { id: 'captions', group: 'comfort', k: 'captions', vals: ['auto', 'on', 'off'], lab: ['opt.captions.0', 'opt.yes', 'opt.no'], note: true },
   { id: 'mute', group: 'sound', k: 'mute', vals: [false, true], lab: ['opt.mute.0', 'opt.mute.1'] },
+  volume('volMaster'), volume('volEngine'), volume('volWorld'), volume('volFx'), volume('volUi'),
+  { id: 'night', group: 'sound', k: 'night', vals: [false, true], lab: ['opt.no', 'opt.yes'], note: true },
+  { id: 'mono', group: 'sound', k: 'mono', vals: [false, true], lab: ['opt.no', 'opt.yes'], note: true },
   { id: 'models', group: 'picture', k: 'models', vals: [true, false], lab: ['opt.models.0', 'opt.models.1'], note: true },
 ];
 export const GROUPS = ['drive', 'controls', 'comfort', 'sound', 'picture'] as const;
