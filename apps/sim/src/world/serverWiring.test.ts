@@ -518,6 +518,24 @@ describe('server wiring', () => {
       expect(stock(await sold)).toEqual([['Honda', 'Civic', 4_000]]);
     } finally { await close(d); }
   }, 30_000);
+  /** The save file once it holds that day (the server saves when a day ends). */
+  const savedOn = async (day: number) => {
+    let save: any;
+    await expect.poll(() => (save = JSON.parse(readFileSync(path.join(dir, 'data', 'gameState.json'), 'utf8'))).day, { timeout: 10_000 }).toBe(day);
+    return save;
+  };
+  it('a dealer who leaves takes their walk-ins with them: the next save has only the lists of those still here', async () => {
+    const stays = client(), leaves = client();
+    try {
+      const { id: host, state } = await join(stays, { name: 'StayingDealer', lotScale: 'Small' });   // the first in is the host, who ends the day
+      const { id: gone } = await join(leaves, { name: 'LeavingDealer', lotScale: 'Small' });
+      const { day } = await nextDay(stays, state.day);
+      expect(Object.keys((await savedOn(day)).activeWalkIns)).toContain(gone);   // while they are here, their list is in the save
+      const left = next<any>(stays, 'update', u => !u.players[gone]); leaves.close(); await left;
+      const later = await savedOn((await nextDay(stays, day)).day);
+      expect(Object.keys(later.activeWalkIns)).toEqual([host]);
+    } finally { await close(stays, leaves); }
+  }, 30_000);
   it('the Parts tab stocks a part under the name a repair looks for', () => {
     const app = readFileSync(path.join(APP, 'src', 'App.tsx'), 'utf8');
     expect(app).toContain('partsInventory?.[p.partName]'); expect(app).toContain('buyPart(p.partName)');

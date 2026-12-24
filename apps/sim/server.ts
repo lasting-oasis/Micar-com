@@ -2628,6 +2628,7 @@ io.on('connection', (socket) => {
     resetSocketState(socket.id);
     const leaving = gameState.players[socket.id];
     delete gameState.players[socket.id];
+    delete gameState.activeWalkIns?.[socket.id]; // a dealer's walk-ins go with them
     relay.forget(socket.id); sync.forget(socket.id); proto2.delete(socket.id); netIds.delete(socket.id);
     if (gameState.hostId === socket.id) gameState.hostId = pickHost(gameState.players); // a dealer, never a visitor
     if (leaving) {
