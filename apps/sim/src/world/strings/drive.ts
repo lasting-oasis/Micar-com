@@ -100,6 +100,8 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'opt.defaults': { en: 'Back to the defaults', es: 'Volver a los valores iniciales' },
   'opt.no': { en: 'Off', es: 'No' },
   'opt.yes': { en: 'On', es: 'Sí' },
+  'opt.lang': { en: 'Language / Idioma', es: 'Idioma / Language' },
+  'opt.lang.now': { en: 'English', es: 'Español' },
   'opt.g.drive': { en: 'Driving', es: 'Manejo' },
   'opt.g.controls': { en: 'Controls', es: 'Controles' },
   'opt.g.comfort': { en: 'Comfort', es: 'Comodidad' },

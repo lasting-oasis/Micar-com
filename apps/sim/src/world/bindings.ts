@@ -104,6 +104,8 @@ export function townKey(e: { code: string; key: string }, b?: Binds): 'e' | 'r' 
 }
 
 export type PadState = { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[]; /** the browser knows this pad: its axes are its sticks, no pedal among them */ std?: boolean };
+/** The pad in the driver's hands, as the browser has it now: none until a button of it was pressed on this page. */
+export const readPad = (): PadState | null => { try { for (const p of navigator.getGamepads()) if (p?.connected) return { axes: [...p.axes], buttons: p.buttons.map(b => ({ pressed: b.pressed, value: b.value })), std: p.mapping === 'standard' }; } catch { /* none */ } return null; };
 /** How far one token is pressed, 0 to 1. b7: a button; a0-: an axis pushed that way from its middle; f2-: an axis that
  *  travels all the way from the other end (a wheel's pedal), 0 at its rest. A pedal's axis reads exactly 0 until it is
  *  first touched, which would be half throttle: that counts as released. */

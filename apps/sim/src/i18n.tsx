@@ -7,13 +7,19 @@ import { WORLD_STRINGS } from './world/strings';
 export type Lang = 'en' | 'es';
 const KEY = 'cds_lang';
 
+/** the language until one is chosen here (and what is chosen, where the page may keep nothing) */
+let first: Lang = 'en';
 export const getLang = (): Lang => {
-  try { return localStorage.getItem(KEY) === 'es' ? 'es' : 'en'; } catch { return 'en'; }
+  try { const kept = localStorage.getItem(KEY); return kept === 'es' || kept === 'en' ? kept : first; } catch { return first; }
 };
 /** The page says which language it is in: a screen reader picks its voice by it, and a browser whether to offer a translation. */
 const markPage = (l: Lang) => { try { document.documentElement.lang = l; } catch { /* no page: the server, a test */ } };
 markPage(getLang());
+/** The driving game's own page (/strip) is where a challenge link leads, with no page before it: until a language is chosen it follows the
+ *  browser's, as the main site's pages do. */
+export const followBrowser = (): void => { try { first = /^es\b/i.test(navigator.languages?.[0] ?? navigator.language ?? '') ? 'es' : 'en'; } catch { /* no browser */ } markPage(getLang()); };
 export const setLang = (l: Lang) => {
+  first = l;
   try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
   markPage(l);
   window.dispatchEvent(new CustomEvent('micar-langchange'));

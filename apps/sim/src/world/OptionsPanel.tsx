@@ -3,17 +3,17 @@
 // a button, so touch, arrow keys and a pad all work it (useMenuKeys.ts).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { t, useLang } from '../i18n';
+import { setLang, t, useLang } from '../i18n';
 import { useGameStore } from '../store';
 import { useDriveUi } from './driveUi';
-import { PadEar, SLOTS, bind, keyHeard, keyLabel, menuNames, overridesOf, padLabel, padValue, resolve, seeKey, type Act, type BindResult, type Device, type PadState } from './bindings';
+import { PadEar, SLOTS, bind, keyHeard, keyLabel, menuNames, overridesOf, padLabel, padValue, readPad, resolve, seeKey, type Act, type BindResult, type Device } from './bindings';
 import { GROUPS, askFor, at, bindActs, fillIn, groupFields, rowsFor, stepped } from './optionRows';
 import { getOptions, onOptions, resetOptions, setOption } from './options';
 
 export const useOptions = () => useSyncExternalStore(onOptions, getOptions, getOptions);
 const btn = 'min-h-[44px] rounded-lg border border-market/60 px-3 py-1.5 font-cond font-extrabold uppercase italic text-market hover:bg-market hover:text-night';
+const row = 'flex min-h-[44px] items-center gap-3 rounded-lg border border-market/30 px-3 py-1.5 text-left hover:border-market', worth = 'flex-none font-cond font-extrabold uppercase italic text-lg text-market';
 const head = 'font-cond font-semibold uppercase tracking-[0.14em] text-xs text-haze';
-const readPad = (): PadState | null => { try { for (const p of navigator.getGamepads()) if (p?.connected) return { axes: [...p.axes], buttons: p.buttons.map(b => ({ pressed: b.pressed, value: b.value })), std: p.mapping === 'standard' }; } catch { /* none */ } return null; };
 const close = () => useDriveUi.setState({ options: false });
 
 export function OptionsPanel() {
@@ -58,6 +58,8 @@ function Card() {
           {/* what is asked for, and what a change did, stay in sight at every row (room for two lines, so the rows do not jump) */}
           {face !== 'main' && <p role="status" className="mt-2 min-h-[36px] text-[13px] leading-[18px] text-haze">{wait ? fill(askFor(dev, wait.act), { act: act(wait.act), esc: menuNames(used, pad, lang).back, menu }) : note || fill('opt.' + dev + '.d', { menu })}</p>}
         </div>
+        {/* the language first, its name in both: whoever is looking for it cannot read the rest */}
+        {face === 'main' && <button type="button" data-opt="lang" onClick={() => setLang(lang === 'es' ? 'en' : 'es')} className={`${row} mb-4 w-full`}><span className="min-w-0 flex-1 font-semibold text-[15px]">{t(lang, 'opt.lang')}</span><span className={worth}>{t(lang, 'opt.lang.now')}</span></button>}
         {face === 'main' ? GROUPS.map(g => {
           const rows = rowsFor(touch, o).filter(r => r.group === g); if (!rows.length) return null;
           return (
@@ -65,9 +67,9 @@ function Card() {
               <div className="mb-1.5 flex items-end justify-between"><h3 className={head}>{t(lang, 'opt.g.' + g)}</h3></div>
               <div className="flex flex-col gap-1.5">
                 {rows.map(r => (
-                  <button key={r.id} type="button" data-opt={r.id} onClick={() => setOption(r.k, stepped(r, o))} className="flex min-h-[44px] items-center gap-3 rounded-lg border border-market/30 px-3 py-1.5 text-left hover:border-market">
+                  <button key={r.id} type="button" data-opt={r.id} onClick={() => setOption(r.k, stepped(r, o))} className={row}>
                     <span className="min-w-0 flex-1"><span className="block font-semibold text-[15px]">{t(lang, 'opt.' + r.id)}</span>{r.note && <span className="block text-[12px] leading-snug text-haze">{t(lang, 'opt.' + r.id + '.d')}</span>}</span>
-                    <span className="flex-none font-cond font-extrabold uppercase italic text-lg text-market">{t(lang, r.lab[at(r, o)])}</span>
+                    <span className={worth}>{t(lang, r.lab[at(r, o)])}</span>
                   </button>
                 ))}
                 {g === 'controls' && <div className="flex gap-2"><button type="button" onClick={() => setFace('keys')} className={`${btn} flex-1`}>{t(lang, 'opt.keys')}</button><button type="button" onClick={() => setFace('pad')} className={`${btn} flex-1`}>{t(lang, 'opt.pad')}</button></div>}

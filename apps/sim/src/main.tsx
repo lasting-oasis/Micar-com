@@ -14,7 +14,7 @@ const Loading = () => (
   <div className="w-full py-24 grid place-items-center text-white/40 text-xs font-black uppercase tracking-widest">{t(useLang(), 'loading.default')}</div>
 )
 import './index.css'
-import { useLang, t, getLang } from './i18n'
+import { useLang, t, getLang, followBrowser } from './i18n'
 import { Strip } from './Strip'
 import { Footer } from './Footer'
 import { routeFromLocation, SHOP_TABS, type ShopTab } from './route'
@@ -75,6 +75,7 @@ window.addEventListener('error', (event) => {
 // customer tracker as tabs. The old ?app=game|shop|mechanic|platform links keep working.
 const TABS = SHOP_TABS;
 const routeNow = () => routeFromLocation(window.location);
+if (routeNow().view === 'strip') followBrowser();
 
 function GatewayPortal() {
   const [route, setRoute] = useState(routeNow);
