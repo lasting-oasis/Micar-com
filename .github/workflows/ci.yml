@@ -39,3 +39,40 @@ jobs:
           BASE=http://localhost:3123/ node e2e/challenge.smoke.mjs || status=$?
           if [ "$status" != 0 ]; then echo "--- server log"; tail -50 "$RUNNER_TEMP/server.log"; fi
           exit $status
+
+  # the rest of the World in a browser: a job of its own beside the first, so that a push waits no longer for both
+  world:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @micar/sim build
+      - run: pnpm --filter @micar/sim exec playwright install --with-deps chromium
+      - name: World smoke tests
+        working-directory: apps/sim
+        env:
+          PORT: 3123
+          NODE_ENV: production
+          SMOKE: '1'
+        run: |
+          export TESTER_KEY="smoke-$(openssl rand -hex 12)"
+          pnpm start > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3123/ > /dev/null && break; sleep 1; done
+          status=0
+          # what a car touches: the road, a kerb, grass, gravel and a wall, heard and drawn as they are driven
+          BASE=http://localhost:3123/ node e2e/ground.smoke.mjs || status=$?
+          # a race recorded in the browser is the same race when the driving lab runs it again
+          BASE=http://localhost:3123/ node e2e/lab.smoke.mjs || status=$?
+          # a race of four people, as this server has them: the grid, the field, the results
+          BASE=http://localhost:3123/ FOUR=1 node e2e/bigrace.smoke.mjs || status=$?
+          if [ "$status" != 0 ]; then echo "--- server log"; tail -50 "$RUNNER_TEMP/server.log"; fi
+          exit $status
+      # a paid run through dropped connections and a server that starts again: it starts and stops servers of its own
+      - name: Paid runs
+        if: ${{ !cancelled() }}
+        working-directory: apps/sim
+        run: pnpm exec tsx e2e/settle.smoke.ts

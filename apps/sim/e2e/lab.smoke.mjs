@@ -39,7 +39,8 @@ try {
   // the gears by hand, whenever the needle is up: each press lands in whatever frame it lands in
   let shifts = 0; const t0 = Date.now();
   for (;;) {
-    const s = await G(() => ({ done: !!window.__micar.event()?.results, ...window.__micar.pose() })); if (s.done) break; if (Date.now() - t0 > 300000) throw new Error('ASSERT: the race never ended');
+    const s = await G(() => ({ done: !window.__micar.event() || !!window.__micar.event().results, ...window.__micar.pose() })); // (once the server has the finish the rental goes back, and the race with it)
+    if (s.done) break; if (Date.now() - t0 > 300000) throw new Error('ASSERT: the race never ended');
     if (s.rpm > s.redline * .86 && s.gear < 5) { await g.keyboard.press('Shift'); shifts++; }
     await g.waitForTimeout(60);
   }
