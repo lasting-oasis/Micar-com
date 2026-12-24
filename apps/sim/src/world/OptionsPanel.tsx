@@ -1,0 +1,79 @@
+// The driver's options, for everyone who drives: opened from the pause card and the lobby (the Garage lists the same rows,
+// but a guest has no Garage). One card, three faces: the options, the keyboard's keys, a gamepad's buttons. Every part is
+// a button, so touch, arrow keys and a pad all work it (useMenuKeys.ts).
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { t, useLang } from '../i18n';
+import { useDriveUi } from './driveUi';
+import { SLOTS, bind, keyLabel, overridesOf, padLabel, padPressed, resolve, type Act, type BindResult, type Device, type PadState } from './bindings';
+import { GROUPS, at, bindActs, groupFields, rowsFor, stepped } from './optionRows';
+import { getOptions, onOptions, resetOptions, setOption } from './options';
+
+export const useOptions = () => useSyncExternalStore(onOptions, getOptions, getOptions);
+const btn = 'min-h-[44px] rounded-lg border border-market/60 px-3 py-1.5 font-cond font-extrabold uppercase italic text-market hover:bg-market hover:text-night';
+const head = 'font-cond font-semibold uppercase tracking-[0.14em] text-xs text-haze';
+const readPad = (): PadState | null => { try { for (const p of navigator.getGamepads()) if (p?.connected) return { axes: [...p.axes], buttons: p.buttons.map(b => ({ pressed: b.pressed, value: b.value })) }; } catch { /* none */ } return null; };
+const close = () => useDriveUi.setState({ options: false });
+
+export function OptionsPanel() {
+  const open = useDriveUi(s => s.options); return open ? <Card /> : null;
+}
+function Card() {
+  const lang = useLang(), o = useOptions(), pad = useDriveUi(s => s.pad), [face, setFace] = useState<'main' | Device>('main'), [ask, setAsk] = useState<{ act: Act; slot: number } | null>(null), [note, setNote] = useState('');
+  const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0, dev: Device = face === 'pad' ? 'pad' : 'keys', binds = resolve(dev, o[dev]), name = (c: string) => dev === 'pad' ? padLabel(c, pad, lang) : keyLabel(c, lang);
+  const act = (a: Act) => t(lang, 'act.' + a), fill = (k: string, m: Record<string, string>) => t(lang, k).replace(/\{(\w+)\}/g, (_, n) => m[n] ?? '');
+  const root = useRef<HTMLDivElement>(null), before = useRef(document.activeElement as HTMLElement | null);
+  useEffect(() => { root.current?.focus({ preventScroll: true }); const b = before.current; return () => { if (b?.isConnected && b !== document.body) b.focus({ preventScroll: true }); }; }, []);
+  const took = (code: string, r: BindResult) => {
+    if (r.refused) { setNote(fill(r.refused === 'fixed' ? 'opt.fixed' : 'opt.last', { key: name(code), act: act(ask!.act) })); return; }
+    setOption(dev, overridesOf(dev, r.binds)); setNote(r.from ? fill(r.from.now.length ? 'opt.swap' : 'opt.swapNone', { key: name(code), act: act(r.from.act), now: r.from.now.map(name).join(', ') }) : '');
+  };
+  // waiting for the key or the button: the card takes every key itself meanwhile (data-menu="own"); Escape gives up
+  useEffect(() => {
+    if (!ask) return; let raf = 0; const rest = dev === 'pad' ? readPad() : null;
+    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); if (e.code === 'Escape' && e.isTrusted) { setAsk(null); return; } if (dev === 'keys' && e.isTrusted && !e.repeat) { took(e.code, bind('keys', binds, ask.act, ask.slot, e.code)); setAsk(null); } };
+    const look = () => { raf = requestAnimationFrame(look); const p = readPad(), code = p && padPressed(p, rest ?? { axes: [], buttons: [] }); if (code) { took(code, bind('pad', binds, ask.act, ask.slot, code)); setAsk(null); } };
+    window.addEventListener('keydown', kd, true); if (dev === 'pad') raf = requestAnimationFrame(look);
+    return () => { window.removeEventListener('keydown', kd, true); cancelAnimationFrame(raf); };
+  }, [ask]);
+  return createPortal(
+    <div className="fixed inset-0 z-[1050] grid place-items-center bg-night/70 p-3 font-sans" onPointerDown={e => { if (e.target === e.currentTarget) close(); }}>
+      <div ref={root} tabIndex={-1} data-menu={ask ? 'own' : ''} role="dialog" aria-modal="true" aria-label={t(lang, face === 'main' ? 'opt.title' : 'opt.' + face)} className="w-[min(560px,100%)] max-h-full scroll-pt-[76px] overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night p-4 text-white shadow-2xl outline-none">
+        <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-2 flex items-center gap-3 bg-night px-4 py-3">
+          <div className="flex-1 font-cond italic font-black uppercase text-3xl leading-none text-market">{t(lang, face === 'main' ? 'opt.title' : 'opt.' + face)}</div>
+          <button type="button" data-back onClick={() => { if (face === 'main') close(); else { setFace('main'); setNote(''); } }} className={btn}>{t(lang, face === 'main' ? 'opt.done' : 'opt.back')}</button>
+        </div>
+        {face === 'main' ? GROUPS.map(g => {
+          const rows = rowsFor(touch).filter(r => r.group === g); if (!rows.length) return null;
+          return (
+            <section key={g} className="mb-4">
+              <div className="mb-1.5 flex items-end justify-between"><h3 className={head}>{t(lang, 'opt.g.' + g)}</h3></div>
+              <div className="flex flex-col gap-1.5">
+                {rows.map(r => (
+                  <button key={r.id} type="button" data-opt={r.id} onClick={() => setOption(r.k, stepped(r, o))} className="flex min-h-[44px] items-center gap-3 rounded-lg border border-market/30 px-3 py-1.5 text-left hover:border-market">
+                    <span className="min-w-0 flex-1"><span className="block font-semibold text-[15px]">{t(lang, 'opt.' + r.id)}</span>{r.note && <span className="block text-[12px] leading-snug text-haze">{t(lang, 'opt.' + r.id + '.d')}</span>}</span>
+                    <span className="flex-none font-cond font-extrabold uppercase italic text-lg text-market">{t(lang, r.lab[at(r, o)])}</span>
+                  </button>
+                ))}
+                {g === 'controls' && <div className="flex gap-2"><button type="button" onClick={() => setFace('keys')} className={`${btn} flex-1`}>{t(lang, 'opt.keys')}</button><button type="button" onClick={() => setFace('pad')} className={`${btn} flex-1`}>{t(lang, 'opt.pad')}</button></div>}
+                <button type="button" onClick={() => resetOptions(groupFields(g))} className="self-end min-h-[44px] px-2 text-[13px] text-haze underline underline-offset-2 hover:text-market">{t(lang, 'opt.defaults')}</button>
+              </div>
+            </section>
+          );
+        }) : (
+          <>
+            <p role="status" className="mb-2 min-h-[20px] text-[13px] text-haze">{ask ? fill(dev === 'keys' ? 'opt.pressKey' : 'opt.pressPad', { act: act(ask.act) }) : note || t(lang, 'opt.keys.d')}</p>
+            <ul className="flex flex-col gap-1.5">
+              {bindActs(false).map(a => (
+                <li key={a} className="flex items-center gap-2 text-[15px]">
+                  <span className="min-w-0 flex-1 first-letter:uppercase">{act(a)}</span>
+                  {Array.from({ length: SLOTS }, (_, i) => { const c = binds[a][i], on = ask?.act === a && ask.slot === i; return <button key={i} type="button" data-bind={a + i} aria-label={`${act(a)}: ${c ? name(c) : t(lang, 'opt.none')}`} onClick={() => { setNote(''); setAsk({ act: a, slot: i }); }} className={`${btn} w-[108px] truncate normal-case ${on ? 'bg-market !text-night' : ''}`}>{on ? '…' : c ? name(c) : '+'}</button>; })}
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => { resetOptions([dev]); setNote(''); }} className={`${btn} mt-3 w-full`}>{t(lang, 'opt.defaults')}</button>
+          </>
+        )}
+      </div>
+    </div>, document.body);
+}

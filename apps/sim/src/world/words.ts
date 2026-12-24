@@ -1,23 +1,42 @@
-// The driving layer's words in the driver's language. The event engine (strip/events.ts) speaks English: a line it sends
-// ("Wrong way", "Lap 2/3") is an id, turned into words here on its way to the screen, so the engine stays free of
-// languages (the server imports it too), and a line with no entry still shows as it came.
+// The driving layer's words in the driver's language. The event engine (strip/events.ts), the scene and the 3D view
+// speak English: a line they send ("Wrong way", "Lap 2/3", "Enter · Royal Park") is an id, turned into words here on
+// its way to the screen, so they stay free of languages, and a line with no entry still shows as it came. Keys are
+// never part of a line: promptLine drops them, and the screen adds the one that is bound (bindings.ts).
 import { t, type Lang } from '../i18n';
+import { TRACK_NAMES } from './data';
+import { actLabel, type Act, type Binds } from './bindings';
 
 const SAID: Readonly<Record<string, string>> = {
-  GO: 'msg.go', 'Wrong way': 'msg.wrongWay', Finish: 'msg.finish', 'Out of time': 'msg.outOfTime', 'False start': 'msg.falseStart', 'Crash: drift lost': 'msg.driftLost',
-  'Outrun won': 'msg.outrunWon', 'Outrun lost': 'msg.outrunLost', 'Outrun lost: off the route': 'msg.outrunOff',
-  'Engine blown': 'msg.blown', 'Crashed into traffic': 'msg.crashedTraffic', 'Perfect shift': 'msg.perfect',
+  GO: 'msg.go', 'Wrong way': 'msg.wrongWay', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
+  'False start': 'msg.falseStart', 'Perfect shift': 'msg.perfect', 'Outrun won': 'msg.outrunWon', 'Outrun lost': 'msg.outrunLost', 'Outrun lost: off the route': 'msg.outrunOff', 'Could not load the circuit': 'msg.noCircuit', 'Loading the circuit…': 'msg.loading',
+  'Drift mode': 'msg.driftMode', 'Grip mode': 'msg.gripMode', 'Drive onto the gate ring to leave the Strip': 'msg.leaveStrip',
+  'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',
 };
 const PATTERNS: readonly [RegExp, (m: RegExpExecArray, lang: Lang) => string][] = [
-  [/^Outrun: get (\d+) m ahead$/, (m, l) => t(l, 'msg.outrun').replace('{n}', m[1])],
   [/^Lap (\d+\/\d+)$/, (m, l) => t(l, 'msg.lap').replace('{n}', m[1])],
   [/^Split (\d) · (.+)$/, (m, l) => t(l, 'res.split').replace('{n}', m[1]) + ' · ' + m[2]],
   [/^1\/(8|4) mile · (.+)$/, (m, l) => t(l, m[1] === '8' ? 'res.eighth' : 'res.quarter') + ' · ' + m[2]],
+  [/^Outrun: get (\d+) m ahead$/, (m, l) => t(l, 'msg.outrunGo').replace('{n}', m[1])],
+  [/^Rental returned — (\$[\d,]+) on hand$/, (m, l) => t(l, 'res.returned').replace('{money}', m[1])],
+  [/^Outrun (.+)$/, (m, l) => t(l, 'msg.outrun').replace('{name}', m[1])],
+  [/^(Sprint|Circuit|Street X|Drag|Drift): (.+)$/i, (m, l) => eventName(l, m[1]) + ': ' + m[2]],
 ];
+const TRACKS = new Map(Object.values(TRACK_NAMES).map(n => [n.en, n]));
+/** An event type's name from its English one ("Drag"). */
+export const eventName = (lang: Lang, en: string): string => t(lang, 'ev.' + en.toLowerCase().replace(' ', ''));
 
-/** A banner or a failure in the driver's language. */
+/** A banner, a failure or a menu line in the driver's language. */
 export function say(lang: Lang, txt: string): string {
   const k = SAID[txt]; if (k) return t(lang, k);
   for (const [re, f] of PATTERNS) { const m = re.exec(txt); if (m) return f(m, lang); }
-  return txt;
+  return TRACKS.get(txt)?.[lang] ?? txt;
+}
+/** What Enter would do here, without the key ("[Enter] THE STRIP" and "Enter · Royal Park" are the two old forms). */
+export const promptLine = (lang: Lang, txt: string): string => say(lang, txt.replace(/^\[Enter\] |^Enter · /, ''));
+
+/** The help line: every action that has a key, in the order it matters. */
+export function helpLine(b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip', pause = 'Esc'): string {
+  const k = (a: Act) => actLabel(b, a, name, lang), row = (keys: string, word: string) => keys ? keys + ' ' + t(lang, word) : '';
+  const list: Act[] = district === 'strip' ? ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', 'drift', 'map', 'races', 'enter', 'reset'] : ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', 'races', 'enter', 'reset'];
+  return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...list.map(a => row(k(a), 'act.' + a)), row(pause, 'act.pause')].filter(Boolean).join(' · ');
 }

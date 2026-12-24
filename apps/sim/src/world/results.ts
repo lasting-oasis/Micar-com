@@ -4,11 +4,11 @@
 import { EV_NAME } from './data';
 import { fmtT, spdUnit } from './hud';
 import { t, type Lang } from '../i18n';
+import { eventName, say } from './words';
 import { awardFor } from './prizes';
 import { usesLights } from './strip/lights';
 import { readSlip } from './strip/dragSlip';
 import { routeFor } from './strip/district';
-import { say } from './words';
 import type { ActiveEvent, EventResults, Standing } from './strip/events';
 import { worthOf, type EventBest } from './bests';
 import { compareSecs, diffText, isGain } from './strip/splits';
@@ -57,7 +57,7 @@ export function shownResults(r: EventResults, lang: Lang, { units = 'mph', paid,
   const bests = r.list.map(p => p.best).filter((b): b is number => b != null && Number.isFinite(b));
   const fastest = bests.length ? Math.min(...bests) : null;
   return {
-    title: title(r, lang), sub: `${EV_NAME[r.type]} · ${r.ev.name}`, pos: r.pos, failed: r.failed,
+    title: title(r, lang), sub: `${eventName(lang, EV_NAME[r.type])} · ${r.ev.name}`, pos: r.pos, failed: r.failed,
     ...(paid ? { practice: paid.practice, pays: (paid.practice ? awardFor(r.ev, 1, paid.stage, 0) : awardFor(r.ev, r.pos, paid.stage, paid.style, r.outcome !== 'finished')).cash } : {}),
     ...(split ? { split } : {}),
     ...(drag ? { cols: [t(lang, 'res.reaction'), t(lang, 'res.elapsed')] } : {}), ...(own.length ? { stats: own } : {}), ...(r.list.some(p => p.estimated) ? { note: t(lang, 'res.estimated') } : {}),

@@ -32,6 +32,12 @@ html.gfx-low *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+/* Which button the keys or a pad are on, in a menu worked by them (world/useMenuKeys.ts) */
+[data-keys] :focus { outline: 3px solid #ffd23f; outline-offset: 2px; }
+
+/* Low motion (world/options.ts): nothing in the driving layer slides, pings or fades */
+html.calm [data-drive-layer] *, html.calm .animate-ping, html.calm .animate-pulse { animation: none !important; transition: none !important; }
+
 html.gfx-low .animate-ping,
 html.gfx-low .animate-pulse {
   animation: none !important;

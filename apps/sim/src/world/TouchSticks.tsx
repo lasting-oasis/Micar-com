@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { useLang, t } from '../i18n';
 import { TC } from './hudLayout';
+import type { TouchHold } from './options';
 import { FingerSlot, onSticksReleased, releaseSticks, setSteerStick, touchSticks } from './sticks';
 
 /** degrees the drawn wheel turns at full lock */
@@ -97,10 +98,9 @@ const Tap = ({ label, aria, onTap }: { label: string; aria: string; onTap: () =>
 
 const steerMove = (x: number) => { setSteerStick(x); };
 const gasMove = (_x: number, y: number) => { touchSticks.gasY = y; };
-const setDrift = (on: boolean) => { touchSticks.drift = on; };
-const setNos = (on: boolean) => { touchSticks.nos = on; };
+const SET: Readonly<Record<TouchHold, (on: boolean) => void>> = { nos: on => { touchSticks.nos = on; }, drift: on => { touchSticks.drift = on; }, handbrake: on => { touchSticks.hb = on; }, lookBack: on => { touchSticks.look = on; } };
 
-export function TouchSticks({ gears, nos, drift = true, left = false }: { gears: boolean; nos: boolean; drift?: boolean; left?: boolean }) {
+export function TouchSticks({ gears, holds: [a, b], left = false }: { gears: boolean; holds: readonly [TouchHold | null, TouchHold | null]; left?: boolean }) {
   const lang = useLang();
   const wheel = useRef<HTMLDivElement>(null);
   const steer = useStick((x) => { steerMove(x); if (wheel.current) wheel.current.style.transform = `rotate(${x * WHEEL_MAX}deg)`; });
@@ -135,10 +135,10 @@ export function TouchSticks({ gears, nos, drift = true, left = false }: { gears:
         </div>
       </div>
       <div className="fixed flex flex-col items-end gap-3" style={at(pedalSide)}>
-        {(nos || drift) && (
+        {(a || b) && (
           <div className={`flex gap-2.5 w-[140px] ${left ? 'flex-row-reverse' : ''}`}>
-            {nos && <Hold label={t(lang, 'ctl.nos')} aria={t(lang, 'ctl.nos.aria')} set={setNos} className="flex-1 min-w-0" />}
-            {drift && <Hold label={t(lang, 'ctl.drift')} aria={t(lang, 'ctl.drift.aria')} set={setDrift} className="flex-[1.35] min-w-0" />}
+            {a && <Hold key={a} label={t(lang, 'ctl.' + a)} aria={t(lang, 'ctl.' + a + '.aria')} set={SET[a]} className="flex-1 min-w-0" />}
+            {b && <Hold key={b} label={t(lang, 'ctl.' + b)} aria={t(lang, 'ctl.' + b + '.aria')} set={SET[b]} className="flex-[1.35] min-w-0" />}
           </div>
         )}
         <div ref={gas.pad} className={stickBox} role="slider" aria-label={t(lang, 'ctl.pedals')}>

@@ -9,6 +9,7 @@ import { EVENTS, TRACK_NAMES, stageOf } from '../world/data';
 import { RENTAL_FLEET } from '../world/rental';
 import { RACE_MIN } from '../world/race';
 import { serverNow } from '../world/raceNet';
+import { say } from '../world/words';
 import { carLabel, denyKey, raceLabel, rowsOf, shareUrl, startsInSeconds } from './challengeCopy';
 
 // the rental counter's card and rows (DriveLayer.tsx), so the lobby's three cards sit in the same place on any screen;
@@ -69,13 +70,13 @@ export function ChallengeSetup() {
   };
 
   return (
-    <div className={CARD} role="dialog" aria-label={t(lang, 'strip.ch.title')}>
+    <div className={CARD} data-menu role="dialog" aria-label={t(lang, 'strip.ch.title')}>
       <div className={`${TITLE} mb-3`}>{t(lang, 'strip.ch.title')}</div>
       <div className={`${LABEL} mb-1.5`}>{t(lang, 'strip.ch.pickRace')}</div>
       <div className="flex flex-col gap-1.5 mb-3">
         {races.map(e => (
           <button key={e.id} type="button" aria-pressed={eventId === e.id} onClick={() => setEventId(e.id)} className={PICK}>
-            <span className="block font-extrabold text-lg leading-tight">{raceLabel(e.id)}</span>
+            <span className="block font-extrabold text-lg leading-tight">{say(lang, raceLabel(e.id))}</span>
             <span className="block not-italic normal-case font-sans text-[13px] opacity-80">{TRACK_NAMES[e.track]?.[lang] ?? ''}</span>
           </button>
         ))}
@@ -93,7 +94,7 @@ export function ChallengeSetup() {
       <div className="sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-3 bg-night border-t border-market/20">
         {denied && <p role="alert" className={`${ALERT} mb-2`}>{t(lang, denyKey(denied))}</p>}
         <div className="flex gap-2">
-          <button type="button" onClick={close} className={GHOST}>{t(lang, 'strip.ch.back')}</button>
+          <button type="button" data-back onClick={close} className={GHOST}>{t(lang, 'strip.ch.back')}</button>
           <button type="button" onClick={submit} disabled={!eventId || (asked && !editing)} className={SOLID}>{t(lang, editing ? 'strip.ch.save' : 'strip.ch.getLink')}</button>
         </div>
       </div>
@@ -146,7 +147,7 @@ export function WaitingRoom() {
   const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); } catch { /* blocked here: the field below can still be copied by hand */ } };
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const share = async () => {
-    try { await navigator.share({ title: 'MiCar', text: fill(t(lang, 'strip.ch.shareText'), '{race}', raceLabel(room.eventId)), url }); }
+    try { await navigator.share({ title: 'MiCar', text: fill(t(lang, 'strip.ch.shareText'), '{race}', say(lang, raceLabel(room.eventId))), url }); }
     catch (e) { if ((e as { name?: string } | null)?.name !== 'AbortError') void copy(); } // closing the share sheet is not a failure
   };
   /** what stands beside a member's name while a race is on: a tick once on the grid, then the time, or that they are out */
@@ -158,9 +159,9 @@ export function WaitingRoom() {
   };
 
   return (
-    <div className={CARD} role="dialog" aria-label={t(lang, 'strip.ch.room')}>
+    <div className={CARD} data-menu role="dialog" aria-label={t(lang, 'strip.ch.room')}>
       <div className={`${TITLE} mb-2`}>{t(lang, 'strip.ch.room')}</div>
-      <p className="font-cond font-extrabold italic uppercase text-xl leading-tight">{raceLabel(room.eventId)}</p>
+      <p className="font-cond font-extrabold italic uppercase text-xl leading-tight">{say(lang, raceLabel(room.eventId))}</p>
       <p className="font-sans text-[13px] text-white/80 mb-3">{carLabel(room.car)}</p>
       {room.quick && <p className="font-sans text-[13px] text-haze -mt-2 mb-3">{t(lang, 'strip.ch.quickNote')}</p>}
 
@@ -206,7 +207,7 @@ export function WaitingRoom() {
 
       {room.last && room.phase === 'open' && (
         <div className="mt-3">
-          <div className={`${LABEL} mb-1`}>{t(lang, 'strip.ch.last')} · {raceLabel(room.last.eventId)}</div>
+          <div className={`${LABEL} mb-1`}>{t(lang, 'strip.ch.last')} · {say(lang, raceLabel(room.last.eventId))}</div>
           <ol className="space-y-0.5">
             {rowsOf(room.last.rows, me, EVENTS.find(e => e.id === room.last!.eventId)?.type === 'drift', words).map((r, i) => (
               <li key={i} className={`flex justify-between gap-3 font-cond text-base ${r.me ? 'text-market font-extrabold' : 'text-white/80'}`}><span className="min-w-0 truncate">{i + 1}. {r.name}</span><span className="tabular-nums flex-none">{r.txt}</span></li>

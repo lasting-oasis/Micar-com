@@ -39,8 +39,8 @@ export function AccountPanel() {
 
   return createPortal(
     <div className="fixed inset-0 z-[1000] grid place-items-center bg-night/70 p-4 font-sans" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="relative w-[340px] max-w-full max-h-full overflow-y-auto rounded-xl border border-market/40 bg-night p-5 text-white shadow-2xl flex flex-col gap-3" role="dialog" aria-label={t(lang, 'strip.account')}>
-        <button type="button" onClick={close} aria-label={t(lang, 'strip.close')} className="absolute right-2 top-2 w-11 h-11 rounded-lg text-white/70 hover:text-market text-xl leading-none">✕</button>
+      <div className="relative w-[340px] max-w-full max-h-full overflow-y-auto rounded-xl border border-market/40 bg-night p-5 text-white shadow-2xl flex flex-col gap-3" data-menu role="dialog" aria-label={t(lang, 'strip.account')}>
+        <button type="button" data-back onClick={close} aria-label={t(lang, 'strip.close')} className="absolute right-2 top-2 w-11 h-11 rounded-lg text-white/70 hover:text-market text-xl leading-none">✕</button>
         <div className="font-cond italic font-black uppercase text-3xl text-market leading-none pr-10">{t(lang, 'strip.account')}</div>
         <p className="text-[15px] leading-snug text-white/90 break-words">{identity}</p>
 

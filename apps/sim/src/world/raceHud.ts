@@ -16,17 +16,19 @@ import type { ActiveEvent } from './strip/events';
 import type { BendCue } from './strip/bends';
 
 export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string;
-  checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
+  checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** outside a lap race: the dial, a drift, a sprint, a chase, a drag */ shift: string; driftScore: string; pos: string; to2nd: string; toLeader: string; outrun: string; perfect: string; green: string; laneKeys: string; laneTouch: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
 export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
   en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS',
-    checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
+    checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED',
+    shift: 'SHIFT', driftScore: 'DRIFT SCORE', pos: 'POS', to2nd: 'to 2nd', toLeader: 'to leader', outrun: 'OUTRUN', perfect: 'PERFECT SHIFT', green: 'SHIFT IN THE GREEN', laneKeys: '← → CHANGE LANE', laneTouch: 'WHEEL: LANES', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
   es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS',
-    checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
+    checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA',
+    shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → CAMBIA DE CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
 export type TowerRow = { pos: number; name: string; color: string; me: boolean; gap: string };
 export type RaceView = {
   title: string; rows: TowerRow[]; lapTime: string; last: string; best: string;
-  sectors: { fill: number; mark: SectorMark }[]; lit: number | null; counting: boolean; laps: boolean;
+  sectors: { fill: number; mark: SectorMark; txt: string }[]; lit: number | null; counting: boolean; laps: boolean;
   /** the mode's own count, at the right of the title (a Street X: clean exits of those done) */
   note: string;
   /** a lap is done: LAST and BEST have something to show */
@@ -36,13 +38,21 @@ export type RaceView = {
 export const NIGHT = '#0e1217', PANEL = 'rgba(14,18,23,.9)', LINE = '#262d37';
 const INK = '#e7eaee', HAZE = '#9aa3ad', ACCENT = '#ffd23f', BLUE = '#79a6ff', GREEN = '#2bd66b', PURPLE = '#b25cff', RED = '#ff5a6a', LAMP = '#ff2a2a';
 const DF = "'Barlow Condensed','Arial Narrow',sans-serif", UF = "'Barlow',sans-serif";
-const DONE_COL: Record<SectorMark, string> = { open: ACCENT, plain: ACCENT, pb: GREEN, best: PURPLE };
+export const DONE_COL: Record<SectorMark, string> = { open: ACCENT, plain: ACCENT, pb: GREEN, best: PURPLE };
 
 /** '+1.2' seconds, '+1 LAP' / '+2 LAPS' a lap or more down, '' when not known (or not behind). */
 export function gapText(g: number | null | undefined, lapsDown: number, t: HudTxt): string {
   if (lapsDown >= 1) return '+' + lapsDown + ' ' + (lapsDown >= 2 ? t.lapsDown : t.lapDown);
   if (g == null || !Number.isFinite(g) || g <= 0) return '';
   return '+' + g.toFixed(1);
+}
+
+/** A finished sector in words, for eyes that cannot tell the colours apart: "−0.31" gained on or "+0.42" lost to the
+ *  driver's own best there, the time itself the first time through, and a star for the race's fastest. */
+export function sectorText(time: number | null, gain: number | null, mark: SectorMark): string {
+  if (time == null) return '';
+  const g = gain == null ? 0 : Math.round(gain * 100) / 100, n = Math.abs(g);
+  return (mark === 'best' ? '★' : '') + (gain == null ? time.toFixed(1) : (g < 0 ? '−' : '+') + n.toFixed(n >= 10 ? 1 : 2));
 }
 
 /** The lap-race HUD's content, or null when this frame isn't a lap race in the Strip (counting, racing or done). */
@@ -56,9 +66,9 @@ export function raceView(s: HudState): RaceView | null {
   });
   const counting = a.state === 'count';
   const lapTime = counting ? '' : a.state === 'done' ? fmtT(a.pFt) : fmtT(T ? T.lapTime('me', a.time) : a.time);
-  const secs = T ? T.sectors('me') : Array.from({ length: SECTORS }, () => ({ time: null as number | null, mark: 'open' as SectorMark }));
+  const secs = T ? T.sectors('me', a.state === 'done' ? 0 : a.time) : Array.from({ length: SECTORS }, () => ({ time: null as number | null, mark: 'open' as SectorMark, gain: null as number | null }));
   const into = a.pS <= 0 ? 0 : loop ? a.pS % L : Math.min(a.pS, L), secLen = L / SECTORS;
-  const sectors = secs.map((x, i) => ({ mark: x.mark, fill: x.time != null ? 1 : counting ? 0 : clamp((into - i * secLen) / secLen, 0, 1) }));
+  const sectors = secs.map((x, i) => ({ mark: x.mark, txt: sectorText(x.time, x.gain, x.mark), fill: x.time != null ? 1 : counting ? 0 : clamp((into - i * secLen) / secLen, 0, 1) }));
   return {
     title: loop ? t.lap + ' ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps : t.sprint, rows, lapTime,
     last: fmtT(T?.last('me')), best: fmtT(T?.best('me')), sectors, lit: a.lit, counting, laps: loop, lapDone: loop && T?.last('me') != null, note: a.exits ? t.exits + ' ' + a.exits.clean + '/' + a.exits.done : '',
@@ -260,11 +270,12 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
     const { x: x0, y: y0, w: lw, h: lh } = L.timer;
     panel(hx, x0, y0, lw, lh);
     hx.fillStyle = INK; hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 34}px ${DF}`; hx.fillText(v.lapTime, x0 + lw - 10, y0 + (small ? 16 : 22));
-    const bw = (lw - 28) / 3, by = y0 + (small ? 32 : 44);
-    v.sectors.forEach((sec, i) => bar(hx, x0 + 10 + i * (bw + 4), by, bw, 5, sec.fill, sec.fill >= 1 ? DONE_COL[sec.mark] : ACCENT));
+    const bw = (lw - 28) / 3, by = y0 + (small ? 30 : 40), bh = small ? 11 : 13;
+    hx.textAlign = 'center'; hx.font = `700 ${small ? 9 : 11}px ${UF}`;
+    v.sectors.forEach((sec, i) => { const bx = x0 + 10 + i * (bw + 4); bar(hx, bx, by, bw, bh, sec.fill, sec.fill >= 1 ? DONE_COL[sec.mark] : ACCENT); if (sec.txt) { hx.fillStyle = NIGHT; hx.fillText(sec.txt, bx + bw / 2, by + bh / 2 + .5); } });
     if (v.lapDone && !L.compact) {
       // a phone has both on one row, so the timer stays over the horizon
-      const r1 = by + (small ? 18 : 23), r2 = small ? r1 : r1 + 20, mid = x0 + lw / 2, lbl = small ? mid + 4 : x0 + 10, val = small ? mid - 4 : x0 + lw - 10;
+      const r1 = y0 + (small ? 52 : 67), r2 = small ? r1 : r1 + 20, mid = x0 + lw / 2, lbl = small ? mid + 4 : x0 + 10, val = small ? mid - 4 : x0 + lw - 10;
       hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.textAlign = 'left'; hx.fillText(small ? t.lastS : t.last, x0 + (small ? 8 : 10), r1); hx.fillText(t.best, lbl, r2);
       hx.font = `italic 800 ${small ? 13 : 16}px ${DF}`; hx.textAlign = 'right'; hx.fillStyle = INK; hx.fillText(v.last, val, r1); hx.fillStyle = BLUE; hx.fillText(v.best, x0 + lw - (small ? 8 : 10), r2);
     }

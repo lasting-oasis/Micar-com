@@ -10,6 +10,8 @@ import { useGameStore } from '../store';
 import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
 import { withDevice } from './ghostStore';
 import { getOptions } from './options';
+import { resolve } from './bindings';
+import { eventName } from './words';
 import { t, useLang, type Lang } from '../i18n';
 import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, prizeView, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState, type PrizeView } from './raceMenu';
 import { fleetOf, isVisitor } from './rental';
@@ -80,7 +82,7 @@ function Menu() {
   useEffect(() => {
     const down = new Set<string>();
     const kd = (e: KeyboardEvent) => {
-      const r = menuKeydown(e, down);
+      const r = menuKeydown(e, down, resolve('keys', getOptions().keys).races);
       if (r.stop) e.stopPropagation();
       if (r.prevent) e.preventDefault();
       if (r.key) actRef.current(r.key);
@@ -113,7 +115,7 @@ function Menu() {
   }, []);
 
   return (
-    <div ref={root} tabIndex={-1} className="fixed inset-0 z-[10000] text-ink font-sans select-none outline-none" role="dialog" aria-modal="true" aria-label={t(lang, 'races.title')} data-races={st.step}
+    <div ref={root} tabIndex={-1} className="fixed inset-0 z-[10000] text-ink font-sans select-none outline-none" role="dialog" aria-modal="true" aria-label={t(lang, 'races.title')} data-races={st.step} data-menu="own"
       onPointerDownCapture={() => { pressedHere.current = true; }}
       onClickCapture={e => { if (!pressedHere.current && e.detail > 0) { e.stopPropagation(); e.preventDefault(); } }}>
       {/* no backdrop blur: over the live 3D view it costs every frame on a phone */}
@@ -180,7 +182,7 @@ function Menu() {
                     className={`relative shrink-0 w-[178px] md:w-[230px] ${short ? 'h-[74px]' : 'h-[92px] md:h-[118px]'} rounded-lg border text-left px-3 py-2 flex flex-col overflow-hidden ${on ? 'bg-ink text-night border-ink' : 'bg-night/80 border-line hover:border-haze/60'}`}>
                     <span className="absolute left-0 top-0 right-0 h-1" style={{ background: e.col }} />
                     <div className="shrink-0 flex items-center justify-between gap-2 font-cond font-bold text-[10px] md:text-[11px] tracking-[.14em] uppercase opacity-80 mt-0.5">
-                      <span>{EV_NAME[e.type]}</span>
+                      <span>{eventName(lang, EV_NAME[e.type])}</span>
                       {e.locked ? <span className="flex items-center gap-1"><Lock />{t(lang, 'races.stage').replace('{n}', String(e.stage))}</span> : <span className="tabular-nums">{practice ? t(lang, 'strip.free') : e.prize}</span>}
                     </div>
                     <div className={`shrink-0 mt-1 font-cond italic font-black uppercase leading-none truncate ${short ? 'text-[16px]' : 'text-[15px] md:text-[19px]'}`}>{e.name}</div>

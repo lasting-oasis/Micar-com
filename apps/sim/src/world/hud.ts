@@ -28,6 +28,8 @@ export type HudState = {
   /** the best solo run's value at each cut (ghostStore.ts), for the difference shown as the player passes one */
   best?: readonly number[] | null;
   gps: HudGps | null;
+  /** its name in the player's language */
+  gpsLabel?: string;
   /** the roads to stroke on the minimap (the hub's, or the circuit's centre line) */
   roads: readonly { pts: Pt[]; loop: boolean; width: number }[];
   markers: readonly HudMarker[];
@@ -45,6 +47,10 @@ export type HudState = {
   gears?: boolean;
   /** the left-handed layout: the wheel on the right, the pedals on the left */
   leftHanded?: boolean;
+  /** the last thing used was the touch screen: the hints name its controls, not keys */
+  byTouch?: boolean;
+  /** which of the phone's two hold buttons show (shownHolds) */
+  holds?: readonly [unknown, unknown];
   /** px the checkpoint / GPS arrow drops to clear App's car panel (DriveLayer measures it; default 0) */
   topInset?: number;
   /** the car panel's left and right edges (page px; the canvas spans the page's width) */
@@ -149,9 +155,10 @@ export class Hud {
     const kmh = kmhOf(PV), rv = raceView(s);
     /* gauge cluster (a lap race draws its own dash) */
     const phone = small && !!s.touch; // a phone has the dash in every mode, not the dial
-    const page: Page = { W: HW, H: HH + this.offT, top: this.offT, insT, insB }, ctl: Touch = { sticks: !!s.sticks, gears: !!s.gears, nos: P0.nos.cap > 0 && a?.type !== 'streetx', drift: a?.type !== 'drag', left: s.leftHanded }, hand = <T extends Box>(b: T): T => s.leftHanded ? { ...b, x: HW - b.x - b.w } : b; // the left-handed layout is the mirror image
+    const txt = HUD_TXT[s.lang ?? 'en'];
+    const page: Page = { W: HW, H: HH + this.offT, top: this.offT, insT, insB }, ctl: Touch = { sticks: !!s.sticks, gears: !!s.gears, nos: s.holds ? !!s.holds[0] : P0.nos.cap > 0 && a?.type !== 'streetx', drift: s.holds ? !!s.holds[1] : a?.type !== 'drag', left: s.leftHanded }, hand = <T extends Box>(b: T): T => s.leftHanded ? { ...b, x: HW - b.x - b.w } : b; // the left-handed layout is the mirror image
     const R = small ? 56 : 100, cx = HW - R - (small ? 20 : 40), cy = HH - R - (small ? 22 : 34) - insB, P = PV.P, red = P.redline, maxR = Math.ceil((red + 800) / 1000) * 1000;
-    if (phone && !rv && a?.type !== 'drag') { const d = hand(dashBox(page, ctl)); hx.save(); drawDash(hx, s, { ...d, y: d.y - this.offT }, HUD_TXT[s.lang ?? 'en'], true); hx.restore(); }
+    if (phone && !rv && a?.type !== 'drag') { const d = hand(dashBox(page, ctl)); hx.save(); drawDash(hx, s, { ...d, y: d.y - this.offT }, txt, true); hx.restore(); }
     else if (!(a && a.type === 'drag') && !rv) {
       hx.save(); hx.translate(cx, cy);
       hx.fillStyle = PANEL; hx.beginPath(); hx.arc(0, 0, R + 14, 0, Math.PI * 2); hx.fill(); hx.strokeStyle = LINE; hx.lineWidth = 1; hx.stroke(); // the panels' look
@@ -170,10 +177,10 @@ export class Hud {
       hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.textBaseline = 'alphabetic'; hx.font = Fo.speed; hx.fillText(String(spdNum(kmh, units)), 0, R * .6);
       hx.font = Fo.unit; hx.fillStyle = DIM; hx.fillText(spdUnit(units), 0, R * .78);
       hx.font = Fo.gear; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), 0, -R * .2);
-      if (P.turbo) { hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(-R * .4, R * .88, R * .8, 5); hx.fillStyle = BLUE; hx.fillRect(-R * .4, R * .88, R * .8 * PV.boost, 5); hx.fillStyle = DIM; hx.font = Fo.boost; hx.fillText('BOOST', 0, R * .88 + 14); }
+      if (P.turbo) { hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(-R * .4, R * .88, R * .8, 5); hx.fillStyle = BLUE; hx.fillRect(-R * .4, R * .88, R * .8 * PV.boost, 5); hx.fillStyle = DIM; hx.font = Fo.boost; hx.fillText(txt.boost, 0, R * .88 + 14); }
       hx.restore();
-      if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = nosColour(PV); hx.textAlign = 'center'; hx.fillText('NITROUS', cx, cy - R - 24); }
-      if (s.manual && PV.rpm > red * .9 && PV.gear < P.gears.length) { const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0); hx.font = Fo.shift; hx.fillStyle = Math.sin(now / 60) > 0 ? RED : '#fff'; hx.textAlign = 'center'; hx.fillText('SHIFT', cx, cy - R - (small ? 44 : 50)); }
+      if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = nosColour(PV); hx.textAlign = 'center'; hx.fillText(txt.nitrous, cx, cy - R - 24); }
+      if (s.manual && PV.rpm > red * .9 && PV.gear < P.gears.length) { const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0); hx.font = Fo.shift; hx.fillStyle = Math.sin(now / 60) > 0 ? RED : '#fff'; hx.textAlign = 'center'; hx.fillText(txt.shift, cx, cy - R - (small ? 44 : 50)); }
     }
     if (!strip) return;
     /* a lap race: the tower, the lap timer, the lights, the dash and the car card; otherwise top-left cash / event info */
@@ -193,12 +200,12 @@ export class Hud {
       hx.font = Fo.big; hx.fillStyle = '#fff';
       if (a.type === 'drift') {
         const D = a.drift; hx.fillText(Math.round(D.score).toLocaleString('en-US'), lx, y);
-        hx.font = Fo.sub; hx.fillStyle = DIM; hx.fillText('DRIFT SCORE · POS ' + pos + '/' + n + ' · LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps, lx, y + (small ? 38 : 50));
+        hx.font = Fo.sub; hx.fillStyle = DIM; hx.fillText(txt.driftScore + ' · ' + txt.pos + ' ' + pos + '/' + n + ' · ' + txt.lap + ' ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps, lx, y + (small ? 38 : 50));
         if (D.cur > 0) { hx.font = Fo.driftCur; hx.fillStyle = BLUE; hx.textAlign = 'center'; hx.fillText(Math.round(D.cur).toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : ''), HW / 2, phone ? cueY(page, true, 0) + 17 - this.offT : ty + (small ? 64 : 78)); }
       } else {
         hx.fillText(pos + '/' + n, lx, y);
-        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? 'LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; const rt = a.type === 'drag' ? a.drag.slip.rt : null, W = HUD_TXT[s.lang ?? 'en'], et = rt != null ? fmtT((a.pFt ?? a.time) - rt) : ''; hx.fillText(rt != null ? (phone ? et : W.reaction + ' ' + rt.toFixed(3) + ' · ' + W.elapsed + ' ' + et) : lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50)); // a drag: how late the car left (on a phone the rev strip says it), and how long it has run since
-        if (a.type !== 'drag' && st.length > 1 && me >= 0) { const lead = st[0].me ? st[1] : st[0]; const gap = (st[me].s ?? 0) - (lead.s ?? 0); hx.fillText((gap >= 0 ? '+' : '') + Math.round(gap) + ' m to ' + (gap >= 0 ? '2nd' : 'leader'), lx, y + (small ? 54 : 70)); }
+        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? txt.lap + ' ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; const rt = a.type === 'drag' ? a.drag.slip.rt : null, et = rt != null ? fmtT((a.pFt ?? a.time) - rt) : ''; hx.fillText(rt != null ? (phone ? et : txt.reaction + ' ' + rt.toFixed(3) + ' · ' + txt.elapsed + ' ' + et) : lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50)); // a drag: how late the car left (on a phone the rev strip says it), and how long it has run since
+        if (a.type !== 'drag' && st.length > 1 && me >= 0) { const lead = st[0].me ? st[1] : st[0]; const gap = (st[me].s ?? 0) - (lead.s ?? 0); hx.fillText((gap >= 0 ? '+' : '') + Math.round(gap) + ' m ' + (gap >= 0 ? txt.to2nd : txt.toLeader), lx, y + (small ? 54 : 70)); }
       }
       hx.textAlign = 'left';
     }
@@ -207,21 +214,21 @@ export class Hud {
       const g = clamp(outrun.gap / 300, -1, 1); const w = small ? 200 : 300, x = HW / 2 - w / 2, y = barY;
       panel(hx, x - 8, y - 6, w + 16, 34); hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(x, y + 10, w, 8);
       hx.fillStyle = g >= 0 ? '#8cff5a' : '#ff4d5e'; hx.fillRect(x + w / 2, y + 10, g * w / 2, 8);
-      hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText('OUTRUN ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
+      hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText(txt.outrun + ' ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
     }
     /* checkpoint / gps arrow */
     let tx = 0, tz = 0, label = '', has = false, toGo: number | null = null, turn: BendCue | null = null;
     const cue = s.best && a && !a.net && a.state === 'race' ? splitCue(a.splits.at, s.best, a.time - a.cutAt, a.type === 'drift') : null; // for 2.5 s after each checkpoint and sector: ahead of the best run, or behind it
     if (a && a.state === 'race' && a.type !== 'drag') {
-      const n = a.route.cps.length, k = a.pCp % n, p = cpPoint(a.route, k), W = HUD_TXT[s.lang ?? 'en']; tx = p.x; tz = p.z; has = true;
+      const n = a.route.cps.length, k = a.pCp % n, p = cpPoint(a.route, k); tx = p.x; tz = p.z; has = true;
       turn = a.type === 'sprint' ? bendCue(a.route, a.pS) : null; // a sprint is one unknown road: the arrow reads the next bend, and after the last one the flag
-      label = turn ? W.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? W.finishLine : W.checkpoint; if (turn) toGo = turn.d;
+      label = turn ? txt.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? txt.finishLine : txt.checkpoint; if (turn) toGo = turn.d;
     }
     else if (!a && outrun && outrun.state === 'run') { // along the agreed road, whatever way the player is off it
       const at = outrun.at ?? outrun.A.s, q = routePoint(outrun.route, Math.min(outrun.finish, at + 40)), back = backIn(outrun), lang: Lang = s.lang ?? 'en'; tx = q.x; tz = q.z; has = true;
       label = back === null ? t(lang, 'outrun.finish') : t(lang, 'outrun.back').replace('{n}', String(back)); if (back === null) toGo = Math.max(0, outrun.finish - at);
     }
-    else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gps.label; has = true; }
+    else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gpsLabel || s.gps.label; has = true; }
     if (has) {
       const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;
       const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn || row != null ? .8 : 1;
@@ -250,8 +257,8 @@ export class Hud {
       hx.textAlign = 'right'; const u = tb ? spdUnit(units) : spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM'; hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(u, x + w, y - (tb ? up : 2));
       hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.fillStyle = '#fff'; hx.fillText(String(spdNum(kmh, units)), tb ? x + w - 30 : x + w, y - up);
       hx.textAlign = 'center'; hx.fillStyle = PV.perfectT > 0 ? '#8cff5a' : DIM; hx.font = F_DRAG_MSG; const rt = a.drag.slip.rt;
-      if (tb && lamps && rt == null) drawLamps(hx, lamps, HW / 2, y - 14, 8, 24); // a phone's tree, until the car leaves; then how late it left
-      else hx.fillText(PV.perfectT > 0 ? 'PERFECT SHIFT' : tb && rt != null && a.time - rt < 3 ? HUD_TXT[s.lang ?? 'en'].reaction + ' ' + rt.toFixed(3) : 'SHIFT IN THE GREEN · ← → CHANGE LANE', HW / 2, tb ? y - 9 : y - 20);
+      if (tb && lamps && rt == null) drawLamps(hx, lamps, HW / 2, y - 14, 8, 24); // a phone's tree, until the car leaves; then how late it left, and the two hints in turn
+      else hx.fillText(PV.perfectT > 0 ? txt.perfect : tb ? (rt != null && a.time - rt < 3 ? txt.reaction + ' ' + rt.toFixed(3) : rt != null && a.time - rt < 6 ? txt.laneTouch : txt.green) : txt.green + ' · ' + (s.byTouch ?? s.touch ? txt.laneTouch : txt.laneKeys), HW / 2, tb ? y - 9 : y - 20);
       if (P.nos.cap > 0) { hx.fillStyle = 'rgba(255,210,63,.2)'; hx.fillRect(x, y + 30, w, 4); hx.fillStyle = nosColour(PV); hx.fillRect(x, y + 30, w * PV.nos / P.nos.cap, 4); }
       hx.textAlign = 'left';
     }

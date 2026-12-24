@@ -5,7 +5,10 @@
 // stacking context under App's UI, which would take their taps.
 import { forwardRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { HELP, stampName, useDriveUi, type DriveTap } from './driveUi';
+import { stampName, useDriveUi, type DriveTap } from './driveUi';
+import { helpLine, promptLine, say } from './words';
+import { keyLabel, padLabel, resolve } from './bindings';
+import { useMenuKeys } from './useMenuKeys';
 import { useGameStore } from '../store';
 import { AccountPanel } from '../strip/AccountPanel';
 import { ReplacePrompt } from '../strip/ReplacePrompt';
@@ -15,10 +18,10 @@ import { winRange } from './prizes';
 import { stageOf } from './data';
 import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
-import { say } from './words';
 import { TouchSticks } from './TouchSticks';
 import { goalFoot, messageFoot } from './hudLayout';
-import { getOptions } from './options';
+import { shownHolds } from './optionRows';
+import { OptionsPanel, useOptions } from './OptionsPanel';
 import { ChallengeButton, ChallengeSetup, QuickCountdown, StagingLine, WaitingRoom } from '../strip/Challenge';
 import { QuickRace } from '../strip/QuickRace';
 import { RaceMenu } from './RaceMenuScreen';
@@ -69,7 +72,7 @@ function Counter() {
     const makes = [...new Set(TEST_CARS.map(c => (c.fleet ? '' : c.make)))];
     return (
       // a long list: on a phone it stops short of the right edge, where the lobby's pause button sits
-      <div className="pointer-events-auto absolute left-4 right-16 bottom-6 md:left-auto md:right-20 md:bottom-auto md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" role="dialog" aria-label={t(lang, 'strip.counter')}>
+      <div className="pointer-events-auto absolute left-4 right-16 bottom-6 md:left-auto md:right-20 md:bottom-auto md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" data-menu role="dialog" aria-label={t(lang, 'strip.counter')}>
         <div className="flex items-baseline justify-between gap-4 mb-2">
           <div className="font-cond italic font-black uppercase text-2xl md:text-3xl leading-none text-market">{t(lang, 'strip.counter')}</div>
           <div className="font-cond font-bold text-lg tabular-nums">{money(me.money)}</div>
@@ -96,7 +99,7 @@ function Counter() {
   // the fleet, free to practise in or rented for one paid event; or a race against people
   const modes = counterModes(me), prize = mode === 'prize', win = winRange(stageOf(rep)), rows = rentRows(me.money);
   return (
-    <div className="pointer-events-auto absolute inset-x-4 top-[76px] md:inset-x-auto md:left-auto md:right-20 md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] [@media(max-height:480px)]:inset-x-auto [@media(max-height:480px)]:right-20 [@media(max-height:480px)]:top-3 [@media(max-height:480px)]:w-[340px] [@media(max-height:480px)]:max-h-[calc(100dvh-1.5rem)] [@media(max-height:480px)]:p-4 overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" role="dialog" aria-label={t(lang, 'strip.counter')} data-counter={mode}>
+    <div className="pointer-events-auto absolute inset-x-4 top-[76px] md:inset-x-auto md:left-auto md:right-20 md:top-24 md:w-[340px] max-h-[calc(100dvh-6rem)] [@media(max-height:480px)]:inset-x-auto [@media(max-height:480px)]:right-20 [@media(max-height:480px)]:top-3 [@media(max-height:480px)]:w-[340px] [@media(max-height:480px)]:max-h-[calc(100dvh-1.5rem)] [@media(max-height:480px)]:p-4 overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night/95 p-5 text-white shadow-2xl" data-menu role="dialog" aria-label={t(lang, 'strip.counter')} data-counter={mode}>
       <div className="flex items-baseline justify-between gap-4 mb-3">
         <div className="font-cond italic font-black uppercase text-2xl md:text-3xl [@media(max-height:480px)]:text-2xl leading-none text-market">{t(lang, 'strip.counter')}</div>
         <div className="font-cond font-bold text-lg tabular-nums">{money(me.money)}</div>
@@ -128,6 +131,7 @@ function Counter() {
         {account && (account.allowanceToday
           ? <div className={`${rowBtn} border border-white/15 text-white/50 font-bold`}>{t(lang, 'strip.collected')}</div>
           : <button type="button" onClick={() => useGameStore.getState().claimAllowance()} className={`${rowBtn} bg-market text-night font-extrabold`}>{t(lang, 'strip.collect')}</button>)}
+        <button type="button" onClick={() => useDriveUi.setState({ options: true })} className={`${rowBtn} border border-white/15 text-white/80 font-bold`}>{t(lang, 'opt.title')}</button>
         {broke && <button type="button" onClick={() => useDriveUi.setState({ account: true })} className={`${rowBtn} bg-market text-night font-extrabold normal-case not-italic font-sans text-[15px]`}>{t(lang, 'strip.counterNudge')}</button>}
       </div>
     </div>
@@ -154,7 +158,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const goal = useDriveUi(s => s.goal);
   const gears = useDriveUi(s => s.gears);
   const hasNos = useDriveUi(s => s.hasNos);
-  const canDrift = useDriveUi(s => s.evType !== 'drag');
+  const drag = useDriveUi(s => s.evType === 'drag');
   const mapOpen = useDriveUi(s => s.mapOpen);
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
@@ -185,11 +189,17 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
     const iv = setInterval(measure, 500);
     return () => { clearInterval(iv); ro?.disconnect(); };
   }, [driving]);
+  useMenuKeys();
+  const device = useDriveUi(s => s.device), enterKey = useDriveUi(s => s.enterKey), pad = useDriveUi(s => s.pad), opt = useOptions();
+  const helpTxt = device === 'pad' ? helpLine(resolve('pad', opt.pad), c => padLabel(c, pad, lang), lang, district, padLabel('b9', pad, lang)) : helpLine(resolve('keys', opt.keys), c => keyLabel(c, lang), lang, district);
+  /** in a menu the key is always Enter, and a pad's A */
+  const okKey = device === 'touch' ? '' : ` [${device === 'pad' ? padLabel('b0', pad, lang) : keyLabel('Enter', lang)}]`;
   const [touch, setTouch] = useState(phoneLayout);
-  const sticks = getOptions().controls === 'sticks';
+  // which hold buttons show (what each does is the driver's), and which hand is on the wheel
+  const sticks = opt.controls === 'sticks', left = opt.leftHanded, holds = sticks ? shownHolds(opt.holds, hasNos, drag) : shownHolds(['nos', 'handbrake'], hasNos, drag);
   const [page, setPage] = useState(() => ({ W: window.innerWidth, H: window.innerHeight }));
   // on a phone the messages (the Enter prompt, or a banner in its place) sit over the dash and the thumbs' controls, off the road ahead
-  const held = { sticks, gears, nos: hasNos, drift: canDrift }, foot = touch && driving ? { top: 'auto', bottom: messageFoot(page, held, canDrift) } : undefined, goalAt = foot && goal ? goalFoot(page, held, goal === 'drag' || goal === 'drift' ? goal : 'lap') : undefined; // null: no room for it
+  const held = { sticks, gears, nos: !!holds[0], drift: !!holds[1], left }, foot = touch && driving ? { top: 'auto', bottom: messageFoot(page, held, !drag) } : undefined, goalAt = foot && goal ? goalFoot(page, held, goal === 'drag' || goal === 'drift' ? goal : 'lap') : undefined; // null: no room for it
   useEffect(() => { const f = () => { setTouch(phoneLayout()); setPage({ W: window.innerWidth, H: window.innerHeight }); }; window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   // a banner that does not hold fades after 1.6 s
   const [shownBanner, setShownBanner] = useState(banner);
@@ -201,30 +211,33 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   }, [banner]);
   useEffect(() => { if (!reward || results) return; const t = setTimeout(() => useDriveUi.setState({ reward: null }), 4500); return () => clearTimeout(t); }, [reward, results]);
 
-  const show = driving || !!results || lobby;
-  const words = shownBanner?.txt ? say(lang, shownBanner.txt) : '';
+  // a caption: what a sound said, for 1.2 s, where the messages are, under any banner or prompt
+  const caption = useDriveUi(s => s.caption);
+  useEffect(() => { if (!caption) return; const id = setTimeout(() => useDriveUi.setState({ caption: null }), 1200); return () => clearTimeout(id); }, [caption]);
+  const words = shownBanner?.txt ? say(lang, shownBanner.txt) : '', show = driving || !!results || lobby;
   /** a race's card is a table: the gaps, or a drag's reaction and elapsed times */
   const table = !!results?.rows.some(r => r.best !== undefined || r.gap !== undefined || r.cells), laps = !!results?.rows.some(r => r.best !== undefined);
   return (
     <>
       {createPortal(
-        <div className="fixed inset-0 z-[920] pointer-events-none overflow-hidden font-sans" style={{ display: show ? undefined : 'none' }}>
+        <div data-drive-layer className="fixed inset-0 z-[920] pointer-events-none overflow-hidden font-sans" style={{ display: show ? undefined : 'none' }}>
           {/* starts under the top bar (the MiCar link, the menu buttons) */}
           <canvas ref={canvasRef} className="absolute left-0 right-0 bottom-0 top-16 w-full h-[calc(100%-4rem)]" />
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
-          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && !touch && driving && !paused && !results ? 1 : 0 }}>{HELP[district]}</div>
+          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && !touch && driving && !paused && !results ? 1 : 0 }}>{helpTxt}</div>
           <StagingLine />
-          {shownBanner && words && (
+          {caption && !words && !prompt && !results && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
+          {words && (
             <div className={`absolute left-1/2 -translate-x-1/2 text-center ${foot ? 'w-[min(calc(100vw-24px),460px)]' : 'top-[28%] -translate-y-1/2 w-[min(92vw,720px)]'}`} style={foot}>
-              <div data-banner className={`inline-block max-w-full ${foot ? '!text-2xl px-4 py-0.5' : 'px-6 py-1.5'} rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner.bad ? 'border-l-[#ff5a6a]' : 'border-l-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)] ${shownBanner.txt.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'} ${shownBanner.bad ? 'text-[#ff5a6a]' : 'text-market'}`}>{words}</div>
+              <div data-banner className={`inline-block max-w-full ${foot ? `px-4 py-0.5 ${words.length > 34 ? 'text-sm' : words.length > 22 ? 'text-lg' : 'text-2xl'}` : `px-6 py-1.5 ${words.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'}`} rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner!.bad ? 'border-l-[#ff5a6a] text-[#ff5a6a]' : 'border-l-market text-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)]`}>{words}</div>
             </div>
           )}
         </div>, document.body)}
       {createPortal(
-        <div ref={rootRef} className="fixed inset-0 z-[995] pointer-events-none overflow-hidden font-sans" style={{ display: show ? undefined : 'none' }}>
-          {prompt && !results && !(foot && shownBanner?.txt) && (
+        <div data-drive-layer ref={rootRef} className="fixed inset-0 z-[995] pointer-events-none overflow-hidden font-sans" style={{ display: show ? undefined : 'none' }}>
+          {prompt && !results && !(foot && words) && (
             <button data-prompt style={foot} onClick={() => tap('enter')} className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 max-w-[calc(100vw-24px)] truncate px-5 ${foot ? 'py-1.5' : 'py-2'} rounded-lg bg-night/85 border border-market/60 text-market font-cond font-extrabold italic uppercase tracking-wider text-lg shadow-lg`}>
-              {prompt}
+              {enterKey && <kbd className="mr-2 rounded border border-market/60 px-1.5 not-italic font-sans text-sm">{enterKey}</kbd>}{promptLine(lang, prompt)}
             </button>
           )}
 
@@ -242,7 +255,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           )}
 
           {results && (
-            <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
+            <div data-menu className="pointer-events-auto absolute inset-0 grid place-items-center bg-night/60 p-4">
               <div className={`${results.split ? 'w-[min(520px,100%)] [@media(max-height:480px)]:w-[min(820px,100%)]' : table ? 'w-[min(520px,100%)]' : 'w-[320px] max-w-full [@media(max-height:480px)]:w-[min(520px,100%)]'} max-h-[calc(100vh-32px)] overflow-y-auto rounded-xl border border-line bg-night/95 p-5 [@media(max-height:480px)]:p-4 text-white shadow-2xl`}>
                 <div className="h-1 w-14 bg-market mb-3 [@media(max-height:480px)]:hidden" />
                 <div className="[@media(max-height:480px)]:flex items-baseline gap-3">
@@ -264,7 +277,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                           <td className="py-1"><span className="inline-block w-1 h-4 mr-2 align-[-2px]" style={{ background: r.me ? '#0e1217' : r.color ?? '#9aa3ad' }} />{r.name}</td>
                           {r.cells?.map((c, k) => <td key={k} className="text-right py-1">{c}</td>)}
                           <td className={`text-right py-1 ${laps ? '' : 'pr-1'}`}>{i === 0 || !r.gap ? r.txt : r.gap + (r.txt.endsWith('*') ? '*' : '')}</td>
-                          {laps && <td className={`text-right pr-1 py-1 ${r.fastest && !r.me ? 'text-[#b25cff]' : ''}`}>{r.best}</td>}
+                          {laps && <td className={`text-right pr-1 py-1 ${r.fastest && !r.me ? 'text-[#b25cff]' : ''}`}>{r.fastest ? '★ ' : ''}{r.best}</td>}
                         </tr>
                       ))}
                     </tbody>
@@ -306,7 +319,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   <div className="font-cond text-lg mb-3">
                     {reward.cash > 0 ? <span className="text-market font-extrabold">+${reward.cash.toLocaleString('en-US')}</span> : <span className="text-white/50">{t(lang, 'res.noPrize')}</span>}
                     {reward.octane > 0 && <span className="ml-3 text-[#79a6ff]">+{reward.octane} Octane</span>}
-                    {reward.stamps.length > 0 && <span className="ml-3 text-white/70">Stamp{reward.stamps.length > 1 ? 's' : ''}: {reward.stamps.map(stampName).join(', ')}</span>}
+                    {reward.stamps.length > 0 && <span className="ml-3 text-white/70">{t(lang, reward.stamps.length > 1 ? 'res.stamps' : 'res.stamp')}: {reward.stamps.map(id => stampName(id, lang)).join(', ')}</span>}
                   </div>
                 )}
                 {results.practice
@@ -319,7 +332,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   : <div className="flex flex-wrap gap-2">
                       {/* not in a room: the room races again by itself, and Race again would do nothing there */}
                       {district === 'strip' && !netRace && !inRoom && returned === null && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
-                      <button onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')} [Enter]</button>
+                      <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>
                       {results.practice && practice && <button onClick={() => tap('counter')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 px-2 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                     </div>}
               </div>
@@ -327,22 +340,23 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           )}
 
           {paused && district === 'strip' && !results && (
-            <div className="pointer-events-auto absolute inset-0 grid place-items-center overflow-y-auto bg-night/60 p-4 backdrop-blur-[3px]">
+            <div data-menu className="pointer-events-auto absolute inset-0 grid place-items-center overflow-y-auto bg-night/60 p-4 backdrop-blur-[3px]">
               <div className="flex flex-col sm:flex-row items-stretch gap-3 max-w-[calc(100vw-32px)]">
               <div className="w-[300px] max-w-full rounded-xl border border-line bg-night/95 p-5 flex flex-col gap-2">
                 <div className="h-1 w-14 bg-market" />
                 <div className="font-cond italic font-black uppercase text-3xl text-market mb-1">{t(lang, 'pause.title')}</div>
                 {practice && <p className="font-sans text-[13px] text-white/80">{t(lang, 'practice.tag')}</p>}
-                <button onClick={() => tap('resume')} className="min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'pause.resume')}</button>
+                <button data-first onClick={() => tap('resume')} className="min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'pause.resume')}</button>
                 {eventLive && !netRace && <button onClick={() => tap('restart')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'pause.restart')}</button>}
                 {eventLive && <button onClick={() => tap('quit')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'pause.quit')}</button>}
                 {practice && <button onClick={() => tap('counter')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
-                {tester && !lobby && !eventLive && <button onClick={() => tap('garage')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Garage</button>}
-                {tester && !lobby && !eventLive && <button onClick={() => tap('swapcar')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Swap car</button>}
-                {!visitor && <button onClick={() => tap('town')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Back to town</button>}
-                {visitor && <button onClick={() => useDriveUi.setState({ account: true })} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Account</button>}
-                {visitor && lobby && signedIn && <button onClick={() => tap('signout')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">Sign out</button>}
-                {!lobby && <p className="mt-2 text-[12px] leading-snug text-haze">{HELP.strip}</p>}
+                <button onClick={() => useDriveUi.setState({ options: true })} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'opt.title')}</button>
+                {tester && !lobby && !eventLive && <button onClick={() => tap('garage')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'msg.garage')}</button>}
+                {tester && !lobby && !eventLive && <button onClick={() => tap('swapcar')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'pause.swap')}</button>}
+                {!visitor && <button onClick={() => tap('town')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'msg.town')}</button>}
+                {visitor && <button onClick={() => useDriveUi.setState({ account: true })} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.account')}</button>}
+                {visitor && lobby && signedIn && <button onClick={() => tap('signout')} className="min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.signOut')}</button>}
+                {!lobby && device !== 'touch' && <p className="mt-2 text-[12px] leading-snug text-haze">{helpTxt}</p>}
               </div>
               {session && eventLive && (
                 /* the race so far: lap, position, last and best laps, the car */
@@ -362,33 +376,36 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {lobby && counter && !results && !paused && (challenge ? <ChallengeSetup /> : quickRace ? <QuickRace /> : inRoom ? <WaitingRoom /> : <Counter />)}
           {/* the lobby's pause button (Esc on a keyboard) */}
           <div className="absolute right-3 top-3" style={{ display: touch && lobby && !results && !paused ? undefined : 'none' }}>
-            <TapBtn t="pause" label="II" aria="Pause" />
+            <TapBtn t="pause" label="II" aria={t(lang, 'act.pause')} />
           </div>
 
           {/* always mounted (InputMap wires the [data-k] buttons once, on getting in): shown and hidden by style */}
           {/* the stick layout (the default) or the old buttons, chosen in the Garage's options */}
-          {touch && driving && !results && !paused && !mapOpen && sticks && <TouchSticks gears={gears} nos={hasNos} drift={canDrift} />}
-          <div className="fixed left-4 bottom-6 flex gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'flex' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+          {touch && driving && !results && !paused && !mapOpen && sticks && <TouchSticks gears={gears} holds={holds} left={left} />}
+          <div className={`fixed ${left ? 'right-4' : 'left-4'} bottom-6 flex gap-2.5 touch-none select-none`} style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'flex' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
             <Btn k="left" label="◀" />
             <Btn k="right" label="▶" />
           </div>
-          <div className="fixed right-4 bottom-6 grid grid-cols-2 gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'grid' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-            <Btn k="dn" label="▼ Gear" hidden={!gears} />
-            <Btn k="up" label="▲ Gear" hidden={!gears} />
-            <Btn k="nos" label="NOS" hidden={!hasNos} />
-            <Btn k="hb" label="E-brk" hidden={!canDrift} className="col-start-2" />
-            <Btn k="brk" label="Brake" />
-            <Btn k="thr" label="Gas" />
+          <div className={`fixed ${left ? 'left-4' : 'right-4'} bottom-6 grid grid-cols-2 gap-2.5 touch-none select-none`} dir={left ? 'rtl' : 'ltr'} style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'grid' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+            <Btn k="dn" label={t(lang, 'ctl.gearDn')} hidden={!gears} />
+            <Btn k="up" label={t(lang, 'ctl.gearUp')} hidden={!gears} />
+            <Btn k="nos" label={t(lang, 'ctl.nos')} hidden={!holds[0]} />
+            <Btn k="hb" label={t(lang, 'ctl.handbrake')} hidden={!holds[1]} className="col-start-2" />
+            <Btn k="brk" label={t(lang, 'ctl.brake')} />
+            <Btn k="thr" label={t(lang, 'ctl.gas')} />
           </div>
           {/* pause, reset, map and races in a row across the top right, clear of the thumbs (hidden under the race menu) */}
           <div className="fixed flex flex-row gap-3" style={{ top: 'calc(16px + env(safe-area-inset-top, 0px))', right: 'max(16px, calc(env(safe-area-inset-right, 0px) + 8px))', display: touch && driving && !results && !paused && !racesOpen ? undefined : 'none' }}>
-            <TapBtn t="pause" label="II" aria="Pause" hidden={district !== 'strip' || mapOpen} />
-            <TapBtn t="reset" label="R" aria="Reset the car" hidden={mapOpen} />
-            <TapBtn t="map" label="Map" aria="Map" hidden={district !== 'strip' || (eventLive && !mapOpen)} />
+            <TapBtn t="pause" label="II" aria={t(lang, 'act.pause')} hidden={district !== 'strip' || mapOpen} />
+            <TapBtn t="reset" label="R" aria={t(lang, 'act.reset')} hidden={mapOpen} />
+            <TapBtn t="map" label={t(lang, 'act.map')} aria={t(lang, 'act.map')} hidden={district !== 'strip' || (eventLive && !mapOpen)} />
             <TapBtn t="races" label={<Flag />} aria={t(lang, 'races.title')} hidden={racesBlocked || mapOpen} />
-            <TapBtn t="enter" label="GPS" aria="Set GPS" hidden={!mapOpen} />
+            <TapBtn t="mapUp" label="▲" aria={t(lang, 'act.prev')} hidden={!mapOpen} />
+            <TapBtn t="mapDown" label="▼" aria={t(lang, 'act.next')} hidden={!mapOpen} />
+            <TapBtn t="enter" label="GPS" aria={t(lang, 'act.gps')} hidden={!mapOpen} />
           </div>
         </div>, document.body)}
+      <OptionsPanel />
       <AccountPanel />
       <ReplacePrompt />
       <RaceMenu />

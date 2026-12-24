@@ -18,12 +18,15 @@ export class CarFeelAdapter {
   private skids: Partial<Record<'town' | 'strip', SkidMarks>> = {};
   private last: [number, number] | null = null;
 
+  /** how much of the body's lean and dip shows: 1, or less in low motion */
+  lean = 1;
+
   /** Per frame after the pose is placed. `at` is the scene the car is in this frame. */
   frame(mesh: THREE.Group, V: Vehicle, simDt: number, wheelR: number, district: 'town' | 'strip', at: THREE.Scene, halt: boolean): void {
     const rig = mesh.userData.car as Rig | undefined;
     if (!rig) return;
     feelStep(V, simDt, this.feel);
-    rig.tilt.rotation.set(-this.feel.pitch, 0, -this.feel.roll); // the body faces -Z under the pi yaw
+    rig.tilt.rotation.set(-this.feel.pitch * this.lean, 0, -this.feel.roll * this.lean); // the body faces -Z under the pi yaw
     rig.tilt.position.y = this.feel.lift * W;
     if (!halt && simDt > 0) {
       const k = W / wheelR * simDt;

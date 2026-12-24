@@ -4,6 +4,7 @@ import { useLang, t } from '../i18n';
 import { useGoogleSignIn, useEmailLink } from './useSignIn';
 import { KEY_FIELD_MAX, NAME_MAX, clipTyped, splitTesterName } from '../world/tester';
 import { raceCode, withRace } from '../route';
+import { say } from '../world/words';
 import { carLabel, raceLabel } from './challengeCopy';
 
 // The Strip's front door (/strip): join as a guest with the starting cash, or sign in. Reads the store only.
@@ -116,7 +117,7 @@ export function StripEntry() {
             <p className="font-cond italic font-black uppercase text-2xl leading-tight text-market break-words">
               {invite !== 'unknown' && invite.host ? t(lang, 'strip.ch.invited').replace('{host}', () => invite.host) : t(lang, 'strip.ch.invitedPlain')}
             </p>
-            {invite !== 'unknown' && <p className="font-cond text-lg text-ink">{[raceLabel(invite.eventId), carLabel(invite.car)].filter(Boolean).join(' · ')}</p>}
+            {invite !== 'unknown' && <p className="font-cond text-lg text-ink">{[say(lang, raceLabel(invite.eventId)), carLabel(invite.car)].filter(Boolean).join(' · ')}</p>}
             {invite !== 'unknown' && invite.full && <p className="mt-1 text-sm text-red-300">{t(lang, 'strip.ch.full')}</p>}
           </div>
         )}

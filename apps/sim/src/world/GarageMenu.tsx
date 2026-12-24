@@ -150,7 +150,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   };
 
   return (
-    <div className="fixed inset-0 z-[10000] bg-background text-ink font-sans select-none overflow-hidden" role="dialog" aria-label="Garage">
+    <div className="fixed inset-0 z-[10000] bg-background text-ink font-sans select-none overflow-hidden" role="dialog" aria-label="Garage" data-menu="own">
       <canvas ref={sceneCanvas} className="absolute inset-0 w-full h-full block touch-none" />
 
       {/* header: the car, its style stars; money, REP and stage. Above the menu column: on a narrow screen the column's

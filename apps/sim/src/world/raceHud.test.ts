@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HUD_TXT, fitRoute, gapText, raceLayout, raceView, towerRows, tree, type Box } from './raceHud';
+import { DONE_COL, HUD_TXT, NIGHT, fitRoute, gapText, raceLayout, raceView, sectorText, towerRows, tree, type Box } from './raceHud';
 import type { HudState } from './hud';
 import { carParams, makeVehicle } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from './data';
@@ -221,5 +221,23 @@ describe('the race map: the route fitted to its box', () => {
     expect(Number.isFinite(one.s)).toBe(true); expect(X(one, 5)).toBeCloseTo(50); expect(Y(one, 5)).toBeCloseTo(60);
     const line = fitRoute([[0, 0], [0, 300]], 0, 0, 100, 100, 0);
     expect(line.s).toBeCloseTo(100 / 300); expect(X(line, 0)).toBeCloseTo(0); expect(Y(line, 150)).toBeCloseTo(0);
+  });
+});
+
+describe('sector gains without colour', () => {
+  it('a sign for faster and slower, the time itself the first time through, a star for the race\'s fastest', () => {
+    expect(sectorText(null, null, 'open')).toBe('');
+    expect(sectorText(23.44, null, 'pb')).toBe('23.4'); expect(sectorText(23.44, null, 'best')).toBe('★23.4');
+    expect(sectorText(23.1, -.31, 'pb')).toBe('−0.31'); expect(sectorText(23.1, -.31, 'best')).toBe('★−0.31'); expect(sectorText(23.8, .42, 'plain')).toBe('+0.42');
+    expect(sectorText(23.8, -.001, 'pb')).toBe('+0.00'); expect(sectorText(40, 12.34, 'plain')).toBe('+12.3'); // never "−0.00", never five digits
+  });
+  it('the words read on every colour a finished bar can have (WCAG AA, 4.5 to 1)', () => {
+    const lum = (h: string) => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+    for (const c of Object.values(DONE_COL)) expect((lum(c) + .05) / (lum(NIGHT) + .05), c).toBeGreaterThanOrEqual(4.5);
+  });
+  it('the view carries them for the driver\'s own lap, and the last sector for a moment after the line', () => {
+    const r = route(), T = new RaceTiming(r.len, true); T.step('me', 0, 0); T.step('me', r.len, 30);
+    const v = (time: number, pS: number) => raceView(state(event({ timing: T, time, pS }), field))!.sectors.map(x => x.txt);
+    expect(v(31, r.len * 1.01)).toEqual(['★10.0', '★10.0', '★10.0']); T.step('me', r.len * 4 / 3, 39.5); expect(v(40, r.len * 1.4)).toEqual(['★−0.50', '', '']);
   });
 });

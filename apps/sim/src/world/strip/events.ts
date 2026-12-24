@@ -101,7 +101,7 @@ const HOLD = 1e-3;
 /** A crossing time, to the microsecond: a lane's rounding error never splits a tie. */
 const us = (t: number): number => Math.round(t * 1e6) / 1e6;
 /** What the runner calls out (English ids: world/words.ts has the words): how a run failed, a drag's marks, a split's time (41.32, 1:41.32). */
-const FAIL_TXT: Record<FailWhy, string> = { engine: 'Engine blown', traffic: 'Crashed into traffic', foul: 'False start' };
+export const FAIL_TXT: Record<FailWhy, string> = { engine: 'Engine blown', traffic: 'Crashed into traffic', foul: 'False start' };
 const MARK_TXT: Partial<Record<MarkId, string>> = { eighth: '1/8 mile', quarter: '1/4 mile' };
 const fmtS = (t: number): string => t >= 60 ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2);
 const AI_NAMES = ['Rico', 'Nadia', 'Vince', 'Tam', 'Lola', 'Jet', 'Suki', 'Bram'];

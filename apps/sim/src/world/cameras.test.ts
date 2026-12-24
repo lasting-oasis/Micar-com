@@ -66,4 +66,13 @@ describe('ChaseCamera', () => {
     C.preview(route, 1, PV); const got = C.cam.position.clone(); C.reset(PV);
     expect(got.distanceTo(C.cam.position)).toBeLessThan(.01 * W);
   });
+
+  it('low motion: a crash, nitrous, a slide and speed move nothing but the distance, and the countdown shows the start pose', () => {
+    const C = new ChaseCamera(new THREE.PerspectiveCamera(62)); C.calm = true; const PV = car(0, 0, 0), route = buildRoute([[0, 0], [0, 400]], false);
+    for (const t of [0, .3, 1]) { C.preview(route, t, PV); expect(C.cam.fov).toBe(68); expect(C.cam.position.distanceTo(new THREE.Vector3(0, 2 * W, -6 * W))).toBeLessThan(1e-6); }
+    PV.vz = PV.u = 40; PV.beta = .6;
+    for (let i = 0; i < 300; i++) { C.shake = 1; C.update(PV, 1 / 60, true); expect(C.cam.fov).toBeCloseTo(68, 6); expect(C.yaw).toBe(0); expect(C.cam.position.x).toBe(0); }
+    expect(C.cam.position.z).toBeCloseTo(-7 * W, 3); expect(C.cam.position.y).toBeCloseTo(2 * W, 6); // 6 m and 40 m/s x .025
+    C.mode = 2; C.update(PV, 1 / 60, true); expect(C.cam.fov).toBeCloseTo(68, 6);
+  });
 });

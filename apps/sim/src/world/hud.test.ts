@@ -239,6 +239,17 @@ describe('the minimap roads', () => {
     const { g, ops } = rec(); nearPolyline(g, [[0, 0], [10, 0], [10, 10]], true, 0, 0, 600);
     expect(ops).toEqual(['M0', 'L10', 'L10', 'Z']);
   });
+
+  it('says nothing in English to a Spanish-speaking driver: free roam, a sprint, a drift, a drag, a chase, on a phone and a desktop', () => {
+    const EN = /\b(BOOST|NITROUS|SHIFT|GREEN|LANE|SCORE|LAP|FINISH|CHECKPOINT|OUTRUN|PERFECT|LEADER|LAST|BEST|YOU|2nd|to|REACTION|ELAPSED|EXITS|TIGHT|LEFT|RIGHT|FAST|BACK|ROUTE)\b/i, sq: [number, number][] = [[0, 0], [0, 400], [300, 400], [300, 0]];
+    const P = makeVehicle(carParams(ARCHETYPES.sports, { ...STOCK_CFG.perf, nos: 2, turbo: 2 }, TUNE_DEF)); resetVehicle(P, 100, 100, 0); P.rpm = P.P.redline * .97; P.nos = 1;
+    for (const touch of [true, false]) for (const type of ['', 'sprint', 'drift', 'drag', 'chase']) for (const st of ['count', 'race'] as const) {
+      const { canvas, texts } = stubCanvas(touch ? 844 : 1280, touch ? 326 : 720, touch ? 64 : 0), hud = new Hud(canvas), e = type && type !== 'chase' ? type : null, r = buildRoute(sq, type !== 'sprint' && type !== 'drag');
+      const a = e ? { ev: EVENTS.find(x => x.type === e)!, type: e, route: r, state: st, time: 3, laps: 1, pS: 0, pLap: 0, pCp: 1, lit: 0, pFt: null, racers: [], drift: { score: 900, cur: 40, mult: 2 }, drag: { ai: [], slip: newSlip(r.len) }, exits: null, results: null, timing: type === 'sprint' ? new RaceTiming(r.len, false) : undefined } as unknown as ActiveEvent : null;
+      hud.draw(state({ PV: P, lang: 'es', small: touch, touch, sticks: touch, event: a, standings: [{ me: true, name: 'Yo', s: 10 }, { me: false, name: 'Tam', s: 40 }] as never, outrun: type === 'chase' ? { A: { name: 'Vince' }, gap: 40 } as never : null }));
+      const bad = texts.filter(x => EN.test(x)); expect(bad, `${type || 'free roam'} ${st} ${touch ? 'phone' : 'desktop'}`).toEqual([]);
+    }
+  });
 });
 
 describe('the best run and the outrun on the HUD', () => {

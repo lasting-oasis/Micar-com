@@ -141,15 +141,15 @@ export function startAction(ev: EventDef, rec: StripRecord, canDrive: boolean): 
 
 const BY_KEY: Record<string, MenuKey> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter', Escape: 'back', Backspace: 'back' };
 const BY_CODE: Record<string, MenuKey> = { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' };
-/** A keydown while the menu is open. The menu is modal: no keydown but T (the game's key, which closes it) reaches
- *  the game (`stop`). The browser's default is taken (`prevent`) for the menu's own keys and for those the game would
+/** A keydown while the menu is open. The menu is modal: no keydown but the game's own key for it (T, which closes it) reaches
+ *  the game (`stop`). `own`: the codes bound to the race menu. The browser's default is taken (`prevent`) for the menu's own keys and for those the game would
  *  have taken itself (Space would click a button behind the menu, Tab would move behind it, Alt would open the
  *  browser's menu bar on Windows, a letter could start Find); not for the browser's shortcuts or F-keys. `down`
  *  holds the keys pressed since it opened: a repeat counts only for one of them (a steering key held while opening
  *  must not spin the cards), and Enter and Esc never repeat. Keyups are not the menu's: they reach the game, so a key
  *  held when it opened is let go. */
-export function menuKeydown(e: { key: string; code: string; repeat: boolean; ctrlKey?: boolean; metaKey?: boolean }, down: Set<string>): { stop: boolean; prevent: boolean; key?: MenuKey } {
-  if (e.code === 'KeyT') return { stop: false, prevent: false };
+export function menuKeydown(e: { key: string; code: string; repeat: boolean; ctrlKey?: boolean; metaKey?: boolean }, down: Set<string>, own: readonly string[] = ['KeyT']): { stop: boolean; prevent: boolean; key?: MenuKey } {
+  if (own.includes(e.code)) return { stop: false, prevent: false };
   const k = BY_KEY[e.key] ?? BY_CODE[e.code];
   if (!k) return { stop: true, prevent: !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Tab' || e.key === 'Alt') };
   if (e.repeat) { if (k === 'enter' || k === 'back' || !down.has(e.code)) return { stop: true, prevent: true }; }

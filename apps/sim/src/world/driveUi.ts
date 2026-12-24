@@ -1,5 +1,7 @@
 import type { PauseCard } from './results';
 import type { EventType } from './data';
+import { t, type Lang } from '../i18n';
+
 // The driving HUD's DOM state (banners, the Enter prompt, results, the Strip's pause menu, the
 // nitrous vignette), kept apart from the game store: the 3D view writes it only when something
 // changes, and the React layer (DriveLayer.tsx) reads it. No three.js here, so App can import it.
@@ -18,16 +20,10 @@ export type SplitCard = { head: string; rows: SplitRow[]; total: SplitRow; word:
 export type SplitRow = { name: string; now: string; best: string | null; diff: string | null; good: boolean | null };
 export type EventReward = { cash: number; octane: number; rep: number; stamps: string[] };
 /** the Strip's stamps (payout.ts awards them), by name, for the results card */
-export const STAMP_NAME: Readonly<Record<string, string>> = { 'strip:first-win': 'First win', 'strip:drag': 'Drag winner', 'strip:drift': 'Drift winner', 'strip:outrun': 'Outrun' };
-export const stampName = (id: string): string => STAMP_NAME[id] ?? id.replace(/^strip:/, '').replace(/-/g, ' ');
+const STAMPS: Readonly<Record<string, string>> = { 'strip:first-win': 'stamp.first', 'strip:drag': 'stamp.drag', 'strip:drift': 'stamp.drift', 'strip:outrun': 'stamp.outrun' };
+export const stampName = (id: string, lang: Lang = 'en'): string => STAMPS[id] ? t(lang, STAMPS[id]) : id.replace(/^strip:/, '').replace(/-/g, ' ');
 /** what a tap on the layer asks the 3D view to do */
-export type DriveTap = 'enter' | 'continue' | 'again' | 'resume' | 'town' | 'restart' | 'quit' | 'pause' | 'reset' | 'map' | 'signout' | 'garage' | 'swapcar' | 'races' | 'counter';
-
-/** Night Tuner's controls help line (#help), for the HUD on getting in and the pause menu */
-export const HELP: Record<District, string> = {
-  strip: '↑↓ drive · ←→ steer · Alt nitrous · Space handbrake · Shift/Ctrl gears · C camera · B look back · G lights · N horn · X drift mode · M map · T races · Enter start event · R reset · Esc menu',
-  town: '↑↓ drive · ←→ steer · Alt nitrous · Space handbrake · Shift/Ctrl gears · C camera · B look back · G lights · N horn · T races · Backspace reset · Enter on the gate ring: the Strip',
-};
+export type DriveTap = 'enter' | 'continue' | 'again' | 'resume' | 'town' | 'restart' | 'quit' | 'pause' | 'reset' | 'map' | 'signout' | 'garage' | 'swapcar' | 'races' | 'counter' | 'mapUp' | 'mapDown';
 
 type DriveUi = {
   district: District;
@@ -35,6 +31,8 @@ type DriveUi = {
   /** the Enter prompt ('' when none) */
   prompt: string;
   banner: { txt: string; bad: boolean; hold: boolean; id: number } | null;
+  /** what a sound just said, in words, for a driver without it (an i18n key; MW-18's sound events name theirs) */
+  caption: { key: string; id: number } | null;
   results: ShownResults | null;
   /** the pause screen's session card during a lap race (set when the race pauses) */
   session: PauseCard | null;
@@ -59,6 +57,10 @@ type DriveUi = {
   topPanelR: number;
   /** bumped on getting into a car: the help line shows for a few seconds */
   help: number;
+  /** what the driver last used, and its name for the button that starts what is ahead ('' on touch) */
+  device: 'keys' | 'pad' | 'touch';
+  enterKey: string;
+  pad: 'xbox' | 'ps';
   nos: boolean;
   /** a tap on the layer, taken by the 3D view on its next frame */
   tap: DriveTap | null;
@@ -76,6 +78,8 @@ type DriveUi = {
   practice: boolean;
   /** the Account panel is asked for (Task 5 draws it) */
   account: boolean;
+  /** the Options card is open (world/OptionsPanel.tsx) */
+  options: boolean;
   /** a rental went back: the money on hand after the payout, for the results card (null: none) */
   returned: number | null;
   /** the challenge card is open in the lobby: making a room, or (in one) the host changing its race */
@@ -96,7 +100,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

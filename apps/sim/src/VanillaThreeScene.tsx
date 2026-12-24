@@ -28,7 +28,10 @@ import { pauseCard, shownResults } from './world/results';
 import { Hud, type HudState } from './world/hud';
 import { Audio as NtAudio, STEP_SOUND, soundMode } from './world/audio';
 import { drivingSoundFacts } from './sound/drivingSoundFacts';
-import { getOptions } from './world/options';
+import { STEER_CURVE, captionsOn, getOptions, lowMotion, reducedMotion } from './world/options';
+import { keyLabel, padKind, padLabel } from './world/bindings';
+import { shownHolds } from './world/optionRows';
+import { say as inWords } from './world/words';
 import { InputMap } from './world/input';
 import { LiveRecording } from './world/lab/live';
 import { ChaseCamera } from './world/cameras';
@@ -541,6 +544,8 @@ export function VanillaThreeScene() {
             const el = document.activeElement as HTMLElement | null;
             const tag = (el?.tagName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
+            if (e.key === 'Backspace' && localDrivingCarId) { e.preventDefault(); backspaceTap = true; } // reset the car (in the town)
+            if (localDrivingCarId) return; // in a car the InputMap reads the keys, as they are bound; these letters are for walking
             const key = e.key.toLowerCase();
             if (key === 'w' || e.key === 'ArrowUp') keys.w = true;
             if (key === 'a' || e.key === 'ArrowLeft') keys.a = true;
@@ -548,7 +553,6 @@ export function VanillaThreeScene() {
             if (key === 'd' || e.key === 'ArrowRight') keys.d = true;
             if (key === 'e') keys.e = true;
             if (key === 'r') keys.r = true;
-            if (e.key === 'Backspace' && localDrivingCarId) { e.preventDefault(); backspaceTap = true; } // reset the car (in the town)
         };
         const handleKeyUp = (e: KeyboardEvent) => {
             const key = e.key.toLowerCase();
@@ -706,6 +710,7 @@ export function VanillaThreeScene() {
         const isDrag = () => district === 'strip' && strip?.runner.active?.type === 'drag';
         const manualNow = () => getOptions().manual || isDrag();
         const im = new InputMap({ manual: manualNow, hydraulics: () => !!(localDrivingCarId && buildOf(localDrivingCarId).cfg.hydraulics) });
+        if (touchUi) im.device = 'touch';
         type InvCar = { id: string; make?: string; model: string; year?: number; bodyStyle?: string; fuel?: number; rental?: boolean; testCar?: boolean; loan?: boolean; practice?: boolean };
         const styleOf = (car: InvCar) => (car.bodyStyle || deriveStyle(car.model)) as BodyStyle;
         const meNow = () => { const st = stateRef.current; return st.gameState?.players[st.playerId || '']; };
@@ -818,7 +823,7 @@ export function VanillaThreeScene() {
             const card = cardOf(room, ch.raceNo, st.playerId ?? '', { dnf: t(lang, 'strip.ch.dnf'), racing: t(lang, 'strip.ch.racing') });
             const title = card.title === 'out' ? t(lang, 'strip.ch.out') : card.title === 'won' ? t(lang, 'strip.ch.won')
                 : t(lang, 'strip.ch.place').replace('{n}', String(card.place)).replace('{of}', String(card.of));
-            return { title, sub: raceLabel(card.eventId), pos: card.place, failed: null, rows: card.rows, pending: card.pending };
+            return { title, sub: inWords(lang, raceLabel(card.eventId)), pos: card.place, failed: null, rows: card.rows, pending: card.pending };
         };
         const showChallengeCard = () => {
             const card = challengeCard();
@@ -1087,7 +1092,7 @@ export function VanillaThreeScene() {
         const lobbyFrame = (delta: number) => {
             const S = strip!;
             avatar.visible = false;
-            im.poll();
+            readOptions(); im.pollMenu(performance.now() / 1000); showDevice();
             const E = im.edge, tapped = useDriveUi.getState().tap;
             if (tapped) useDriveUi.setState({ tap: null });
             const pauseK = E.pause || tapped === 'pause', enter = E.enter || tapped === 'enter';
@@ -1121,12 +1126,23 @@ export function VanillaThreeScene() {
         };
         const NONE: never[] = [];
         const hudState: HudState = { PV: null as never, event: null, standings: NONE, outrun: null, gps: null, markers: NONE, roads: NONE, ais: NONE, money: 0, units: 'mph', manual: false, small: false, touch: touchUi, topInset: 0, district: 'town' };
-        // the old keys (and the phone D-pad, which sets them) drive too
+        // the phone's D-pad (setMobileKey) drives too
         const legacyInput = (I: Input) => {
             if (I.hyd) return;
             if (keys.w) I.fwd = 1;
             if (keys.s) I.back = 1;
             if (keys.a || keys.d) I.steer = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        };
+        /** the options that reach past the frame: the bindings, the steering curve, how much the picture moves */
+        const readOptions = () => {
+            const o = getOptions(), calm = lowMotion(o, reducedMotion());
+            im.use(o.keys, o.pad); im.curve = STEER_CURVE[o.steer];
+            if (calm !== chase.calm) { chase.calm = calm; carFeel.lean = calm ? .25 : 1; document.documentElement.classList.toggle('calm', calm); }
+        };
+        /** the prompts name the key or the button of whatever was used last */
+        const showDevice = () => {
+            const b = im.bound(), l = getLang(), enterKey = im.device === 'touch' ? '' : im.device === 'pad' ? padLabel(b.pad.enter[0], padKind(im.padId), l) : keyLabel(b.keys.enter[0], l), u = useDriveUi.getState();
+            if (u.device !== im.device || u.enterKey !== enterKey) useDriveUi.setState({ device: im.device, enterKey, pad: padKind(im.padId) });
         };
         const drawMap = (S: StripScene) => {
             const g = hudCanvas?.getContext('2d'); if (!g || !hudCanvas) return;
@@ -1135,7 +1151,8 @@ export function VanillaThreeScene() {
             S.drawMapInto(g, w, h - 40);
             const items = S.mapItems(), it = items[S.mapSel];
             g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.font = "italic 800 20px 'Barlow Condensed','Arial Narrow',sans-serif";
-            g.fillText((it ? it.n : '') + '   ·   ↑↓ choose · Enter set GPS · M close', w / 2, h - 16);
+            const l = getLang(), b = im.bound(), k = im.device === 'pad' ? ['✚↑↓', padLabel('b0', padKind(im.padId), l), padLabel('b1', padKind(im.padId), l)] : ['↑↓', keyLabel(b.keys.enter[0], l), b.keys.map[0] ? keyLabel(b.keys.map[0], l) : 'Esc'];
+            g.fillText((it ? inWords(l, it.n) : '') + (im.device === 'touch' ? '' : '   ·   ' + t(l, 'map.help').replace('{move}', k[0]).replace('{ok}', k[1]).replace('{shut}', k[2])), w / 2, h - 16);
         };
         /** `delta`: the frame's time, at most a tenth of a second (what the clocks on the screen run on); `real`: all of it. */
         const driveFrame = (delta: number, real: number, me: { money: number; lotPosition?: Lot; inventory: InvCar[] }) => {
@@ -1152,8 +1169,10 @@ export function VanillaThreeScene() {
             const garageOpen = !!st.garageCarId;
             if (garageOpen) im.releaseAll();
 
-            // ---- input: edges once per frame
-            im.poll();
+            // ---- input: edges once per frame (a pad works a menu's keys while one shows)
+            readOptions();
+            if (garageOpen || paused || resultsShown || S?.mapOpen || useDriveUi.getState().racesOpen) im.pollMenu(performance.now() / 1000); else im.poll();
+            showDevice();
             const E = im.edge, tapped = useDriveUi.getState().tap;
             if (tapped) useDriveUi.setState({ tap: null });
             // the race menu (T, or its tap button): opens where a race could start (racesAllowed; the button hides by the
@@ -1174,7 +1193,7 @@ export function VanillaThreeScene() {
             if (E.horn) audio.sfx('horn');
             if (E.lights) V.lights = !V.lights;
             if (E.drift && !frozen) { driftMode = !driftMode; say(driftMode ? 'Drift mode' : 'Grip mode'); }
-            chase.lookBack = !!im.keys.look && !frozen;
+            chase.lookBack = im.lookBack() && !frozen;
             const enter = (E.enter || tapped === 'enter') && !racesOpen;
             // the phone's buttons (DriveLayer): the same as Esc, M and R
             const pauseK = (E.pause || tapped === 'pause') && !racesOpen, mapK = (E.map || tapped === 'map') && !racesOpen, resetK = (E.reset || tapped === 'reset') && !racesOpen;
@@ -1183,8 +1202,8 @@ export function VanillaThreeScene() {
                 const a = S.runner.active, free = !a && !S.outrun;
                 const fwdK = !!im.keys.fwd || keys.w, backK = !!im.keys.back || keys.s; // keys: the phone's D-pad
                 if (S.mapOpen) {
-                    if (fwdK && !mapFwd) S.mapMove(-1);
-                    if (backK && !mapBack) S.mapMove(1);
+                    if (E.up || tapped === 'mapUp' || (fwdK && !mapFwd)) S.mapMove(-1);
+                    if (E.down || tapped === 'mapDown' || (backK && !mapBack)) S.mapMove(1);
                     if (enter) S.mapActivate(); else if (mapK || pauseK) S.toggleMap(false);
                 } else if (resultsShown) {
                     const ui2 = useDriveUi.getState();
@@ -1236,7 +1255,7 @@ export function VanillaThreeScene() {
                 const r = D.stepFrame(real, I, opts); simDt = r.steps * STEP;
                 // what the steps did that is heard or felt once, spaced as it happened
                 for (const e of r.events) {
-                    if (e.kind === 'crash') chase.shake = Math.min(1, chase.shake + e.v / 14);
+                    if (e.kind === 'crash') { chase.shake = Math.min(1, chase.shake + e.v / 14); if (captionsOn(opt)) useDriveUi.setState({ caption: { key: 'msg.impact', id: ++bannerId } }); }
                     else if (e.kind === 'refused') hudState.refusedAt = performance.now();
                     const sound = STEP_SOUND[e.kind]; if (sound) audio.sfx(sound, e.at);
                 }
@@ -1265,8 +1284,8 @@ export function VanillaThreeScene() {
                 else {
                     const h = hudState, T = inStrip ? strip! : null, a = T ? T.runner.active : null;
                     h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
-                    h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
-                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; }
+                    h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
+                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
                 }

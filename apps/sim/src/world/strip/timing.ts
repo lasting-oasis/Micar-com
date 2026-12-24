@@ -8,6 +8,8 @@ import type { Standing } from './events';
 export const SECTORS = 3;
 /** the gap traces keep the time each car reached every MARK_M metres */
 export const MARK_M = 10;
+/** seconds into a lap that the lap just done still shows its sectors (else its last one would never be seen) */
+export const SECTOR_HOLD_S = 4;
 /** open: not run yet this lap; best: the race's fastest for that sector; pb: the car's own fastest; plain: neither */
 export type SectorMark = 'open' | 'plain' | 'pb' | 'best';
 
@@ -20,6 +22,10 @@ type Car = {
   /** the current lap's sector times */
   cur: (number | null)[];
   bestSec: (number | null)[];
+  /** each sector of the current lap less the car's best there until then (null: its first time through) */
+  gain: (number | null)[];
+  /** the last lap's sectors and gains */
+  done: { cur: (number | null)[]; gain: (number | null)[] } | null;
   /** marks[j]: the race time this car reached j × MARK_M metres */
   marks: number[];
 };
@@ -53,18 +59,18 @@ export class RaceTiming {
     const marks: number[] = [];
     for (let x = 0; x <= s; x += MARK_M) marks.push(t); // reached before this browser knew of it
     return { s, t, next: Math.max(1, Math.floor(s / this.secLen + EPS) + 1), lapStart: 0, secStart: 0, laps: 0, last: null, best: null,
-      cur: new Array(SECTORS).fill(null), bestSec: new Array(SECTORS).fill(null), marks };
+      cur: new Array(SECTORS).fill(null), bestSec: new Array(SECTORS).fill(null), gain: new Array(SECTORS).fill(null), done: null, marks };
   }
 
   private cross(key: string, c: Car, k: number, tc: number): void {
     const i = (k - 1) % SECTORS, dt = tc - c.secStart;
     c.cur[i] = dt; c.secStart = tc;
-    c.bestSec[i] = minOf(c.bestSec[i], dt); this.raceSec[i] = minOf(this.raceSec[i], dt);
+    const was = c.bestSec[i]; c.gain[i] = was == null ? null : dt - was; c.bestSec[i] = minOf(was, dt); this.raceSec[i] = minOf(this.raceSec[i], dt);
     if (i !== SECTORS - 1 || !this.loop) return;
     const lap = tc - c.lapStart;
     c.laps++; c.last = lap; c.best = minOf(c.best, lap); c.lapStart = tc;
     if (!this.fast || lap < this.fast.time) this.fast = { key, time: lap };
-    c.cur = new Array(SECTORS).fill(null);
+    c.done = { cur: c.cur, gain: c.gain }; c.cur = new Array(SECTORS).fill(null); c.gain = new Array(SECTORS).fill(null);
   }
 
   /** The race time at which a car on an open route ended its first `k` sectors; null until it has. */
@@ -80,14 +86,15 @@ export class RaceTiming {
   best(key: string): number | null { return this.cars.get(key)?.best ?? null; }
   fastest(): { key: string; time: number } | null { return this.fast; }
 
-  sectors(key: string): { time: number | null; mark: SectorMark }[] {
-    const c = this.cars.get(key);
+  /** The lap's sectors; for the first SECTOR_HOLD_S of a lap (by `now`, the race clock) the ones of the lap just done. */
+  sectors(key: string, now = Infinity): { time: number | null; mark: SectorMark; gain: number | null }[] {
+    const c = this.cars.get(key), l = c?.done && now - c.lapStart < SECTOR_HOLD_S ? c.done : c;
     return Array.from({ length: SECTORS }, (_, i) => {
-      const time = c ? c.cur[i] : null;
-      if (time == null) return { time: null, mark: 'open' as const };
+      const time = l ? l.cur[i] : null;
+      if (time == null) return { time: null, mark: 'open' as const, gain: null };
       const race = this.raceSec[i], own = c!.bestSec[i];
       const mark: SectorMark = race != null && time <= race + EPS ? 'best' : own != null && time <= own + EPS ? 'pb' : 'plain';
-      return { time, mark };
+      return { time, mark, gain: l!.gain[i] };
     });
   }
 

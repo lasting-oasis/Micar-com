@@ -19,9 +19,9 @@ export function shapeAxis(v: number, dead = DEAD, power = 1): number {
 }
 
 /** The two sticks as driving input. The gas stick's sideways travel is ignored; down is brake, then reverse. */
-export function stickToInput(steerX: number, gasY: number): { steer: number; fwd: number; back: number } {
+export function stickToInput(steerX: number, gasY: number, curve = 1): { steer: number; fwd: number; back: number } {
   const g = shapeAxis(gasY, DEAD, GAS_POWER);
-  return { steer: shapeAxis(steerX, DEAD, STEER_POWER), fwd: Math.max(0, g), back: Math.max(0, -g) };
+  return { steer: shapeAxis(steerX, DEAD, STEER_POWER * curve), fwd: Math.max(0, g), back: Math.max(0, -g) };
 }
 
 /** A fresh flick of the steering stick, for a drag's lane change: fires once, re-arms near the middle. */
@@ -35,12 +35,14 @@ export type TouchSticks = {
   /** raw stick positions, -1..1 (x right, y up) */
   steerX: number; gasY: number;
   drift: boolean; nos: boolean;
+  /** the other two things a hold button can be set to (DriveOptions.holds) */
+  hb: boolean; look: boolean;
   /** set by the steering stick, taken by InputMap as edges */
   laneL: boolean; laneR: boolean; laneArmed: boolean;
   /** the gear buttons beside the sticks: taps not taken yet (InputMap passes each on as one press) */
   shiftUp: number; shiftDn: number;
 };
-export const touchSticks: TouchSticks = { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 };
+export const touchSticks: TouchSticks = { steerX: 0, gasY: 0, drift: false, nos: false, hb: false, look: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 };
 
 export function setSteerStick(x: number): void {
   touchSticks.steerX = x;
@@ -55,7 +57,7 @@ const releaseListeners = new Set<() => void>();
 export function onSticksReleased(fn: () => void): () => void { releaseListeners.add(fn); return () => { releaseListeners.delete(fn); }; }
 
 export function releaseSticks(): void {
-  Object.assign(touchSticks, { steerX: 0, gasY: 0, drift: false, nos: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 });
+  Object.assign(touchSticks, { steerX: 0, gasY: 0, drift: false, nos: false, hb: false, look: false, laneL: false, laneR: false, laneArmed: true, shiftUp: 0, shiftDn: 0 });
   for (const fn of [...releaseListeners]) fn();
 }
 

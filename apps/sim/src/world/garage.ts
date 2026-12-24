@@ -8,7 +8,9 @@
 import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
 import { carParams, clamp, dynoCurve, simStats, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
 import { routeFor, trackLoaded, TRACKS } from './strip/district';
-import { OPTION_DEFAULTS } from './options';
+import { OPTION_DEFAULTS, type DriveOptions } from './options';
+import { at, rowsFor, stepped } from './optionRows';
+import { getLang, t as word } from '../i18n';
 import { awardFor } from './prizes';
 
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
@@ -75,16 +77,6 @@ export const MENU: Record<string, MenuDef> = {
   perf: { n: 'Performance', items: [...Object.keys(PERF).map(k => ({ cat: 'perf.' + k })), { n: 'Dyno tuning', to: 'dyno', d: 'Fine-tune the setup with sliders and read the dyno chart.' }] },
   dyno: { n: 'Dyno tuning', kind: 'dyno' }, cars: { n: 'Your cars', kind: 'cars' }, options: { n: 'Options', kind: 'options' }, quick: { n: 'Quick race', kind: 'quick' },
 };
-export const OPTS: { k: string; n: string; vals: unknown[]; lab: string[]; d?: string }[] = [
-  { k: 'manual', n: 'Transmission', vals: [false, true], lab: ['Automatic', 'Manual'], d: 'Manual: Shift to shift up, Ctrl to shift down. Drag races are always manual.' },
-  { k: 'falseStart', n: 'False starts', vals: [false, true], lab: ['Off', 'On'], d: 'Drag races: a throttle already down when the light turns green ends the run.' },
-  { k: 'units', n: 'Speed units', vals: ['kmh', 'mph'], lab: ['km/h', 'mph'] },
-  { k: 'cam', n: 'Camera', vals: [0, 1, 2], lab: ['Chase', 'Far chase', 'Hood'] },
-  { k: 'mute', n: 'Sound', vals: [false, true], lab: ['On', 'Off'] },
-  { k: 'controls', n: 'Touch controls', vals: ['sticks', 'buttons'], lab: ['Sticks', 'Buttons'], d: 'On a phone: a steering stick and a gas stick, or the old buttons.' },
-  { k: 'models', n: 'Car models', vals: [true, false], lab: ['Detailed', 'Simple'], d: "Detailed: each car's own 3D model where it has one. Simple: every car on its lighter built-in body, and no car model is downloaded." },
-  { k: 'ghost', n: 'Ghost', vals: [true, false], lab: ['On', 'Off'], d: 'In a race on your own you see your best run of it, driven again. It touches nothing.' },
-];
 const OPT_DEF: Record<string, unknown> = { ...OPTION_DEFAULTS };
 
 const routeLen = new Map<string, number>();
@@ -127,6 +119,7 @@ export class GarageModel {
 
   private top() { return this.state.stack[this.state.stack.length - 1]; }
   private cur() { return this.ctx.car().state; }
+  private optNow(): DriveOptions { return Object.fromEntries(Object.keys(OPTION_DEFAULTS).map(k => [k, this.opt(k)])) as DriveOptions; }
   private opt(k: string): unknown { const v = this.ctx.getOpt?.(k); return v === undefined ? this.opts[k] : v; }
 
   kind(): MenuKind { const t = this.top(); return t.cat ? 'cat' : (MENU[t.id!].kind || 'menu'); }
@@ -149,7 +142,7 @@ export class GarageModel {
     if (k === 'cat') return CATS[t.cat!].items.length;
     if (k === 'dyno') return TUNES.length;
     if (k === 'cars') return this.ctx.cars().length;
-    if (k === 'options') return OPTS.length;
+    if (k === 'options') return rowsFor(true).length;
     if (k === 'quick') return EVENTS.length;
     return MENU[t.id!].items!.length;
   }
@@ -180,7 +173,7 @@ export class GarageModel {
       return this.ctx.cars().map(r => ({ id: r.id, label: r.name, tag: r.drive, status: r.id === me ? { text: 'Current', tone: 'eq' } : { text: 'Owned', tone: 'owned' } }));
     }
     if (k === 'options') {
-      return OPTS.map(o => { const vi = Math.max(0, o.vals.indexOf(this.opt(o.k))); return { id: o.k, label: o.n, status: { text: o.lab[vi], tone: 'muted' }, chevron: true }; });
+const o = this.optNow(), l = getLang(); return rowsFor(true).map(r => ({ id: r.id, label: word(l, 'opt.' + r.id), status: { text: word(l, r.lab[at(r, o)]), tone: 'muted' }, chevron: true }));
     }
     if (k === 'quick') {
       return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
@@ -197,7 +190,7 @@ export class GarageModel {
     if (k === 'cat') return CATS[t.cat!].items[i]?.d || '';
     if (k === 'dyno') return TUNES[i].d;
     if (k === 'cars') return '';
-    if (k === 'options') return OPTS[i].d || '';
+    if (k === 'options') { const r = rowsFor(true)[i]; return r.note ? word(getLang(), 'opt.' + r.id + '.d') : ''; }
     if (k === 'quick') {
       const r = EVENTS[i], best = this.ctx.best?.()[r.id];
       return (r.loop ? r.laps + ' laps · ' : '') + Math.round(lenOf(r) * (r.laps || 1)) + ' m' + (best != null ? ' · best ' + (r.type === 'drift' ? best.toLocaleString('en-US') + ' pts' : fmtT(best)) : '');
@@ -266,8 +259,8 @@ export class GarageModel {
       this.exit(); ctx.switchCar?.(car.id); ctx.toast('Switched to the ' + car.name); ctx.sfx('ok'); return;
     }
     if (k === 'options') {
-      const o = OPTS[t.sel], vi = Math.max(0, o.vals.indexOf(this.opt(o.k))), v = o.vals[(vi + 1) % o.vals.length];
-      this.opts[o.k] = v; ctx.setOpt?.(o.k, v); ctx.sfx('tick'); return;
+      const r = rowsFor(true)[t.sel], v = stepped(r, this.optNow());
+      this.opts[r.k] = v; ctx.setOpt?.(r.k, v); ctx.sfx('tick'); return;
     }
     if (k === 'quick') {
       const ev = EVENTS[t.sel];

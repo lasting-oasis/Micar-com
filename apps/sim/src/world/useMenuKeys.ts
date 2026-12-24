@@ -1,0 +1,37 @@
+// Keys inside a menu. Every card of the driving layer that takes the driver's attention is marked [data-menu]; while one
+// shows, the menu keys go to it and not to the game (which took Enter, Space and Tab for itself and left a driver without
+// a mouse stuck at the counter): the arrows and Tab move between its buttons, Enter and Space press the one in focus, or
+// its main one ([data-first]) when none is, Escape presses its [data-back]. A card without a way back leaves Escape to
+// the game, which pauses or goes on. Every other key is the game's as before. A gamepad comes through here too
+// (InputMap.pollMenu sends the same keys). The race menu and the Garage have keys of their own ([data-menu="own"]).
+import { useEffect } from 'react';
+import { menuKeyOf, nextFocus } from './menuNav';
+
+const FOCUS = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+const shown = (e: HTMLElement): boolean => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+/** The menu on top: the last one showing. */
+export const topMenu = (): HTMLElement | null => { const l = [...document.querySelectorAll<HTMLElement>('[data-menu]')].filter(shown); return l[l.length - 1] ?? null; };
+
+// the keys pressed since this menu came up: one held from before it (the gas at the finish) only repeats, and does nothing
+const pressed = new Set<string>(); let at: HTMLElement | null = null;
+function onKey(e: KeyboardEvent): void {
+  const k = e.ctrlKey || e.metaKey ? null : menuKeyOf(e), root = k && topMenu(); if (!k || !root || root.dataset.menu === 'own') return;
+  if (root !== at) { pressed.clear(); at = root; }
+  const el = document.activeElement as HTMLElement | null, inside = !!el && root.contains(el), field = inside ? el!.tagName : '';
+  // a field keeps its own keys: the caret's and Enter; a list and a text of many lines keep up and down too
+  if ((field === 'INPUT' && (k === 'left' || k === 'right' || k === 'ok')) || (/^(SELECT|TEXTAREA)$/.test(field) && !/^(next|prev|back)$/.test(k))) { e.stopPropagation(); return; }
+  const back = k === 'back' ? root.querySelector<HTMLElement>('[data-back]') : null; if (k === 'back' && !back) return;
+  e.stopPropagation(); e.preventDefault();
+  if (e.repeat && !pressed.has(e.code)) return; pressed.add(e.code);
+  if (back) { if (!e.repeat) back.click(); return; }
+  const l = [...root.querySelectorAll<HTMLElement>(FOCUS)].filter(shown); if (!l.length) return;
+  root.dataset.keys = ''; // shows which button is in focus from the first key on (index.css)
+  const cur = inside ? l.indexOf(el!) : -1, main = l.findIndex(b => b.hasAttribute('data-first'));
+  if (k === 'ok' && (cur >= 0 || main >= 0)) { if (!e.repeat) l[cur >= 0 ? cur : main].click(); return; }
+  const to = cur < 0 && k !== 'prev' ? Math.max(0, main) : nextFocus(l.map(b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }), cur, k);
+  l[to]?.focus(); l[to]?.scrollIntoView?.({ block: 'nearest' });
+}
+const onKeyUp = (e: KeyboardEvent): void => { pressed.delete(e.code); if (e.key === ' ' && at && at === topMenu() && !/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) e.preventDefault(); }; // Firefox clicks on Space's way up
+export function useMenuKeys(): void {
+  useEffect(() => { window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKeyUp, true); return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKeyUp, true); }; }, []);
+}

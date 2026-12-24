@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RaceTiming, SECTORS, withTiming } from './timing';
+import { RaceTiming, SECTORS, withTiming, SECTOR_HOLD_S } from './timing';
 import type { Standing } from './events';
 
 /** Step one car at a constant speed from s0, every dt seconds from t = 0 to `until`. */
@@ -97,5 +97,14 @@ describe('RaceTiming', () => {
   it('withTiming uses the finish times once both have finished', () => {
     const out = withTiming([{ name: 'A', key: 'a', ft: 100 }, { name: 'B', key: 'b', ft: 103.5 }], new RaceTiming(1000, true), 110);
     expect(out[1].gap).toBeCloseTo(3.5, 9);
+  });
+
+  it('a sector tells what it gained on or lost to the car\'s own best, and the last one is still there after the line', () => {
+    const T = new RaceTiming(300, true), at = (s: number, t: number) => T.step('me', s, t); at(0, 0);
+    at(100, 10); expect(T.sectors('me', 10)[0]).toEqual({ time: 10, mark: 'best', gain: null }); // the first time through
+    at(200, 20); at(300, 31); // 10, 10, 11
+    expect(T.sectors('me', 31).map(x => x.time)).toEqual([10, 10, 11]); expect(T.sectors('me', 31 + SECTOR_HOLD_S - .1)[2].time).toBe(11); expect(T.sectors('me', 31 + SECTOR_HOLD_S)[2].time).toBeNull();
+    at(400, 40.7); at(500, 51.2); const s = T.sectors('me', 51.2); // 9.7, 10.5
+    expect(s[0].gain).toBeCloseTo(-.3, 9); expect(s[0].mark).toBe('best'); expect(s[1].gain).toBeCloseTo(.5, 9); expect(s[1].mark).toBe('plain'); expect(s[2]).toEqual({ time: null, mark: 'open', gain: null });
   });
 });
