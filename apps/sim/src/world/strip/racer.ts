@@ -68,7 +68,7 @@ export type Rival = {
 };
 /** Somebody at the wheel of a car standing where A stands. */
 export function seat(A: AI, P: Params, stage: number): Rival {
-  const r = seededRandom(Math.floor(rnd() * 0x7fffffff)), V = makeVehicle(rivalParams(P, stage, r)), K = skillOf(stage, r); startVehicle(V, A.x, A.z, A.h);
+  const r = seededRandom(Math.floor(rnd() * 0x7fffffff)), V = makeVehicle({ ...rivalParams(P, stage, r), hull: A.hull }), K = skillOf(stage, r); startVehicle(V, A.x, A.z, A.h); // the player's car, in a body of its own
   return { A, V, K, I: { ...NO_INPUT }, rnd: r, o: 0, grip: K.effort, zone: -1, late: -1, lo: 0, hi: 0, lo1: 0, hi1: 0, cap: Infinity, wary: 1, by: Infinity, gives: false, chase: 0, side: new Int8Array(0), cover: NaN, wait: K.react, stuck: 0, free: 1, v: 0, resets: 0, hits: 0 };
 }
 

@@ -5,11 +5,11 @@ import { hullFor } from '../hull';
 import { delay, meet, setOff, type Meet } from '../lab/meet';
 import { makeVehicle, NO_INPUT, startVehicle, stepVehicle } from '../physics';
 import { seedWorld } from '../random';
-import { collideCar, makeAI, type AI } from './ai';
+import { bodyOf, collideCar, makeAI, type AI } from './ai';
 import { sample, spot } from './course';
 import { routeFor, TRACKS } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
-import { bump } from './racer';
+import { bump, seat } from './racer';
 
 beforeAll(() => { setTrackDir('public/strip/tracks'); for (const t of TRACKS) readTrackSync(t.id); return () => seedWorld(null); });
 
@@ -77,6 +77,9 @@ describe('the rivals drive the player\'s own car', () => {
       for (let t = 0; t < 90 && !w.list.every(A => A.s > 460); t += H) { w.step({ V, s: 400 - down * w.route.len }); w.list.forEach((A, i) => { near[i] = Math.min(near[i], Math.hypot(A.x - at.x, A.z - at.z)); }); }
       expect(Math.min(...near), down ? 'a lap down' : 'on the same lap').toBeGreaterThan(2); expect(w.list.every(A => A.s > 460)).toBe(true); }
   }, 30_000);
+  it('to the walls each is as big as it is drawn, whatever the player drives', () => {
+    for (const [make, model] of [['Smart', 'Fortwo'], ['Ram', '1500 Pickup']]) { const A = makeAI({ kind: 'racer', ...bodyOf('coupe') }), M = seat(A, { ...STOCK, hull: hullFor({ make, model }) }, 3); expect(M.V.P.hull, model).toEqual(A.hull); expect(M.V.P.hull, model).not.toEqual(hullFor({ make, model })); }
+  });
   it('one that somebody leans on drives on: a touch takes speed by how hard it is, not by how long it lasts', () => {
     // from standing or at walking pace; the other car at its rear corner, its tail or its flank, foot down, and steering into it for six seconds
     for (const [id, s] of [['harbour_gp', 300], ['airfield_gp', 1684]] as const) for (const u of [0, 4]) {
