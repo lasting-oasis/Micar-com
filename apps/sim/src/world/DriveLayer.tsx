@@ -23,7 +23,7 @@ import { stageOf } from './data';
 import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
 import { TouchSticks } from './TouchSticks';
-import { MESSAGE_H, goalFoot, messageBox, messageFoot, messageType, oldSize, waitBox } from './hudLayout';
+import { HELP, MESSAGE_H, WIDE, goalFoot, helpBox, messageBox, messageFoot, messageType, mirror, oldSize, waitBox } from './hudLayout';
 import { shownHolds } from './optionRows';
 import { awaiting, stillOwed } from './outbox';
 import { OptionsPanel, useOptions } from './OptionsPanel';
@@ -188,7 +188,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
     if (!driving) { if (useDriveUi.getState().topInset) useDriveUi.setState({ topInset: 0 }); return; }
     let el: Element | null = null, ro: ResizeObserver | null = null;
     const measure = () => {
-      const e = document.querySelector('[data-car-panel]');
+      const e = document.querySelector('[data-car-box]'); // with what stands under it: an empty tank and its delivery
       if (e !== el) { ro?.disconnect(); el = e; if (e && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(measure); ro.observe(e); } }
       const b = e?.getBoundingClientRect(), v = b ? Math.max(0, Math.round(b.bottom - 8)) : 0, l = b ? Math.round(b.left) : 0, r = b ? Math.round(b.right) : 0;
       const u = useDriveUi.getState();
@@ -200,7 +200,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   }, [driving]);
   useMenuKeys();
   const device = useDriveUi(s => s.device), enterKey = useDriveUi(s => s.enterKey), pad = useDriveUi(s => s.pad), opt = useOptions(), kit = useKit();
-  const helpOf = (brief: boolean) => device === 'pad' ? helpLine('pad', resolve('pad', opt.pad), c => padLabel(c, pad, lang), lang, district, brief, kit) : helpLine('keys', resolve('keys', opt.keys), c => keyLabel(c, lang), lang, district, brief, kit), helpTxt = helpOf(false), topTxt = helpOf(district === 'strip');
+  const helpOf = (brief: boolean) => device === 'pad' ? helpLine('pad', resolve('pad', opt.pad), c => padLabel(c, pad, lang), lang, district, brief, kit) : helpLine('keys', resolve('keys', opt.keys), c => keyLabel(c, lang), lang, district, brief, kit), helpTxt = helpOf(false), topTxt = helpOf(district === 'strip').replace(/ · /g, '\u00a0· '); // (no row of it begins with a dot)
   /** in a menu the key is always Enter, and a pad's A */
   const okKey = device === 'touch' ? '' : ` [${device === 'pad' ? padLabel('b0', pad, lang) : keyLabel('Enter', lang)}]`;
   const [touch, setTouch] = useState(phoneLayout);
@@ -222,6 +222,10 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   // driver can do now (go back, take another race): then the circuit's line is up in the arrow's row, whatever is said. The goal's line of a lap race waits for all of them
   const waiting = useStaging(), wait = loading ? t(lang, 'msg.loading') : foot ? waiting : '', words = said || (foot && prompt ? '' : wait), up = foot && waitAbove({ loading, prompt }) ? waitBox(page, topInset + 8) : null;
   const rule = goal === 'drag' || goal === 'drift' ? goal : 'lap', goalAt = foot && goal ? (words && rule === 'lap' ? null : goalFoot(page, held, rule)) : undefined; // null: no room for it
+  // the controls line: on a phone's screen, held by whoever plays with a pad or keys there, in a place of its own (helpBox), and in an event none of it
+  const helpAt = foot && district === 'strip' ? helpBox(page, held, topInset + 8) : null, beside = helpAt && page.W < WIDE ? left ? mirror(helpAt, page.W) : helpAt : null;
+  const helps = helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen && !(helpAt && (eventLive || page.W >= WIDE && !!(words || prompt || goal || caption)));
+  const helpStyle = beside ? { left: beside.x, top: beside.y, maxWidth: beside.w } : helpAt ? { bottom: page.H - helpAt.y - helpAt.h, maxWidth: helpAt.w } : { top: district === 'strip' && panelEnd ? panelEnd + 16 : undefined }, helpType = helpAt ? { fontSize: HELP.size, lineHeight: HELP.row + 'px' } : {};
   const show = driving || !!results || lobby;
   /** What is said. In the lobby (why a driver is out of a race, what is left after a rental) the cards would hide it: there it goes over them, in
    *  the row they leave free at the top of the page, between the MiCar link and a phone's pause button. */
@@ -241,7 +245,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           <canvas ref={canvasRef} className="absolute left-0 right-0 bottom-0 top-16 w-full h-[calc(100%-4rem)]" />
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
           {/* the controls: all of them in the town, which has nothing else that tells them, between the lot's gate code (App) and as much on the right; over The Strip under App's car panel, and not over its map */}
-          <div data-help className={`absolute left-1/2 top-[76px] -translate-x-1/2 ${district === 'town' ? 'w-max max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-368px)] text-center text-balance' : 'max-w-[calc(100vw-32px)] truncate whitespace-nowrap'} px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700`} style={{ top: district === 'strip' && panelEnd ? panelEnd + 16 : undefined, opacity: helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen ? 1 : 0 }}>{topTxt}</div>
+          <div data-help className={`absolute ${beside ? 'px-3 py-1' : helpAt ? 'left-1/2 -translate-x-1/2 w-max text-center text-balance px-3 py-1' : `left-1/2 top-[76px] -translate-x-1/2 ${district === 'town' ? 'w-max max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-368px)] text-center text-balance' : 'max-w-[calc(100vw-32px)] truncate whitespace-nowrap'} px-4 py-2`} bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700`} style={{ ...helpStyle, ...helpType, opacity: helps ? 1 : 0 }}>{topTxt}</div>
           {!foot && !words && <StagingLine />}
           {caption && captionFree({ caption: null, banner, prompt, loading, goal, results }) && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
           {!lobby && message}

@@ -7,7 +7,7 @@ import { NO_CAPS, useGameStore } from '../store';
 import { STOCK_CFG } from './data';
 import { useDriveUi } from './driveUi';
 import { DriveLayer } from './DriveLayer';
-import { goalFoot, messageBox, messageFoot, messageType, panelTop, waitBox, type Touch } from './hudLayout';
+import { goalFoot, helpBox, messageBox, messageFoot, messageType, panelTop, waitBox, type Touch } from './hudLayout';
 
 vi.mock('react-dom', async real => ({ ...await real<typeof import('react-dom')>(), createPortal: (x: unknown) => x })); // (a server render has no portals)
 
@@ -110,6 +110,12 @@ describe('the controls line', () => {
   });
   it('stands under the car panel on The Strip, however far down that reaches, and in the town where it always did', () => {
     expect(line('strip', { topInset: 130 })[2]).toMatch(/^top:146px;/); expect(line('strip', { topInset: 0 })[2]).not.toContain('top:'); expect(line('town', { topInset: 130 })[2]).not.toContain('top:');
+  });
+  it("on a phone's screen (a pad or a keyboard in hand) it covers neither the guide's arrow nor the map, and is not cut off: upright beside the map, on its side in the messages' place, and only while nothing is said there", () => {
+    const at = (w: number, h: number, ui = {}, district = 'strip') => /<div data-help="true" class="([^"]*)" style="([^"]*)">/.exec(drawn(w, h, { driving: true, district, topInset: 93, ...ui }).road)!, up = helpBox({ W: 390, H: 844 }, { sticks: true, gears: false, nos: false, drift: true }, 101);
+    const [, cls, style] = at(390, 844); expect(cls).not.toMatch(/truncate|nowrap|-translate-x/); expect(style).toContain(`left:${up.x}px;top:${up.y}px;max-width:${up.w}px`); expect(at(844, 390)[2]).toMatch(/^bottom:\d+px;max-width:460px/); expect(at(844, 390)[1]).not.toMatch(/truncate|nowrap/);
+    expect(at(390, 844, {}, 'town')[1]).toMatch(/left-1\/2/);
+    expect(/<div data-help="true"[^>]*>([^<]*)</.exec(drawn(390, 844, { driving: true, district: 'strip' }).road)![1]).not.toMatch(/ · /); // (a row ends with its dot)
   });
 });
 

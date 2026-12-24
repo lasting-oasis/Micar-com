@@ -11,6 +11,8 @@ export const HUD_TOP = 64;
 /** % of the tank at and under which the fuel shows during an event: the gauge's red, and at least one more lap of the
  *  longest circuit (Ardennes, 6.97 km: 18 % at 35 m/s with the throttle down all the way) */
 export const FUEL_LOW = 20;
+/** % at and under which the tank is empty: the car stands, and a delivery is offered */
+export const FUEL_OUT = 2;
 /** a page at least this wide is a phone on its side: the dash and the messages go between the thumbs */
 export const WIDE = 560;
 /** the touch controls (px): the stick, its margins, the rows above it, the gear taps, the old round buttons (at most: oldSize) */
@@ -163,6 +165,13 @@ export const cueY = (p: Page, event: boolean, panelBottom: number): number => Ma
 export function cueX(p: Page, c: Touch, event: boolean): number { const i = infoBox(p, c, 'drift'); return Math.max(p.W / 2, event && p.W >= WIDE ? i.x + i.w + 6 + 90 : 0); }
 /** What is waited for (a circuit), while the Enter button has the messages' place: in the arrow's row, which the HUD leaves free then. One row of 20 px in the messages' box. */
 export const waitBox = (p: Page, panelBottom: number): Box => ({ x: p.W / 2 - 120, y: cueY(p, false, panelBottom) - 13, w: 240, h: 26 });
+/** The controls line, for whoever holds a pad or has keys on a page of this size (8 s on getting in, free roam only): the most it may take, its type and rows, `pad` for its edges. Upright beside the round map under
+ *  the arrow's row; on its side in the messages' place, growing upwards to the road ahead, while no message is there. */
+export const HELP = { size: 12, row: 15, pad: 10 } as const;
+export function helpBox(p: Page, c: Touch, panelBottom: number): Box {
+  const road = centreRegion(p), m = messageBox(p, c), foot = m.y + m.h, h = Math.min(4 * HELP.row + HELP.pad, Math.floor(foot - road.y - road.h - 1)); if (p.W >= WIDE) return { x: m.x, y: foot - h, w: m.w, h };
+  const map = radar(p, c, false), x = map ? map.cx + map.r + 8 : 12, y = cueY(p, false, panelBottom) + 21; return { x, y, w: p.W - 12 - x, h: Math.floor(road.y - 1 - y) };
+}
 /** The points of the drift that is running: under the arrow. */
 export const driftBox = (p: Page, c: Touch): Box => ({ x: cueX(p, c, true) - 50, y: cueY(p, true, 0) + 17, w: 100, h: 24 });
 
@@ -195,11 +204,12 @@ export function mirrored(l: RaceLayout, W: number): RaceLayout {
   return { ...l, tower: l.tower && m(l.tower), timer, lights: m(l.lights), dash: m(l.dash), card: l.card && m(l.card), arrow: { ...l.arrow, x: timer.x + l.arrow.x - l.timer.x }, map: l.map && { ...l.map, cx: W - l.map.cx } };
 }
 
-export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean; /** a race of people waits for the others: who is ready, as a message (DriveLayer) */ staging?: boolean; /** a circuit is on its way: a message too, and over the prompt in a ring */ loading?: boolean };
+export type Scene = { event: 'free' | 'lap' | 'drift' | 'drag'; outrun?: boolean; count?: boolean; fuel?: number; banner?: boolean; prompt?: boolean; /** the goal's line, on the grid */ goal?: boolean; /** a race of people waits for the others: who is ready, as a message (DriveLayer) */ staging?: boolean; /** a circuit is on its way: a message too, and over the prompt in a ring */ loading?: boolean; /** the controls line, for a pad or keys */ help?: boolean };
 /** Everything on a phone's screen while driving, for the layout test and the browser check (which compares these boxes
  *  with the page's). `lay`: the lap race's layout, raceLayout(phoneRaceIn(...)). */
 export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] {
   const out: Part[] = [], iT = p.insT ?? 0, live = s.event !== 'free', panel = panelTop(p) + 25, add = (id: string, b: Box | null | undefined, dy = 0) => { if (b) out.push({ id, b: { ...b, y: b.y + dy } }); };
+  const said = s.banner ? 'banner' : s.staging ? 'staging' : s.prompt ? 'prompt' : s.loading ? 'loading' : '';
   const disc = (m: { cx: number; cy: number; r: number } | null | undefined): Box | null => m ? { x: m.cx - m.r, y: m.cy - m.r, w: 2 * m.r, h: 2 * m.r } : null;
   if (s.event === 'lap' && lay) { add('tower', lay.tower, HUD_TOP); add(s.count ? 'lights' : 'timer', s.count ? lay.lights : lay.timer, HUD_TOP); add('dash', lay.dash, HUD_TOP); add('map', disc(lay.map), HUD_TOP); }
   else {
@@ -210,12 +220,13 @@ export function phoneHud(p: Page, c: Touch, s: Scene, lay?: RaceLayout): Part[] 
       if (s.outrun) add('lead', outrunBox(p, panel)); else if (s.loading && s.prompt) add('wait', waitBox(p, panel)); else if (!s.count) { const w = live ? 180 : 240; add('cue', { x: cueX(p, c, live) - w / 2, y: cueY(p, live, live ? 0 : panel) - 13, w, h: 26 }); if (live) add('running', driftBox(p, c)); }
     }
   }
+  if (s.help && !live && (p.W < WIDE || !said)) add('help', helpBox(p, c, panel));
   if (c.left) out.forEach(o => { o.b = mirror(o.b, p.W); });
   out.push(...touchBoxes(p, c));
   add('brand', { x: 16, y: 16, w: 60, h: 38 }); // the top bar and the messages are the same in either hand
   for (let i = 0; i < (live ? 2 : 4); i++) add('top' + i, { x: p.W - 64 - i * 60, y: 16 + iT, w: 48, h: 48 });
   if (!live) add('fuel', { x: p.W / 2 - 76, y: panelTop(p), w: 152, h: 25 }); else if ((s.fuel ?? 100) <= FUEL_LOW) add('fuel', fuelChip(p));
-  const msg = messageBox(p, c, s.event !== 'drag'), said = s.banner ? 'banner' : s.staging ? 'staging' : s.prompt ? 'prompt' : s.loading ? 'loading' : ''; if (said) add(said, msg);
+  const msg = messageBox(p, c, s.event !== 'drag'); if (said) add(said, msg);
   const goal = s.goal && s.event !== 'free' && !(s.event === 'lap' && (s.banner || s.staging)) ? goalFoot(p, c, s.event) : null; if (goal != null) add('goal', { ...msg, y: p.H - goal - GOAL_H, h: GOAL_H });
   return out;
 }

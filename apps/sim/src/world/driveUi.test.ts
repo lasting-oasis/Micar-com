@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { t } from '../i18n';
-import { INTO_THE_CAR, INTO_THE_RACE, bannerMs, bannerOver, captionFree, cardOver, useDriveUi } from './driveUi';
+import { INTO_THE_CAR, INTO_THE_RACE, bannerMs, bannerOver, captionFree, cardOver, rowTaken, stationTip, useDriveUi } from './driveUi';
 
 const src = (f: string): string => readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8'), fresh = useDriveUi.getState(), scene = src('../VanillaThreeScene.tsx'), layer = src('./DriveLayer.tsx');
 /** the body of one of the scene's functions, up to the next one at its depth */
@@ -23,7 +23,7 @@ describe('getting into a car', () => {
     expect(body('onEventStart: ', 'onZone: ')).toMatch(/resultsShown = false; paused = false; strip\?\.toggleMap\(false\); useDriveUi\.setState\(INTO_THE_RACE\);/);
   });
   it('one that the driver chose begins once they are back from a pause made meanwhile (StripScene: held): the card they have open stays as it is. A pause ends where a race is asked for', () => {
-    expect(scene).toContain('held: () => paused,'); expect(body('const startEventById = ', '// ---- getting in and out')).toMatch(/if \(resultsShown\) closeResults\(\);\s+paused = false;\s+strip!\.startEvent\(/);
+    expect(scene).toContain('held: () => paused || !!useGameStore.getState().garageCarId,'); expect(body('const startEventById = ', '// ---- getting in and out')).toMatch(/if \(resultsShown\) closeResults\(\);\s+paused = false;\s+strip!\.startEvent\(/);
   });
 });
 
@@ -70,6 +70,20 @@ describe('how long a banner stays', () => {
     const b = (id: number) => ({ txt: 'GO', bad: false, hold: false, id });
     useDriveUi.setState({ banner: b(7) }); bannerOver(6); expect(useDriveUi.getState().banner?.id).toBe(7); bannerOver(7); expect(useDriveUi.getState().banner).toBeNull();
     expect(layer).toContain('setTimeout(() => bannerOver(banner.id), stays)');
+  });
+});
+
+describe('the row under the fuel gauge', () => {
+  it('is the arrow\'s on The Strip: a low tank is said by the gauge itself, in red and as a figure. In the town, which has a gas station, it says where to go', () => {
+    expect([100, 21, 20, 3, 2, 0].map(f => stationTip(f, true))).toEqual([false, false, true, true, false, false]); expect([20, 3, 0].map(f => stationTip(f, false))).toEqual([false, false, false]);
+  });
+  it('has no arrow on a phone under other words: what is waited for, or an empty tank and its delivery', () => {
+    const idle = { loading: false, prompt: '' }, ring = { loading: true, prompt: '[Enter] Back to the paddock' };
+    expect([80, 3, 2, 0].map(f => rowTaken(idle, true, f))).toEqual([false, false, true, true]); expect(rowTaken(ring, true, 80)).toBe(true); expect([rowTaken(ring, false, 80), rowTaken(idle, false, 0)]).toEqual([false, false]);
+  });
+  it('a desktop has room below: the arrow and the controls line go under whatever stands there, for the page measures the gauge with it', () => {
+    const app = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8'), box = app.slice(app.indexOf('data-car-box'), app.indexOf('{/* Denied toast */}'));
+    expect(app.split('data-car-box')).toHaveLength(2); for (const s of ["t(lang, 'fuel.station')", "t(lang, 'fuel.out')", "t(lang, 'fuel.deliver')", 'data-car-panel']) expect(box, s).toContain(s); expect(layer).toContain("document.querySelector('[data-car-box]')");
   });
 });
 

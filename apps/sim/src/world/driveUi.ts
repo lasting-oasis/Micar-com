@@ -2,6 +2,7 @@ import type { Settling } from './outbox';
 import type { PauseCard } from './results';
 import type { EventType } from './data';
 import { t, type Lang } from '../i18n';
+import { FUEL_LOW, FUEL_OUT } from './hudLayout';
 
 // The driving HUD's DOM state (banners, the Enter prompt, results, the Strip's pause menu, the
 // nitrous vignette), kept apart from the game store: the 3D view writes it only when something
@@ -129,5 +130,9 @@ export const bannerMs = (b: { hold: boolean }, live: boolean, seen: boolean, cha
 export const bannerOver = (id: number): void => useDriveUi.setState(u => (u.banner?.id === id ? { banner: null } : u));
 /** On a phone the Enter button has the messages' place, and what is waited for goes to the arrow's row meanwhile (hudLayout.ts, waitBox): the layer puts it there, and the HUD draws no arrow. */
 export const waitAbove = (u: Pick<DriveUi, 'loading' | 'prompt'>): boolean => u.loading && !!u.prompt;
+/** On a phone the arrow's row, under App's fuel gauge, has other words in it: what is waited for, or that the tank is empty, with the button for a delivery. (A desktop has room for the arrow below them.) */
+export const rowTaken = (u: Pick<DriveUi, 'loading' | 'prompt'>, phone: boolean, fuel: number): boolean => phone && (waitAbove(u) || fuel <= FUEL_OUT);
+/** With a low tank App says under the gauge where to go: in the town, which has a gas station. On The Strip that row is the arrow's. */
+export const stationTip = (fuel: number, town: boolean): boolean => town && fuel <= FUEL_LOW && fuel > FUEL_OUT;
 /** The place of a caption is free: DriveLayer hides one under anything else that is said or asked, and what was not seen is not told again. */
 export const captionFree = (u: Pick<DriveUi, 'caption' | 'banner' | 'prompt' | 'loading' | 'goal' | 'results'>): boolean => !u.caption && !u.banner?.txt && !u.prompt && !u.loading && !u.goal && !u.results;

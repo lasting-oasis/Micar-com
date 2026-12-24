@@ -62,7 +62,7 @@ export type HudState = {
   /** the car panel's left and right edges (page px; the canvas spans the page's width) */
   topPanelL?: number;
   topPanelR?: number;
-  /** on a phone: the GPS arrow's row says what is waited for (DriveLayer), so there is no arrow */
+  /** on a phone: the GPS arrow's row has other words in it (driveUi.ts, rowTaken), so there is no arrow */
   waits?: boolean;
   /** the minimap, GPS arrow, cash and event readouts draw only in the Strip */
   district: 'town' | 'strip';

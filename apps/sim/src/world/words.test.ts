@@ -59,7 +59,7 @@ describe('the help line', () => {
     expect(top('en', 'keys')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Space hand brake · Alt nitrous · T races · Enter start, confirm · R back on the road · Esc pause');
     // a letter of this line is 6.0 to 6.4 px wide on average (measured in Chromium, both languages, in Arial: Barlow is narrower); 32 px are the page's sides, 34 the box's own
     for (const l of ['en', 'es'] as const) for (const dev of ['keys', 'pad'] as const) expect(top(l, dev).length * 6.6 + 66, top(l, dev)).toBeLessThan(1100);
-    const layer = src('./DriveLayer.tsx'); expect(layer).toMatch(/opacity: helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen \? 1 : 0 \}\}>\{topTxt\}/); expect(layer).toMatch(/\{!lobby && device !== 'touch' && <p [^>]+>\{helpTxt\}<\/p>\}/);
+    const layer = src('./DriveLayer.tsx'); expect(layer).toMatch(/helps = helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen\b/); expect(layer).toMatch(/opacity: helps \? 1 : 0 \}\}>\{topTxt\}/); expect(layer).toContain('!(helpAt && (eventLive || page.W >= WIDE && !!(words || prompt || goal || caption)))'); /* (on a phone's screen none of it in an event, nor over what is said there) */ expect(layer).toMatch(/\{!lobby && device !== 'touch' && <p [^>]+>\{helpTxt\}<\/p>\}/);
   });
   it('names what this car has to work and no more: no bottle in one without nitrous, no gears in an electric one', () => {
     const of = (nos: boolean, gears: boolean, d: 'town' | 'strip' = 'strip') => helpLine('keys', DEFAULTS.keys, c => keyLabel(c, 'en'), 'en', d, false, { nos, gears }); expect(of(true, true)).toBe(line(DEFAULTS.keys, 'en'));

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useGameStore } from './store';
-import { useDriveUi } from './world/driveUi';
-import { FUEL_LOW, messageFoot, messageH, panelTop } from './world/hudLayout';
+import { stationTip, useDriveUi } from './world/driveUi';
+import { FUEL_LOW, FUEL_OUT, messageFoot, messageH, panelTop } from './world/hudLayout';
 import { getOptions, onOptions } from './world/options';
 import { usePage } from './world/usePage';
 import { Notices } from './world/Notices';
@@ -1873,7 +1873,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
   const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle, rental, testCar] = drivingKey.split('|'); return { year: Number(year), make, model, bodyStyle, rental: !!rental, testCar: !!testCar }; })() : null;
   const drivingSpec = drivingCar ? panelSpecOf(drivingCar) : null; // what it drives as, not what a dealer's list says
   const fuelColor = fuel > 50 ? '#22c55e' : fuel > 20 ? '#eab308' : '#ef4444';
-  const stranded = drivingCarId && fuel <= 2;
+  const stranded = drivingCarId && fuel <= FUEL_OUT;
   // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
   const racing = useDriveUi(s => s.evType !== null), quiet = !!isMobile && inStrip && racing;
   const gears = useDriveUi(s => s.gears), hasNos = useDriveUi(s => s.hasNos), { units, controls } = useSyncExternalStore(onOptions, getOptions, getOptions), page = usePage(), hands = { sticks: controls === 'sticks', gears, nos: hasNos, drift: true };
@@ -1888,7 +1888,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
       )}
       {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot(page, hands), minHeight: messageH(page, hands) }}>{t(lang, 'fuel.deliver')}</button>}
       {drivingCarId && drivingFuel !== null && !quiet && (
-        <div className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page) } : undefined}>
+        <div data-car-box className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page) } : undefined}>
           {carOpen ? (
             <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label={t(lang, 'fuel.hide')} className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
               {drivingCar && (
@@ -1919,8 +1919,7 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
               <ChevronRight size={12} className="text-white/50 rotate-90" />
             </button>
           )}
-          {/* (The Strip has no gas station) */}
-          {fuel <= 20 && fuel > 2 && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">{t(lang, inStrip ? 'fuel.left' : 'fuel.station').replace('{n}', String(Math.round(fuel)))}</div>}
+          {stationTip(fuel, !inStrip) && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">{t(lang, 'fuel.station')}</div>}
           {stranded && (
             <div className="mt-1 flex flex-col items-center gap-1 pointer-events-auto">
               <div className="text-[10px] text-red-400 font-black uppercase tracking-widest">⛽ {t(lang, 'fuel.out')}</div>

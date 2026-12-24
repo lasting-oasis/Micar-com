@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { DRIVE_STRINGS } from './strings/drive';
-import { WIDE, centreRegion, goalFoot, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, sideBySide, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
+import { HELP, WIDE, centreRegion, goalFoot, helpBox, hits, messageBox, messageType, panelTop, phoneHud, phoneRaceIn, sideBySide, waitBox, type Page, type Scene as Seen, type Touch } from './hudLayout';
 import { raceLayout } from './raceHud';
+import { DEFAULTS, keyLabel, padLabel } from './bindings';
+import { helpLine } from './words';
 import { WITHDRAW_S } from './away';
 
 // whole screens, and what a browser's own bars leave of one (331, 340, 304, 553, 604)
@@ -16,6 +18,7 @@ const all = (p: Page, c: Touch, s: Scene) => phoneHud(p, c, s, s.event === 'lap'
 
 const scenes: [string, Scene][] = [
   ['free roam', { event: 'free', prompt: true }], ['free roam, a banner', { event: 'free', banner: true }], ['a circuit on its way', { event: 'free', loading: true }], ['a circuit on its way, in a ring', { event: 'free', loading: true, prompt: true }], ['and a banner', { event: 'free', loading: true, prompt: true, banner: true }], ['an outrun', { event: 'free', outrun: true, banner: true }],
+  ['the controls, for a pad or keys', { event: 'free', help: true }], ['the controls at a ring', { event: 'free', help: true, prompt: true }], ['the controls, a circuit on its way', { event: 'free', help: true, loading: true, prompt: true }], ['the controls in an outrun', { event: 'free', help: true, outrun: true, banner: true }],
   ['the lights', { event: 'lap', laps: true, count: true, goal: true }], ['the lights, a banner still up', { event: 'lap', laps: true, count: true, goal: true, banner: true }], ['a drift on its line', { event: 'drift', count: true, goal: true, banner: true }], ['a drag on its line', { event: 'drag', count: true, goal: true, banner: true }], ['the first lap', { event: 'lap', laps: true, banner: true }],
   ['a lap done, low fuel', { event: 'lap', laps: true, lapDone: true, fuel: 12, banner: true }], ['sixteen cars', { event: 'lap', laps: true, lapDone: true, rows: 16, banner: true }], ['sixteen cars on the grid', { event: 'lap', laps: true, count: true, rows: 16, goal: true }], ['a sprint', { event: 'lap', banner: true }],
   ['waiting for the others', { event: 'lap', laps: true, count: true, staging: true, goal: true }], ['waiting on a grid of sixteen', { event: 'lap', laps: true, count: true, rows: 16, staging: true, goal: true }], ['waiting for a drift', { event: 'drift', count: true, staging: true, goal: true }], ['waiting for a drag', { event: 'drag', count: true, staging: true, goal: true }],
@@ -53,7 +56,17 @@ describe('the driving screen on a phone: nothing covers the road ahead, nothing 
       for (const l of ['en', 'es'] as const) expect(37 + .445 * 16 * t(l, 'msg.loading').length, `${at} ${l}`).toBeLessThan(b.w); // (.445: as below)
     }
     expect(src('./DriveLayer.tsx')).toMatch(/style=\{\{ fontSize: 16, lineHeight: '20px' \}\}>\{wait\}</); expect(waitBox({ W: 844, H: 390 }, 101).h).toBe(20 + 6); // (its row and the box's own edge)
-    expect(src('../VanillaThreeScene.tsx')).toContain('h.waits = h.touch && waitAbove(u);'); expect(src('./DriveLayer.tsx')).toContain('foot && waitAbove({ loading, prompt }) ? waitBox(page, topInset + 8) : null');
+    expect(src('../VanillaThreeScene.tsx')).toContain('h.waits = rowTaken(u, h.touch, fuelNow());'); expect(src('./DriveLayer.tsx')).toContain('foot && waitAbove({ loading, prompt }) ? waitBox(page, topInset + 8) : null');
+  });
+  it('the controls line, for whoever holds a pad or has keys there, has room for all of its words: upright beside the round map, on its side where the messages go while there is none', () => {
+    const c: Touch = { sticks: true, gears: true, nos: true, drift: true }, high: string[] = [], rows = (txt: string, most: number) => txt.split(' ').reduce(([n, at], w) => at && at + 1 + w.length > most ? [n + 1, w.length] : [n, at && at + 1 + w.length || w.length], [1, 0])[0];
+    for (const [W, H] of [...LAND, ...PORT]) for (const sticks of YN) for (const gears of YN) {
+      const p = { W, H }, b = helpBox(p, { ...c, sticks, gears }, panelTop(p) + 25); // (a letter is .43 of the type's size wide in Barlow, .49 in the Arial that stands in for it; 26 px are the box's own sides)
+      for (const l of ['en', 'es'] as const) for (const dev of ['keys', 'pad'] as const) { const txt = helpLine(dev, DEFAULTS[dev], k => dev === 'pad' ? padLabel(k, 'xbox', l) : keyLabel(k, l), l, 'strip', true), h = HELP.pad + HELP.row * rows(txt, Math.floor((b.w - 26) / (.49 * HELP.size))); if (h > b.h) high.push(`${W}x${H} ${l} ${dev}: ${h} of ${b.h} px`); }
+    }
+    expect([...new Set(high)]).toEqual([]);
+    const ids = (W: number, H: number, s: Scene) => all({ W, H }, c, { help: true, ...s }).map(q => q.id); expect(ids(390, 844, { event: 'free', prompt: true })).toEqual(expect.arrayContaining(['help', 'prompt', 'cue', 'map']));
+    expect(ids(844, 390, { event: 'free' })).toContain('help'); expect(ids(844, 390, { event: 'free', prompt: true })).not.toContain('help'); expect(ids(390, 844, { event: 'lap' })).not.toContain('help');
   });
   it("and every message fits its box, a whole sentence in two rows", () => {
     // all that is said there: the race's own lines (words.ts), the scene's sentences, the wait on the grid. No line of them is wider on average than .445 of
