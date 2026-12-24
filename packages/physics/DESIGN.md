@@ -821,8 +821,8 @@ compilers and its tests.
   with 5 or more checks, 80% of them passing every check, none missing any check by more than 2 x its tolerance, both
   fleet medians within their limits over every car with the figure, and no order inversions.
 - **Cost:** one `step` in 20 microseconds or less, the fastest of twenty batches of 4,000 steps after a warm-up,
-  timed alone after the other tests (`src/cost.test.ts`); only an explicit `PHYSICS_STEP_BUDGET_US` loosens it. Measured about 9 to 11 µs for the sedan, sports car and coupe and
-  15.5 to 16.3 µs for the pickup, whose locked centre and clutch take about 20 solver passes.
+  timed alone after the other tests (`src/cost.test.ts`); only an explicit `PHYSICS_STEP_BUDGET_US` loosens it. Measured (2026-12-24) about 8.5 to 10 µs for the sedan, sports car and coupe and
+  13 to 14 µs for the pickup, whose locked centre and clutch take about 20 solver passes.
 
 **Open questions** (defects still open, with their numbers):
 

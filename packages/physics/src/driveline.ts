@@ -248,7 +248,13 @@ function solveFree(s: VehicleState, d: DrivelineModel, mode: number, G: number, 
 function solveCoupled(s: VehicleState, d: DrivelineModel, mode: number, G: number, invIe: number, eta: number, overEta: number, kDrive: number, kOver: number, limit: number,
   kCentre: number, centreLimit: number, front: number, ratchet: boolean, frontDiff: boolean, rearDiff: boolean, h: number): void {
   const w = s.wheelOmega;
+  // Locked up, nothing held by a brake, no locking differential: most passes of most drives, and a loop of their own.
+  const plain = mode === LOCK && !frontDiff && !rearDiff && kDrive > 0 && kCentre > 0 && invJ[0] > 0 && invJ[2] > 0;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
+    if (plain && held === 0 && acc[RATCHET] === 0) {
+      pass = rollCoupled(s, pass, G, invIe, eta, overEta, kDrive, kOver, limit, kCentre, centreLimit, ratchet);
+      if (pass >= MAX_PASSES) return;
+    }
     if (pass + 1 >= MIN_PASSES) remember(s);
     for (let i = 0; i < 4; i++) if (brakeLim[i] > 0) solveBrake(w, i, brakeLim[i]);
     if (mode === LOCK) solveClutch(s, G, invIe, eta, overEta, kDrive, kOver, limit);
@@ -258,6 +264,54 @@ function solveCoupled(s: VehicleState, d: DrivelineModel, mode: number, G: numbe
     solveCentre(w, kCentre, centreLimit);
     if (pass + 1 >= MIN_PASSES && !(movedMost() > SETTLED)) return;
   }
+}
+
+/**
+ * solveCoupled's passes while no brake holds a wheel: the same sums in the same order as solveBrake, solveClutch,
+ * solveRatchet and solveCentre, so the same answer to the last bit, but kept in local numbers instead of fetched and put
+ * back by each. A pass in which a brake would catch a wheel, or the engine would turn backward, is not made here: it gives
+ * back the number of that pass, with everything as it was before it. MAX_PASSES means settled (or out of passes).
+ */
+function rollCoupled(s: VehicleState, from: number, G: number, invIe: number, eta: number, overEta: number, kDrive: number, kOver: number, limit: number, kCentre: number, centreLimit: number, ratchet: boolean): number {
+  const w = s.wheelOmega, rf = radius[0], rr = radius[2];
+  const a0 = weight[0], a1 = weight[1], a2 = weight[2], a3 = weight[3], i0 = invJ[0], i1 = invJ[1], i2 = invJ[2], i3 = invJ[3];
+  const j0 = inertia[0], j1 = inertia[1], j2 = inertia[2], j3 = inertia[3], l0 = brakeLim[0], l1 = brakeLim[1], l2 = brakeLim[2], l3 = brakeLim[3];
+  let w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3], e = s.engineOmega, c = acc[CLUTCH], q = acc[CENTRE];
+  let b0 = brakeAcc[0], b1 = brakeAcc[1], b2 = brakeAcc[2], b3 = brakeAcc[3];
+  let pass = from;
+  for (; pass < MAX_PASSES; pass++) {
+    // Each brake, all of it against a wheel that turns: one that could stop its wheel holds it, and is not for this loop.
+    const n0 = b0 + w0 * j0, n1 = b1 + w1 * j1, n2 = b2 + w2 * j2, n3 = b3 + w3 * j3;
+    if ((l0 > 0 && !(n0 > l0 || n0 < -l0)) || (l1 > 0 && !(n1 > l1 || n1 < -l1)) || (l2 > 0 && !(n2 > l2 || n2 < -l2)) || (l3 > 0 && !(n3 > l3 || n3 < -l3))) break;
+    const g0 = l0 > 0 ? (n0 > 0 ? l0 : -l0) : b0, g1 = l1 > 0 ? (n1 > 0 ? l1 : -l1) : b1, g2 = l2 > 0 ? (n2 > 0 ? l2 : -l2) : b2, g3 = l3 > 0 ? (n3 > 0 ? l3 : -l3) : b3;
+    let v0 = w0 - (g0 - b0) * i0, v1 = w1 - (g1 - b1) * i1, v2 = w2 - (g2 - b2) * i2, v3 = w3 - (g3 - b3) * i3;
+    // The clutch.
+    const C = e - G * (a0 * v0 + a1 * v1 + a2 * v2 + a3 * v3);
+    let next: number;
+    if (c > 0 || (c === 0 && C >= 0)) {
+      next = c + C / kDrive;
+      if (next < 0) next = (C + c * kDrive) / kOver;
+    } else {
+      next = c + C / kOver;
+      if (next > 0) next = (C + c * kOver) / kDrive;
+    }
+    if (next > limit) next = limit; else if (next < -limit) next = -limit;
+    const turned = e - (next - c) * invIe;
+    if (ratchet && invIe > 0 && turned < 0) break;
+    const dw = G * (next * (next >= 0 ? eta : overEta) - c * (c >= 0 ? eta : overEta));
+    v0 += dw * a0 * i0; v1 += dw * a1 * i1; v2 += dw * a2 * i2; v3 += dw * a3 * i3;
+    // The centre coupling.
+    let push = q + (0.5 * rf * (v0 + v1) - 0.5 * rr * (v2 + v3)) / kCentre;
+    if (push > centreLimit) push = centreLimit; else if (push < -centreLimit) push = -centreLimit;
+    const half = 0.5 * (push - q);
+    v0 -= half * rf * i0; v1 -= half * rf * i1; v2 += half * rr * i2; v3 += half * rr * i3;
+    const settled = pass + 1 >= MIN_PASSES && !(wider(wider(wider(wider(wider(change(next, c), change(push, q)), change(g0, b0)), change(g1, b1)), change(g2, b2)), change(g3, b3)) > SETTLED);
+    w0 = v0; w1 = v1; w2 = v2; w3 = v3; e = turned; c = next; q = push; b0 = g0; b1 = g1; b2 = g2; b3 = g3;
+    if (settled) { pass = MAX_PASSES; break; }
+  }
+  w[0] = w0; w[1] = w1; w[2] = w2; w[3] = w3; s.engineOmega = e; acc[CLUTCH] = c; acc[CENTRE] = q;
+  brakeAcc[0] = b0; brakeAcc[1] = b1; brakeAcc[2] = b2; brakeAcc[3] = b3;
+  return pass;
 }
 
 /* ------------------------------------------------------------------ the car's numbers, once a substep */
