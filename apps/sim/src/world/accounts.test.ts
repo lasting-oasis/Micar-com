@@ -2,8 +2,18 @@ import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
 import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
 import { lend } from './rental';
+import { onRecord, withRun, type SettledRun } from './settle';
 const S = 'test-secret';
 const guest = (money = 1350) => ({ id: 's1', name: 'Pool', money, octane: 40, stamps: ['strip:first-win'], strip: { rep: 150, cars: {}, wins: { dr1: 1 }, best: { dr1: 9.8 } }, inventory: [{ id: 'rental-1', rental: true }, { id: 'own-1' }] } as any);
+describe("an account's settled runs", () => {
+  const run = (key: string): SettledRun => ({ key, ev: 'royal_drag', at: 5, outcome: 'finished', pos: 1, time: 9, score: 0, rules: '', cash: 1800, octane: 38, rep: 60, stamps: [] });
+  it('are kept through a save; an account from before there were any has none, and takes its first', () => {
+    const old: any = linkGuest({}, { kind: 'email', email: 'p@x.y' }, guest(), 1).account; delete old.runs;
+    expect(onRecord(old.runs, 'aaaaaaaaaaaa')).toBeUndefined(); old.runs = withRun(old.runs, run('aaaaaaaaaaaa'));
+    const read = JSON.parse(JSON.stringify(old)); expect(onRecord(read.runs, 'aaaaaaaaaaaa')).toEqual(run('aaaaaaaaaaaa'));
+    read.player = saveRecord(guest(9000)); expect(read.runs).toHaveLength(1); expect(read.player.runs).toBeUndefined(); // the player's own record, which the page is shown, knows nothing of them
+  });
+});
 describe('magic links', () => {
   it('round-trips, lowercases, expires at 15 minutes and is single use', () => {
     const used = new Set<string>(); const t = signMagic('Pool@Example.com', 0, S);

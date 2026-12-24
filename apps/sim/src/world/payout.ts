@@ -10,7 +10,8 @@ import type { Tune } from './physics';
 import type { Player } from '../types';
 
 export type FinishMsg = { eventId: string; pos: number; time: number | null; score: number; failed: boolean };
-export type EventEntry = { eventId: string; startedAt: number; carId?: string };
+/** `key`: the page's own name for the run (settle.ts); `car`, `style`: its car's name and style rating as it entered. */
+export type EventEntry = { eventId: string; startedAt: number; carId?: string; car?: string; key?: string; style?: number };
 export type Reward = { cash: number; octane: number; rep: number; stamps: string[] };
 
 /** The fastest realistic average speed by event type, m/s: a quarter-mile drag (402 m) in no less than about
@@ -108,14 +109,15 @@ export function runOf(ev: EventDef, msg: { time: number | null; score: number; r
   return { r, ...(drift ? { p: v } : { t: v }), ...(sec ? { sec } : {}), ...(car ? { car } : {}) };
 }
 
-/** `run`: the result with its rules, kept as the best there when it is; `time`: that of a page that sends no rules. */
-export function applyPayout(player: Player, ev: EventDef, pos: number, failed: boolean, opts: { time?: number | null; carId?: string; run?: EventBest | null } = {}): Reward {
+/** `run`: the result with its rules, kept as the best there when it is; `time`: that of a page that sends no rules;
+ *  `style`: the car's style rating as it entered (a result that comes late finds the rental gone). */
+export function applyPayout(player: Player, ev: EventDef, pos: number, failed: boolean, opts: { time?: number | null; carId?: string; run?: EventBest | null; style?: number } = {}): Reward {
   ensureStrip(player);
   const rec = player.strip!;
   const stage = stageOf(rec.rep);
   const won = !failed && pos === 1;
   const cfg = opts.carId ? rec.cars[opts.carId]?.cfg : undefined;
-  const { cash, rep, octane } = awardFor(ev, pos, stage, cfg ? visualRating(cfg) : 0, failed); // the rule every preview reads (prizes.ts)
+  const { cash, rep, octane } = awardFor(ev, pos, stage, opts.style ?? (cfg ? visualRating(cfg) : 0), failed); // the rule every preview reads (prizes.ts)
   const stamps: string[] = [];
   if (won) {
     const firstEver = !Object.values(rec.wins).some(n => n > 0);

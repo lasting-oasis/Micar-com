@@ -2,6 +2,14 @@ import type { Entry } from './entry';
 
 /** Racing other people: grid sizes, the waiting room, results that count. */
 export const ONLINE_STRINGS: Record<string, Entry> = {
+  // a finished run on its way to the server's disk (outbox.ts)
+  'res.held': { en: 'No connection. Your result is kept on this device and will be sent again.', es: 'Sin conexión. Su resultado queda guardado en este dispositivo y se enviará de nuevo.' },
+  'res.saving': { en: 'Saving your result…', es: 'Guardando su resultado…' },
+  'res.late': { en: 'This result arrived too late to be paid.', es: 'Este resultado llegó demasiado tarde para pagarse.' },
+  'res.refused': { en: 'This run could not be verified, so it paid nothing.', es: 'No se pudo verificar esta carrera, así que no pagó nada.' },
+  'res.noEntry': { en: 'No connection to the server: this run is not paid or saved.', es: 'Sin conexión con el servidor: esta carrera no se paga ni se guarda.' },
+  'res.guestLost': { en: 'The connection was lost, so this guest run was not saved. Sign in to keep your results.', es: 'Se perdió la conexión y esta carrera de invitado no se guardó. Inicie sesión para conservar sus resultados.' },
+  'res.savedLate': { en: 'Your last race is saved: +${n}.', es: 'Su última carrera quedó guardada: +${n}.' },
   // back from another tab in a race of people (away.ts)
   'strip.away.back': { en: 'Back on the road. You were away for {s} s and the race clock kept running.', es: 'De vuelta en la pista. Usted estuvo fuera {s} s y el reloj de la carrera siguió corriendo.' },
   'strip.away.out': { en: 'You are out of this race: you were away for more than {s} s.', es: 'Quedó fuera de esta carrera: usted estuvo ausente más de {s} s.' },

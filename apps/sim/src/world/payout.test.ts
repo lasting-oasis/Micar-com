@@ -124,6 +124,11 @@ describe('applyPayout', () => {
     const r = applyPayout(p, EVENTS[0], 1, false, { carId: 'car1' });
     expect(r.cash).toBeGreaterThan(1500); expect(p.money).toBe(r.cash);
   });
+  it('pays by the style the car had when it was entered, when the entry holds one: not one fitted during the run', () => {
+    const p = player(), c = carState(p.strip!, 'car1'); c.cfg = withV(withV(c.cfg, 'spoiler', 4), 'finish', 'candy');
+    expect(applyPayout(p, EVENTS[0], 1, false, { carId: 'car1', style: 0 }).cash).toBe(1500);
+    expect(applyPayout(player(), EVENTS[0], 1, false, { carId: 'gone', style: 100 }).cash).toBeGreaterThan(1500); // the car has gone with the connection: the run has not
+  });
   it('a stage-2 player is paid the stage multiplier', () => { const p = player({ strip: { ...freshStrip(), rep: 400 } }); expect(applyPayout(p, EVENTS[0], 1, false).cash).toBe(1875); });
   it('an outrun win pays 800 + 250 per stage above 1, rep 60, and the outrun stamp', () => {
     const p = player({ strip: { ...freshStrip(), rep: 1100 } }); const r = applyPayout(p, outrunEvent(3), 1, false);

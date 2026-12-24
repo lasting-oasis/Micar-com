@@ -21,6 +21,7 @@ import { useLang, t } from '../i18n';
 import { TouchSticks } from './TouchSticks';
 import { goalFoot, messageFoot } from './hudLayout';
 import { shownHolds } from './optionRows';
+import { stillOwed } from './outbox';
 import { OptionsPanel, useOptions } from './OptionsPanel';
 import { ChallengeButton, ChallengeSetup, QuickCountdown, StagingLine, WaitingRoom } from '../strip/Challenge';
 import { QuickRace } from '../strip/QuickRace';
@@ -145,6 +146,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const banner = useDriveUi(s => s.banner);
   const results = useDriveUi(s => s.results);
   const reward = useDriveUi(s => s.reward);
+  const settling = useDriveUi(s => s.settling);
   const paused = useDriveUi(s => s.paused);
   const session = useDriveUi(s => s.session);
   const eventLive = useDriveUi(s => s.eventLive);
@@ -324,14 +326,15 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 )}
                 {results.practice
                   ? <div className="font-sans text-[13px] leading-snug mb-3 text-white/80">{t(lang, 'practice.pays').replace('{cash}', money(results.pays ?? 0))}</div>
-                  : !reward && !!results.pays && <div className="font-cond text-lg mb-3 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
+                  : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
+                {settling && <div role="status" className="text-sm mb-3 text-haze">{t(lang, `res.${settling}`)}</div>}
                 {returned !== null && <div className="font-cond text-lg mb-3 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
                 <QuickCountdown className="mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
                   : <div className="flex flex-wrap gap-2">
                       {/* not in a room: the room races again by itself, and Race again would do nothing there */}
-                      {district === 'strip' && !netRace && !inRoom && returned === null && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
+                      {district === 'strip' && !netRace && !inRoom && returned === null && settling !== 'held' && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
                       <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>
                       {results.practice && practice && <button onClick={() => tap('counter')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 px-2 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                     </div>}

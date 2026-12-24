@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { EVENTS } from './data';
+import { raceFloor, scoreCap } from './payout';
 import { TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
-import { EVENTS } from './data';
-import { scoreCap } from './payout';
 import {
-  GO_LEAD_MS, GRID_SIZES, LOAD_TIMEOUT_MS, QUICK_CAR, QUICK_WAIT_MS, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, makeCode, markReady, mergeQuick, missedLoad,
+  GO_LEAD_MS, GRID_SIZES, LOAD_TIMEOUT_MS, QUICK_CAR, QUICK_WAIT_MS, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, makeCode, markReady, mergeQuick, missedLoad, onRecordIn,
   normalizeCode, quickEventOf, quickWaiting, quitRace, roomMaxFrom, roomSizeFor, roomView, roundPose, setRace, startRace, sweep, tick, type Room,
 } from './race';
 
@@ -188,6 +188,45 @@ describe('the start', () => {
     expect(states(room)).toEqual(['waiting', 'waiting', 'waiting']);
     expect(startRace(room, 'a', 40_000)).toEqual({ ok: true });
     expect(room.note).toBeNull();
+  });
+});
+
+describe('a finish the server followed (runCheck.ts)', () => {
+  /** what was seen: at the line at `home` (ms), every stretch of it or not */
+  const seen = (home: number | null, whole = true) => ({ home, fits: (at: number) => home !== null && Math.abs(at - home) <= 250, whole: (at: number) => whole && home !== null && Math.abs(at - home) <= 250 });
+  const say = (room: Room, id: string, time: unknown, now: number, s?: ReturnType<typeof seen>) => claimFinish(room, id, { time, score: 0, failed: false }, now, s);
+  it('one that was three seconds on its way keeps its time, and still wins', () => {
+    const { room } = racing3(0);
+    expect(say(room, 'b', 21, 21_050, seen(21_010))).toEqual({ ok: true });
+    expect(say(room, 'a', 20.1, 23_100, seen(20_080))).toEqual({ ok: true });
+    leaveRoom(room, 'c', 23_200, false);
+    expect(room.last!.rows.map(r => [r.id, r.time, !!r.seen])).toEqual([['a', 20.1, true], ['b', 21, true], ['c', null, false]]);
+  });
+  it('a time the poses do not show is replaced by the one they do, not by when the word came', () => {
+    const { room } = racing3(0);
+    say(room, 'a', 19.7, 23_100, seen(20_080)); expect(m(room, 'a').time).toBe(20.08);
+    say(room, 'b', 'junk', 23_100, seen(20_500)); expect(m(room, 'b').time).toBe(20.5);
+    say(room, 'c', 23, 23_100, seen(7_000)); expect(room.last!.rows.find(r => r.id === 'c')!.time).toBe(Math.round(raceFloor(EVENTS.find(e => e.id === 'royal_drag')!) * 1000) / 1000); // never under the floor of the track
+  });
+  it('nobody followed, or followed to the line: the old bounds, and not marked as seen', () => {
+    for (const s of [undefined, seen(null)]) {
+      const { room } = racing3(0);
+      say(room, 'a', 19.9, 20_300, s); say(room, 'b', 19.7, 20_300, s);
+      expect([m(room, 'a').time, m(room, 'b').time]).toEqual([19.9, 20.3]); expect(m(room, 'a').seen).toBeUndefined();
+    }
+  });
+  it('one that was followed with gaps stands, and is not marked', () => {
+    const { room } = racing3(0); say(room, 'a', 20.1, 23_100, seen(20_080, false));
+    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 20.1 }); expect(m(room, 'a').seen).toBeUndefined();
+  });
+  it('said again, it is answered with the row it has; a race the room does not hold has none', () => {
+    const { room } = racing3(0); say(room, 'a', 20.1, 20_200, seen(20_080));
+    const row = onRecordIn(room, 'a', 1); expect(row).toMatchObject({ id: 'a', time: 20.1, seen: true });
+    expect(say(room, 'a', 8.1, 20_300, seen(8_100))).toEqual({ ok: false, why: 'state' }); expect(onRecordIn(room, 'a', 1)).toEqual(row);
+    expect(onRecordIn(room, 'b', 1)).toBeNull(); expect(onRecordIn(room, 'a', 2)).toBeNull();
+    leaveRoom(room, 'b', 21_000, false); leaveRoom(room, 'c', 21_000, false);
+    expect(onRecordIn(room, 'a', 1)).toMatchObject({ time: 20.1, pos: 1 });
+    startRace(room, 'a', 22_000); expect(m(room, 'a').seen).toBeUndefined();
   });
 });
 

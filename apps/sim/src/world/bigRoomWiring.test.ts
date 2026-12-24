@@ -3,83 +3,22 @@
 // ceiling reaching the page through /api/caps, the size a host asks for, sixteen lent cars in sixteen colours, a pose
 // reaching fifteen others, a result of sixteen rows, and nothing won.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { io as connect, type Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import { EVENTS } from './data';
 import { raceFloor } from './payout';
 import { SLOT_COLORS, type RoomView } from './race';
 import { GUEST_STAKE } from './rental';
+import { APP, next, people, startServer, type Server } from './serverKit';
 import { TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
 
-const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // this process works out the drift's floor (its route length) as the server does, so it needs the track files too
 beforeAll(() => { setTrackDir(path.join(APP, 'public', 'strip', 'tracks')); for (const t of TRACKS) readTrackSync(t.id); });
 
-type Server = { url: string; stop(): Promise<void> };
-/** server.ts in a temp folder (data/ and the track files a deployed dist carries), on a free port, with `env` added. */
-async function startServer(env: Record<string, string>): Promise<Server> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'micar-bigroom-'));
-  mkdirSync(path.join(dir, 'data'));
-  cpSync(path.join(APP, 'public', 'strip', 'tracks'), path.join(dir, 'dist', 'strip', 'tracks'), { recursive: true });
-  const child: ChildProcess = spawn(process.execPath, [path.join(APP, 'node_modules/tsx/dist/cli.mjs'), path.join(APP, 'server.ts')], {
-    cwd: dir,
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? dir, TMPDIR: tmpdir(), NODE_ENV: 'production', PORT: '0', ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let out = '', err = '';
-  child.stderr!.on('data', (d) => { err += d; });
-  const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('server did not start:\n' + out + err)), 60_000);
-    child.stdout!.on('data', (d) => {
-      out += d;
-      const m = /Server running on port (\d+)/.exec(out);
-      if (m) { clearTimeout(timer); resolve(Number(m[1])); }
-    });
-    child.on('exit', (code) => reject(new Error(`server exited ${code}:\n${out}${err}`)));
-  });
-  return {
-    url: `http://127.0.0.1:${port}`,
-    async stop() {
-      // tsx's cli runs server.ts in a second node: on Windows the whole tree goes, or the folder stays held
-      if (child.pid && child.exitCode === null && child.signalCode === null) {
-        if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-        else child.kill();
-        await new Promise<void>(resolve => { const timer = setTimeout(resolve, 5_000); child.once('exit', () => { clearTimeout(timer); resolve(); }); });
-      }
-      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    },
-  };
-}
-
-/** The racers of one server: guests on sockets, and the waits the tests need. */
-function racers(url: () => string) {
-  const open: Socket[] = [];
-  const next = <T = any>(s: Socket, event: string, pred: (d: T) => boolean = () => true, ms = 20_000) => new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { s.off(event, on); reject(new Error(`no ${event} in ${ms} ms`)); }, ms);
-    const on = (d: T) => { if (!pred(d)) return; clearTimeout(timer); s.off(event, on); resolve(d); };
-    s.on(event, on);
-  });
-  const guest = async (name: string) => {
-    const s = connect(url(), { transports: ['websocket'], forceNew: true }); open.push(s);
-    const init = next<any>(s, 'init'); s.emit('join', { mode: 'guest', name });
-    const got = await init;
-    return { s, id: got.id as string, init: got };
-  };
-  const roomSeen = (s: Socket, pred: (r: RoomView) => boolean = () => true) => next<RoomView>(s, 'race_room', pred);
-  const denied = (s: Socket) => next<{ why: string }>(s, 'race_denied');
-  const caps = async () => (await fetch(`${url()}/api/caps`)).json() as Promise<Record<string, unknown>>;
-  const closeAll = () => { for (const s of open) s.close(); };
-  return { next, guest, roomSeen, denied, caps, closeAll };
-}
-
 describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
   let server: Server;
-  const r = racers(() => server.url);
+  const r = people(() => server.url);
   beforeAll(async () => { server = await startServer({ RACE_ROOM_MAX: '16' }); }, 70_000);
   afterAll(async () => { r.closeAll(); await server?.stop(); });
 
@@ -104,7 +43,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
     const noShrink = r.denied(host.s); host.s.emit('race_set', { eventId: 'harbour_drift', car: 'ronin', size: 8 });
     expect((await noShrink).why).toBe('size');
     // Start: sixteen lent cars in sixteen colours, one per grid place
-    const lent = r.next<any>(host.s, 'update', u => people.slice(0, 16).every(p => u.players[p.id]?.inventory?.some((c: any) => c.loan)));
+    const lent = next<any>(host.s, 'update', u => people.slice(0, 16).every(p => u.players[p.id]?.inventory?.some((c: any) => c.loan)));
     const loading = r.roomSeen(host.s, v => v.phase === 'loading');
     host.s.emit('race_start');
     const view = await loading, state = await lent;
@@ -116,7 +55,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
     const racing = r.roomSeen(host.s, v => v.phase === 'racing');
     for (const p of people.slice(0, 16)) p.s.emit('race_ready');
     const goAt = (await racing).goAt!;
-    const heard = fifteen.map(p => r.next<any[]>(p.s, 'race_pose', pose => pose[0] === host.id));
+    const heard = fifteen.map(p => next<any[]>(p.s, 'race_pose', pose => pose[0] === host.id));
     host.s.emit('race_pose', [goAt, 1, 2, 0.5, 30, 100, 0]);
     expect((await Promise.all(heard)).map(pose => pose[0])).toEqual(fifteen.map(() => host.id));
     // past the floor everyone finishes, the drift's scores deciding the order; the result has sixteen rows
@@ -125,7 +64,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
     // (both waits start before the finishes: the server sends the result and the cars' return in the same moment)
     const closed = r.roomSeen(host.s, v => v.phase === 'open' && !!v.last);
     // (each racer reads itself from its own socket: the others' money is not sent to anyone)
-    const back = people.slice(0, 16).map(p => r.next<any>(p.s, 'update', u => !!u.players[p.id] && !u.players[p.id].inventory.some((c: any) => c.loan)).then(u => u.players[p.id]));
+    const back = people.slice(0, 16).map(p => next<any>(p.s, 'update', u => !!u.players[p.id] && !u.players[p.id].inventory.some((c: any) => c.loan)).then(u => u.players[p.id]));
     people.slice(0, 16).forEach((p, i) => p.s.emit('race_finish', { time: floor + 1, score: 1000 * (i + 1), failed: false }));
     const done = await closed;
     expect(done.last!.rows).toHaveLength(16);
@@ -156,7 +95,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
     await r.roomSeen(a.s, v => v.phase === 'loading' || v.phase === 'racing');
     for (const p of [a, b]) p.s.emit('race_ready');
     const goAt = (await racing).goAt!;
-    const heard = r.next<any[]>(b.s, 'race_pose', pose => pose[0] === a.id);
+    const heard = next<any[]>(b.s, 'race_pose', pose => pose[0] === a.id);
     // (the green is five seconds off: a pose stamped four seconds before it is on time by the server's clock, well inside
     // the five seconds of skew it allows; a pose stamped at the green would sit right on that edge)
     a.s.emit('race_pose', [goAt - 4000.4, 16098.616765074097, 8154.863643704915, 0.412083833922235, 17.64717058905482, 158.2285872987045, 0]);
@@ -176,8 +115,8 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
     const go = await racing, goAt = go.goAt!, slotOf = (id: string) => go.members.find(m => m.id === id)!.slot;
     const singles: unknown[] = [], batches: number[][][] = [];
     batched.s.on('race_pose', p => { singles.push(p); }); batched.s.on('race_poses', b => { batches.push(b); });
-    const batch = r.next<number[][]>(batched.s, 'race_poses'), single = r.next<any[]>(plain.s, 'race_pose', p => p[0] === mover.id);
-    const own = r.next<any[]>(plain.s, 'race_pose', p => p[0] === batched.id);
+    const batch = next<number[][]>(batched.s, 'race_poses'), single = next<any[]>(plain.s, 'race_pose', p => p[0] === mover.id);
+    const own = next<any[]>(plain.s, 'race_pose', p => p[0] === batched.id);
     // (the green is five seconds off: a pose stamped four seconds before it is on time, as the server's clock goes)
     batched.s.emit('race_pose', [goAt - 4100, 1, 2, 0.3, 4, 5, 0]); // the batched page's own pose: the others get it, it does not
     mover.s.emit('race_pose', [goAt - 4000.4, 16098.616765074097, 8154.86, 0.41, 17.6, 158.2, 0]);
@@ -204,7 +143,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
       return racing;
     };
     const first = await race(false);
-    const heard = r.next<any[]>(p.s, 'race_pose', x => x[0] === q.id);
+    const heard = next<any[]>(p.s, 'race_pose', x => x[0] === q.id);
     q.s.emit('race_pose', [first.goAt! - 4000, 1, 2, 0.3, 4, 5, 0]);
     await heard; // the server kept it as q's newest pose
     const closed = r.roomSeen(p.s, v => v.phase === 'open');
@@ -257,7 +196,7 @@ describe('a server whose ceiling is sixteen (RACE_ROOM_MAX=16)', () => {
 
 describe('a server without RACE_ROOM_MAX', () => {
   let server: Server;
-  const r = racers(() => server.url);
+  const r = people(() => server.url);
   beforeAll(async () => { server = await startServer({}); }, 70_000);
   afterAll(async () => { r.closeAll(); await server?.stop(); });
 
@@ -302,8 +241,8 @@ describe('a server without RACE_ROOM_MAX', () => {
     const two = r.roomSeen(a.s, v => v.members.length === 2); b.s.emit('race_quick', { track: 'monaco' }); await two;
     const loading = r.roomSeen(a.s, v => v.phase === 'loading'); a.s.emit('race_start'); await loading; // its first member starts it early
     a.s.emit('race_ready'); // b never does: a page in a background tab
-    const out = r.next<{ why: string }>(b.s, 'race_denied', () => true, 45_000);
-    const alone = r.next<RoomView>(a.s, 'race_room', v => v.members.length === 1, 45_000);
+    const out = next<{ why: string }>(b.s, 'race_denied', () => true, 45_000);
+    const alone = next<RoomView>(a.s, 'race_room', v => v.members.length === 1, 45_000);
     expect(await out).toEqual({ why: 'idle' });
     const left = await alone;
     expect([left.members.map(m => m.id), left.phase, left.startsAt]).toEqual([[a.id], 'open', null]);
@@ -390,11 +329,11 @@ describe('a server without RACE_ROOM_MAX', () => {
     const moved = r.roomSeen(c.s, v => v.code === x.code); a.s.emit('race_quit'); b.s.emit('race_quit'); await moved;
     // its first member cannot cut the result short; x starts by itself when its wait is over, and c races in it
     const refused = r.denied(a.s); a.s.emit('race_start'); expect(await refused).toEqual({ why: 'state' });
-    const racing2 = r.next<RoomView>(c.s, 'race_room', v => v.code === x.code && v.phase === 'racing', 50_000);
-    await r.next<RoomView>(c.s, 'race_room', v => v.code === x.code && (v.phase === 'loading' || v.phase === 'racing'), 45_000);
+    const racing2 = next<RoomView>(c.s, 'race_room', v => v.code === x.code && v.phase === 'racing', 50_000);
+    await next<RoomView>(c.s, 'race_room', v => v.code === x.code && (v.phase === 'loading' || v.phase === 'racing'), 45_000);
     for (const s of [a.s, b.s, c.s]) s.emit('race_ready');
     const go = await racing2;
-    const heard = r.next<any[]>(a.s, 'race_pose', p => p[0] === c.id);
+    const heard = next<any[]>(a.s, 'race_pose', p => p[0] === c.id);
     c.s.emit('race_pose', [go.goAt! - 4000, 1, 2, 0.3, 4, 5, 0]);
     expect((await heard)[0]).toBe(c.id);
     // a newcomer lands in the room c left: c hears nothing of it

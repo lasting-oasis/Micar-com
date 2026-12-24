@@ -44,6 +44,7 @@ import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRen
 import { heldTestCar, testCarDef } from './world/tester';
 import { SLOT_COLORS, roundPose, type RoomView } from './world/race';
 import { remotes, serverNow } from './world/raceNet';
+import { Outbox, noteOf, runKey, shelf, type HeldRun, type RunAnswer } from './world/outbox';
 import { cardOf, newsOf, raceLabel } from './strip/challengeCopy';
 import { getLang, t } from './i18n';
 import { bestsFor } from './world/bests';
@@ -746,7 +747,32 @@ export function VanillaThreeScene() {
             if (JSON.stringify(b.cfg) !== kitKey) fitKit(mesh, car);
         };
         const say = (txt: string, bad = false, hold = false) => useDriveUi.setState({ banner: { txt, bad, hold, id: ++bannerId } });
+        // Paid runs, from the line to the server's disk (world/outbox.ts). Only over a connection that is up: socket.io would hold
+        // them back and send them on the next one before the join, to a player who is not there yet.
+        let runName = '', entered = false; // the live run's key, new with every start; whether the server was there to hear of it
+        const toldRun = (run: HeldRun, a: RunAnswer | null) => {
+            const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string) => useGameStore.setState({ driveNotice: s });
+            const { resultKey, reward, returned } = useDriveUi.getState();
+            if (resultKey === run.key) {
+                useDriveUi.setState({ settling });
+                if (a?.ok && a.reward && !reward) useDriveUi.setState({ reward: a.reward, returned: returned === null ? null : returned + a.reward.cash }); // (the rental went back before this money came)
+            }
+            else if (settling === 'late' || settling === 'guestLost') say(t(getLang(), `res.${settling}`)); // its card is closed
+            else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')));
+        };
+        const outbox = new Outbox(shelf(), ({ at: _at, who, ...run }, answer) => {
+            const st = useGameStore.getState(); if (!st.socket?.connected || (who && who !== st.gameState?.players[st.playerId ?? '']?.accountId)) return false; // (another account's, on a shared device: it waits for its own)
+            st.socket.emit('finish_event', run, answer); return true;
+        }, toldRun);
+        const stopOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) outbox.send(); }); // each connection makes this page's player anew
+        outbox.send();
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
+        /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (socket.io
+         *  would tell it before the join, of a player who is not there yet): the driver is told now, not at the end. */
+        const enterRun = (eventId: string) => {
+            runName = runKey(); entered = !!useGameStore.getState().socket?.connected;
+            if (entered) socketEmit('enter_event', { eventId, key: runName }); else useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
+        };
         /** a paid run's word to the server (entered, finished, quit, an outrun): practice has none to send */
         const emitRun = (ev: string, payload: unknown) => { if (!drivingPractice) socketEmit(ev, payload); };
         const styleNow = () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0;
@@ -769,22 +795,24 @@ export function VanillaThreeScene() {
             onBeforeStart: () => recorder.before(),
             onMark: recorder.mark,
             // Fuel: what a run burns stays burnt, once it is finished or quit. A restart takes the run back, and so its fuel too.
-            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else emitRun('enter_event', { eventId: ev.id }); },
+            onEventStart: (ev, PV) => { if (challenge) rival = null; if (driver && strip?.runner.active) recorder.lined(strip.runner.active, driver); if (restarting && localDrivingCarId) { localFuel = runFuel; useGameStore.getState().consumeFuel(localDrivingCarId, Math.round(runFuel)); } else runFuel = localFuel = startFuel(localFuel ?? 100, !!rentalId); chase.reset(PV); resultsShown = false; paused = false; if (challenge) raceEmit('race_ready', { batch: true }); else if (!drivingPractice) enterRun(ev.id); },
             onZone: (_z, PV) => chase.reset(PV),
             // at the line: where the car is, then this driver's own time (the server decides whether it stands)
-            onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
+            onPlayerFinish: a => { if (!challenge || !a.net) return; sendPose(a, false); raceEmit('race_finish', { raceNo: challenge.raceNo, time: a.pFt, score: Math.round(a.drift.score), failed: !!a.fail }); },
             onResults: (r, left = false) => {
                 resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
                 const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId;
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), who, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
-                emitRun('finish_event', { eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: r.outcome !== 'finished', outcome: r.outcome, ...(run ? { rules: stamp, sec: run.sec } : {}) });
+                const paid = !drivingPractice && entered;
+                if (paid) outbox.put({ key: runName, at: Date.now(), who, eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: r.outcome !== 'finished', outcome: r.outcome, ...(run ? { rules: stamp, sec: run.sec } : {}) });
                 const car = drivenCar();
                 // practice sets no best, here or on the server
                 if (run && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(who, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
-                if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null });
+                if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null, resultKey: paid ? runName : null, settling: paid || drivingPractice ? null : 'noEntry' });
+                if (paid) outbox.send();
             },
             // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
@@ -802,7 +830,7 @@ export function VanillaThreeScene() {
         };
         const closeResults = () => {
             resultsShown = false;
-            useDriveUi.setState({ results: null, returned: null });
+            useDriveUi.setState({ results: null, returned: null, resultKey: null, settling: null });
             strip?.runner.cleanup();
             mendEngine();
             if (challenge) endChallenge();
@@ -2128,6 +2156,7 @@ export function VanillaThreeScene() {
 
         // Cleanup
         return () => {
+            stopOutbox(); outbox.stop();
             cancelAnimationFrame(animationFrameId);
             window.removeEventListener('resize', handleResize);
             window.removeEventListener('keydown', handleKeyDown);

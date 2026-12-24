@@ -1,3 +1,4 @@
+import type { Settling } from './outbox';
 import type { PauseCard } from './results';
 import type { EventType } from './data';
 import { t, type Lang } from '../i18n';
@@ -37,6 +38,9 @@ type DriveUi = {
   /** the pause screen's session card during a lap race (set when the race pauses) */
   session: PauseCard | null;
   reward: EventReward | null;
+  /** the run the results card is of (its key), and what is still to be said of it (outbox.ts) */
+  resultKey: string | null;
+  settling: Settling;
   paused: boolean;
   /** an event is live (not finished): the pause menu offers Restart and Quit */
   eventLive: boolean;
@@ -100,7 +104,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, caption: null, results: null, reward: null, resultKey: null, settling: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, device: 'keys', enterKey: 'Enter', pad: 'xbox', nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, options: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

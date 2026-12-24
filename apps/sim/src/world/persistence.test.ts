@@ -63,4 +63,10 @@ describe('persistence', () => {
     await saver.save(); await saver.save();
     expect(n).toBe(2);
   });
+  it('a save says whether it was written, for the writes that follow it and not for the one under way', async () => {
+    const gates: Array<(v?: unknown) => void> = [], saver = coalescingSaver(() => new Promise(res => { gates.push(res); }));
+    const first = saver.save(), second = saver.save(); gates.shift()!(false); expect(await first).toBe(false); // the writer logs its failure and says false
+    gates.shift()!(); expect(await second).toBe(true);
+    expect(await coalescingSaver(async () => { throw new Error('disk'); }).save()).toBe(false);
+  });
 });
