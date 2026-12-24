@@ -166,7 +166,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const gears = useDriveUi(s => s.gears);
   const hasNos = useDriveUi(s => s.hasNos);
   const drag = useDriveUi(s => s.evType === 'drag');
-  const mapOpen = useDriveUi(s => s.mapOpen);
+  const mapOpen = useDriveUi(s => s.mapOpen), panelEnd = useDriveUi(s => s.topInset); // 8 px over the panel's lower edge (measure)
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
   const returned = useDriveUi(s => s.returned), onHand = useGameStore(s => s.gameState?.players[s.playerId ?? '']?.money); // (live: the prize may come after the rental went back)
@@ -236,8 +236,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {/* starts under the top bar (the MiCar link, the menu buttons) */}
           <canvas ref={canvasRef} className="absolute left-0 right-0 bottom-0 top-16 w-full h-[calc(100%-4rem)]" />
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
-          {/* the controls: all of them in the town, which has nothing else that tells them, between the lot's gate code (App) and as much on the right */}
-          <div className={`absolute left-1/2 top-[76px] -translate-x-1/2 ${district === 'town' ? 'w-max max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-368px)] text-center text-balance' : 'max-w-[calc(100vw-32px)] truncate whitespace-nowrap'} px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700`} style={{ opacity: helpOn && device !== 'touch' && driving && !paused && !results ? 1 : 0 }}>{topTxt}</div>
+          {/* the controls: all of them in the town, which has nothing else that tells them, between the lot's gate code (App) and as much on the right; over The Strip under App's car panel, and not over its map */}
+          <div data-help className={`absolute left-1/2 top-[76px] -translate-x-1/2 ${district === 'town' ? 'w-max max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-368px)] text-center text-balance' : 'max-w-[calc(100vw-32px)] truncate whitespace-nowrap'} px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700`} style={{ top: district === 'strip' && panelEnd ? panelEnd + 16 : undefined, opacity: helpOn && device !== 'touch' && driving && !paused && !results && !mapOpen ? 1 : 0 }}>{topTxt}</div>
           {!foot && <StagingLine />}
           {caption && captionFree({ caption: null, banner, prompt, goal, results }) && <div role="status" data-caption className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 rounded bg-night/80 px-3 py-1 font-sans font-semibold text-sm text-white/90" style={foot}>({t(lang, caption.key)})</div>}
           {!lobby && message}
