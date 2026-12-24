@@ -69,7 +69,9 @@ async function hands(way: Way, p: Page): Promise<Hands> {
       gas: hold('KeyW'), left: hold('KeyA'), shift: () => press('ShiftLeft'), races: () => press('KeyT'), pause: () => press('Escape'),
     };
   }
-  const set = (i: number, v: number) => p.evaluate(([b, x]) => { window.__pad.on = true; window.__pad.down[b] = x; }, [i, v] as const), press = async (i: number) => { await set(i, 1); await frames(2); await set(i, 0); await frames(2); };
+  const set = (i: number, v: number) => p.evaluate(([b, x]) => { window.__pad.on = true; window.__pad.down[b] = x; }, [i, v] as const);
+  /** a tap, however slow the frames are: the page looks at the pad once a frame and sees it down in one of them (held longer than .4 s a direction repeats, and with two slow frames that was two rows at a time: past the one wanted, and back past it) */
+  const press = (i: number) => p.evaluate(b => new Promise<void>(r => { const P = window.__pad, next = requestAnimationFrame; P.on = true; P.down[b] = 1; next(() => { P.down[b] = 0; next(() => next(() => r())); }); }), i);
   const P: Record<string, number> = { up: 12, down: 13, left: 14, right: 15, ok: 0 }, go = (to: string) => press(P[to]);
   return {
     press: (css, text) => walk(() => way2(css, text), go, text ?? css), door: css => walk(() => way2(css), go, css), card: css => walk(() => chosen(css), go, css),
