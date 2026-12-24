@@ -1,6 +1,7 @@
 import { adoptRuns } from './world/ghostStore';
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
+import { getLang } from './i18n';
 import { GameState, ChatMessage } from './types.js';
 import { carState, freshStrip, okey, withV, type PartValue, type StripRecord } from './world/data';
 import type { Tune } from './world/physics';
@@ -13,6 +14,7 @@ import { routeFromLocation, withRace } from './route';
 import type { DenyWhy, RoomView } from './world/race';
 import { dropRemotes, syncClock, takePose, takePoses } from './world/raceNet';
 import { keepOnly, mergePositions } from './world/netPositions';
+import { heard } from './world/strings/server';
 import { applyPatch, type StatePatch } from './world/stateSync';
 
 // How a visitor joins: as a Strip guest, with a saved session token, or the original dealer/shop setup.
@@ -543,7 +545,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // From the entry card: stop, and let the card say why (its button then joins as an ordinary guest). After a dropped
     // connection, with the world already up: carry on as an ordinary guest, and say why in the world.
     socket.on('join_refused', (d: { why?: string; reason?: string }) => {
-        const reason = typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.';
+        const reason = heard(getLang(), typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.');
         if (d?.why === 'wrong' && testerKey && readTester()?.key === testerKey) writeTester(null);
         testerKey = undefined;
         if (get().playerId) { set({ driveNotice: reason }); emitJoin(); return; }
@@ -585,11 +587,11 @@ export const useGameStore = create<StoreState>((set, get) => ({
         if (next !== s.playerPositions) set({ playerPositions: next });
     });
     socket.on('time_update', (timeOfDay) => set({ timeOfDay }));
-    socket.on('refuel_denied', () => set({ driveNotice: 'Not enough cash to refuel.' }));
+    socket.on('refuel_denied', () => set({ driveNotice: heard(getLang(), 'Not enough cash to refuel.') }));
     socket.on('strip_denied', (d: { reason?: string }) => {
         const card = useDriveUi.getState().results; // a refused run pays nothing: its card stops saying what it would
         if (card?.pays && !card.practice) useDriveUi.setState({ results: { ...card, pays: 0 } });
-        set({ driveNotice: d?.reason || 'The Strip refused that.', orderPending: false });
+        set({ driveNotice: heard(getLang(), d?.reason || 'The Strip refused that.'), orderPending: false });
     });
     socket.on('bay_result', (d: { order?: unknown }) => set(isWorkOrder(d?.order) ? { lastOrder: d.order, orderPending: false } : { orderPending: false }));
     // The server's answer to finish_event / finish_outrun (Task 11): what the run paid
