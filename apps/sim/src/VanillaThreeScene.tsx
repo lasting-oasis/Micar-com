@@ -17,7 +17,8 @@ import { buildCity } from './scene/world/city';
 import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { inGateway } from './scene/world/gateway';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
+import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
+import { driverKind, makeDriver, physicsOf, shiftCue } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -822,7 +823,7 @@ export function VanillaThreeScene() {
             stage: stripStage, lang: getLang,
             styleRating: styleNow,
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
-            best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
+            best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev, physicsOf(driver))); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
             ghost: () => getOptions().ghost,
             lent: () => drivingLoan,
             held: () => paused,
@@ -839,7 +840,7 @@ export function VanillaThreeScene() {
             onResults: (r, left = false) => {
                 resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId, mine = runsOf(meNow());
+                const run = r.run, stamp = stampNow(r.ev, physicsOf(driver)), rec = useGameStore.getState().strip, who = meNow()?.accountId, mine = runsOf(meNow());
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), mine, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
                 const paid = !drivingPractice && !out;
@@ -1061,7 +1062,7 @@ export function VanillaThreeScene() {
             localFuel = car.fuel ?? 100; refuelRequestedIn = null;
             const b = buildOf(carId);
             paramsKey = perfKey(b);
-            driver = new Driver(specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI }, im.actions);
+            driver = makeDriver({ make: car.make, model: car.model, year: car.year, bodyStyle: styleOf(car), rental: car.rental, testCar: car.testCar }, specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI }, im.actions, say); // the old model's, unless the Options or the address ask for the new one
             wheelR = anchorsFor(styleOf(car)).wheelR;
             fitKit(mesh, car);
             lastStripRec = useGameStore.getState().strip;
@@ -1207,7 +1208,7 @@ export function VanillaThreeScene() {
         // they stand still: behind the results card or the Garage.
         let stripLive = false;
         const stripOpts: DriveOpts & StripDrive = {
-            drift: false, fuel: fuelNow, burn: burnFuel,
+            drift: false, fuel: fuelNow, burn: burnFuel, held: () => strip!.runner.active?.state === 'count',
             map: (I, dt) => strip!.sim.drive.map(I, dt),
             ground: V => strip!.sim.drive.ground(V),
             collide: (V, T) => strip!.sim.drive.collide(V, T),
@@ -1379,7 +1380,7 @@ export function VanillaThreeScene() {
                     h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
                     h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
                     h.labels = a?.net ? T!.labels(driveCam, hud.view) : NONE;
-                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = h.touch && waitAbove(u); }
+                    h.money = me.money; h.units = opt.units; h.manual = shiftCue(driver, manualNow()); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = h.touch && waitAbove(u); }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
                 }
@@ -1414,7 +1415,7 @@ export function VanillaThreeScene() {
             pose: () => {
                 const p = driver ? driver.pose() : { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, rotY: headingOf(avatar) };
                 const V = driver?.V;
-                return { x: p.x, y: p.y, z: p.z, rotY: p.rotY, district, driving: !!driver, speed: V ? V.u : 0, gear: V ? V.gear : 0, rpm: V ? Math.round(V.rpm) : 0, redline: V ? V.P.redline : 0 };
+                return { x: p.x, y: p.y, z: p.z, rotY: p.rotY, district, driving: !!driver, speed: V ? V.u : 0, gear: V ? V.gear : 0, rpm: V ? Math.round(V.rpm) : 0, redline: V ? V.P.redline : 0, physics: driverKind(driver) };
             },
             /** get into a car: `carId`, else the nearest of your cars */
             drive: (carId?: string): boolean => {

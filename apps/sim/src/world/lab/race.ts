@@ -2,7 +2,9 @@
    run can be made again to the last digit. The tests and the lab's suites are written on it. Node or browser; no THREE, no DOM. */
 import { Driver, STEP, type DriveOpts } from '../driver';
 import { NO_INPUT, type Input, type VehicleSpec } from '../physics';
-import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, type CarCfg, type EventDef } from '../data';
+import { CoreDriver } from '../core/driver';
+import type { CoreCar } from '../core/model';
+import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, driveSpecFor, type CarCfg, type EventDef } from '../data';
 import type { Tune } from '../physics';
 import { seedWorld } from '../random';
 import { HUB, trackLoaded, trackOfEvent } from '../strip/district';
@@ -20,6 +22,8 @@ export type WorldOpts = {
   event?: string;
   /** without an event: this circuit to drive on alone, from its start (its track must be loaded) */
   circuit?: string;
+  /** this car on the new physics core instead of `car` on the old model (core/driver.ts) */
+  core?: CoreCar;
   car?: VehicleSpec; cfg?: CarCfg; tune?: Tune; drift?: boolean;
   /** the career stage, 1 to 5 */
   stage?: number;
@@ -57,14 +61,15 @@ export class LabWorld {
     const ev = o.event ? eventOf(o.event) : null, id = ev ? trackOfEvent(ev.id) : o.circuit, track = id ? trackLoaded(id) : null;
     if (id && !track) throw new Error(`load the track of ${ev?.id ?? id} first`);
     this.zone = track ? { kind: 'track', track } : { kind: 'hub' }; setWallZone(zoneWalls(this.zone));
-    this.D = new Driver(o.car ?? FLEET_SPECS.ronin, { cfg: o.cfg ?? STOCK_CFG, tune: o.tune ?? TUNE_DEF }, track ? { x: track.lobby.x + track.offset[0], z: track.lobby.z + track.offset[1], h: track.lobby.h } : HUB.spawn);
+    const build = { cfg: o.cfg ?? STOCK_CFG, tune: o.tune ?? TUNE_DEF }, at = track ? { x: track.lobby.x + track.offset[0], z: track.lobby.z + track.offset[1], h: track.lobby.h } : HUB.spawn;
+    this.D = o.core ? new CoreDriver(o.core, driveSpecFor(o.core), build, at) : new Driver(o.car ?? FLEET_SPECS.ronin, build, at);
     const note = (text: string) => { this.notes.push({ tick: this.D.ticks, text }); this.rec?.note('race', text[0] === '~' ? 'sound' : 'says', 0, text.replace(/^~/, '')); };
     this.S = new StripSim(this.D.V, {
       fx: { banner: t => { if (t) note(t); }, sfx: n => { note('~' + n); }, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: (kind, v, why) => { this.rec?.hold(kind === 'line'); this.rec?.note(kind === 'finish' ? 'me' : 'race', kind, v, why); }, stage: () => o.stage ?? 1, styleRating: () => 0 },
       params: () => this.D.V.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', entered: () => true,
       onResults: r => { this.results.push(r); this.doneAt = this.D.ticks; this.rec?.note('race', 'results', r.pos, r.failed ?? undefined); },
     });
-    this.opts = { drift: this.drift, fuel: () => this.tank, burn: () => {}, ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, this.opts.drift, this.tank <= 0); return this.S.drive.map(I, dt); } };
+    this.opts = { drift: this.drift, fuel: () => this.tank, burn: () => {}, held: () => this.S.runner.active?.state === 'count', ...this.S.drive, map: (_I, dt) => { const I = { ...this.hands(this) }; this.rec?.asked(I, this.opts.drift, this.tank <= 0); return this.S.drive.map(I, dt); } };
     if (ev) { this.S.runner.start(ev, { slot: o.grid, round: o.round, falseStart: o.falseStart, close: o.close }); if (o.rivals === false) for (const A of this.S.runner.active!.racers) { A.parked = true; A.x = A.z = -1e4; } }
     else if (!track) { for (let i = 0; i < (o.traffic ?? 14); i++) this.S.ais.push(makeAI({ kind: 'traffic', vmax: 11 + (i % 5), acc: 4, brk: 7 })); this.S.traffic.scatter(this.D.V); }
   }

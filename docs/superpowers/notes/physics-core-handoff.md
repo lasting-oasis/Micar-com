@@ -12,9 +12,32 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 3 Figures | Done as far as the sources went |
 | 4 Same bits everywhere, CI | Done: one hash in Node, Chromium, Firefox and WebKit, 6 to 9 µs a step (Physics workflow on 8b1eb7b) |
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
+| 6 The gaps, engine side | Done: split grip, surfaces, ride, heat and wear, contact, standing handling tests |
+| 7 In the game, behind the switch | Done for the player's car. Rivals still drive the old model (below) |
+| 8 A real identity for each car | Done for engine, drive, gearbox and electric cars. Weight and power are estimates |
 
-The live game is on the old physics; nothing in `apps/` imports this package. `packages/engine/src/simulated.ts` came along because a
-test here reads it; it is not exported.
+The live game is on the old physics. With the switch off the game builds the old `Driver` exactly as before. `packages/engine/src/simulated.ts`
+came along because a test here reads it; it is not exported.
+
+## In the game (`apps/sim/src/world/core/`)
+
+- **Turn it on:** `?physics=core`, or Options, Driving model, New (beta). It starts with the next car you get into. `?assists=casual|standard|pure`,
+  or Options, Driving aids.
+- `CoreDriver` extends the game's `Driver` and replaces only `advance`, one step of the car. Frame timing, queued shifts, fuel, crash and
+  shift events and recording are the game's own code. The same presses end on the same digit at 30, 60, 120 and 240 fps.
+- `GameGround` gives each wheel the material the game found under it (`Vehicle.on`). Kerbs, grass and gravel also have a roughness that works the suspension.
+- `identity.ts` builds a sheet per catalogue car: engine by year, drive, gearbox and gears off fueleconomy.gov records (`identity.json`, from
+  `scripts/build-identity.ts`), size as drawn. **Weight and power are estimated** and marked so: weight misses by 10% on average and
+  22% at worst on the 28 cars that have one on file. Where the engine sits is a list by hand.
+- Heat, fade and wear act in Pure only: no screen shows a tyre's temperature yet.
+- Results are stamped with the model and the aids they were driven under (`CORE_PRINT` in `switch.ts`, guarded by `print.test.ts`), so a run on
+  the new model never replaces a classic best. The server pays it as before and keeps it out of its bests; the device keeps it.
+- `LabWorld({ core: car })` drives any event on it; `core/race.test.ts` does.
+
+**Known limits.** Rivals and drag opponents still drive the old model, on a portrait of the player's car (`params.ts`: its power, mass, gears and tyre
+grip). With the lab's test driver the new car came first or second in nine of nine races (three cars, three events). In a straight line it beats its portrait by 0.35 s over a
+quarter mile (middle of 63 cars; from 1 s behind to 2.6 s ahead, the heavy all-wheel-drive cars most). The Garage's stat panel and dyno still show the old
+model's figures. Server prize rules are untouched. The other branch's Garage bench and core rivals were written for the old race code and were left there.
 
 ## Against Pool's research (`physics-research.md`)
 
@@ -34,34 +57,25 @@ shifts and losses; aero by axle and speed; grip and rolling drag asked at each w
 The research would evolve the old model step by step. This package is already the replacement, so that work goes behind the game's
 switch instead of into the old code.
 
-## What the engine still lacks, in order of worth
+## What was missing, and where it stands
 
-None of this is built. Items marked *game* are not work in this package.
+| Gap | Now |
+| --- | --- |
+| 1 Identity per car | Done but for power and weight, which are estimates. The EPA's test-car list has both, with axle ratio and road load |
+| 2 In the game | Player's car done, behind the switch. Rivals and the Garage panel are not |
+| 3 Split-grip braking | Full stop from 60 mph, hands off: 4 to 12 degrees on all 16 cars (was 32 to 112); with a steering correction 5.3 at most |
+| 4 Surfaces | 14 named ones (`surfaces.ts`), with wet, loose and snow grip per tyre. The game uses four; it has no rain |
+| 5 Standing handling tests | Done, all 16 cars (`handling.test.ts`); frame rates in the game's tests |
+| 6 Drift assist | Done: the drift button or event turns stability and traction control off; a front-drive car is told it cannot |
+| 7 Test figures | **Open.** 1 car with 5 or more tests; the gate wants 10. Needs the magazines' own sheets |
+| 8 Launches | **Open.** Automatics about 10% quick to 60. Needs a published converter inertia |
+| 9 EV braking | Done: the pedal regenerates first |
+| 10 Suspension limits, setup | Done: travel, bump stops, camber, pressure. **Toe is still not modelled** |
+| 11 Contact and slipstream | In the package (`contact.ts`). The game keeps its own contact, which works on the new car; slipstream is not wired |
+| 12 Heat and wear | Done (`wear.ts`), Pure only. The parts exam's 12 misses stand (`EXAM.md`) |
 
-1. **A real identity for each car** (figures). Confirmed: 339 of 375 catalogue cars get one of seven rows from `apps/sim/src/carSpecs.ts`. A
-   better engine given the same row gives the same car. Only 16 cars have researched sheets. Those seven rows are all petrol, so a
-   catalogue EV would still get a petrol engine and gears: mark EVs first, it is the cheapest win. Even own rows are thin: from the
-   table's six figures the Mustang and the M4 both do 0-60 in 5.0 s.
-2. **Being in the game** (*game*). `apps/sim/src/world/core` on `claude/pensive-clarke-jvyvac` drives the car, rivals and the Garage behind
-   `?physics=core`. Bring over that folder and its wiring once the fixes on `claude/dreamy-clarke-73ekj7` land; do not merge the branch, it holds an older copy of
-   this package. The shift queue and the 15 fps clock are also the game's: this step is always 1/120 s.
-3. **Split-grip braking.** Full brakes from 60 mph, one side at 0.4 grip, hands off: two-wheel-drive cars and the Tesla turn 32 to 42
-   degrees, cars with a coupling or locked centre 70 to 112 (Outback, RAV4, Wrangler, GT-R, Raptor). With the centre freed they turn 24 to 43. Real
-   systems release the coupling under ABS and hold back the high-grip side; neither is here. A simple steering correction
-   holds every car within 13 degrees.
-4. **Surfaces.** Each wheel takes a grip and a rolling factor, but there is no table for wet, grass, gravel or kerbs; a kerb's height is
-   never read, so it cannot jolt a wheel; loose ground does not change how a tyre slides. (Design stage 5; a simple table could come sooner.)
-5. **The handling tests as standing tests.** Missing: lane change, split-grip braking, reverse parking turn, the same input at
-   30 to 240 Hz (*game*, where frames become steps). Here already: circle, mirrored steering, lift mid-corner. One-off lane changes
-   settled to zero yaw on all 16 cars and a reverse turn behaved.
-6. **Drift as a named assist** (*game*). Slides come from tyre slip here, with no forced split. The assist exists on the other branch
-   (`core/assists.ts`): stability and traction control off, more steering room, and a front-drive car is told it cannot drift.
-7. **Test figures**, for the design's gate: 10 cars with 5 or more second-read tests; there is 1. Needs the magazines' own sheets.
-8. **Launches.** Automatics like the Camry are about 10% quick to 60. Wants a published converter inertia.
-9. **EV braking.** Regeneration works on lift-off (0.16 g in the Tesla) but is not blended into the brake pedal.
-10. **Suspension limits and setup.** No travel or bump stops; camber and tyre pressure are accepted and reported as not modelled; no toe.
-11. **Contact.** The engine takes an impulse; car-to-car contact by mass is design stage 4. Slipstream too.
-12. **Heat and wear** of tyres and brakes (design stage 5). The parts exam's 12 misses (`EXAM.md`).
+**Next, in order of worth:** rivals on the core (then slipstream, which needs both cars on it); power and weight from the EPA list; the Garage panel; a tyre
+temperature readout, then heat in every preset.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the
 brush model on paper (its decisions 1 and 3): a general library leaves tyres and driveline to us, and Pacejka-style models need fitted
@@ -74,6 +88,8 @@ Not faults: more power barely helps a two-wheel-drive car off the line (traction
 ```
 pnpm --filter @micar/physics test                                              # about 30 s
 pnpm --filter @micar/physics typecheck
+pnpm --filter @micar/sim exec vitest run src/world/core                         # the wiring
+pnpm --filter @micar/sim exec tsx scripts/build-identity.ts                    # after a new catalogVoices.json
 node packages/physics/scripts/runtimes.mjs chromium                            # state hash and step cost
 pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/build-sheets.ts   # after editing data/research
 pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/validate.ts

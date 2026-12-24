@@ -71,6 +71,8 @@ export type PhysicsSheet = {
   transmissionType: Sourced<TransmissionType> | null;
   /** Forward ratios, first gear first. For a cvt or ecvt: the lowest and the highest ratio. */
   gearRatios: Sourced<number[]> | null;
+  /** Forward gears of a stepped box whose ratios are not on file: the resolver spaces that many. Left out by a sheet that does not say. */
+  gearCount?: Sourced<number>;
   finalDriveRatio: N;
   diffFront: Sourced<DiffKind> | null; diffRear: Sourced<DiffKind> | null;
 

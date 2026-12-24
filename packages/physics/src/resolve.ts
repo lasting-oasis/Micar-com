@@ -29,7 +29,7 @@ import {
   CLASS_LIMITER, CLASS_LIMITER_PERFORMANCE, CLASS_STEER_RATIO, CLASS_TYRES, CLUTCH_CAPACITY_RATIO, DIFF_DEFAULT,
   DRIVER_MASS, FMEP, FZ_STIFF_PEAK_RATIO, HANDBRAKE_TORQUE, LIMITER_RAISE_BAND, LOADED_RADIUS_RATIO, MAX_STEER_DEFAULT,
   PITCH_GYRATION_PER_LENGTH, REDLINE, ROLL_GYRATION_PER_WIDTH, SINGLE_SPEED_FINAL_DRIVE, SUSPENSION_GRADE,
-  CLASS_TRAVEL, DISC_HEAT_PER_TORQUE, FADE_TEMP, SYSTEMS_STANDARD_FROM, TRAIL0, TRANSMISSION, TYRE_CATEGORY, brakeFrontShare, defaultIdle, defaultRedline,
+  CLASS_TRAVEL, DISC_HEAT_PER_TORQUE, FADE_TEMP, SYSTEMS_STANDARD_FROM, TRAIL0, SPREAD_BY_GEARS, TRANSMISSION, TYRE_CATEGORY, brakeFrontShare, defaultIdle, defaultRedline,
   drivelineEfficiency, engineInertia, gearRatioAt, peakSpeedShares, tyreGripScaleRange, tyreReferenceLoad,
   weightFrontShare, wheelInertia, wheelMass,
 } from './classes';
@@ -884,7 +884,10 @@ export function resolveDriveline(sheet: PhysicsSheet, layout: SheetLayout, input
       let top = ideal < row.topMin ? row.topMin : ideal > row.topMax ? row.topMax : ideal;
       if (top > ceiling) top = ceiling;
       gears = [];
-      for (let g = 1; g <= row.gearCount; g++) gears.push(gearRatioAt(g, row.gearCount, top, row.spread));
+      const said = sheet.gearCount !== undefined ? sheet.gearCount.value : 0;
+      const n = Number.isInteger(said) && said >= 3 && said <= 12 ? said : row.gearCount;
+      const spreads = SPREAD_BY_GEARS[type], spread = n !== row.gearCount && spreads !== undefined && spreads[n] !== undefined ? spreads[n] : row.spread;
+      for (let g = 1; g <= n; g++) gears.push(gearRatioAt(g, n, top, spread));
     }
   }
 

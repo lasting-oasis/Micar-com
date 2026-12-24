@@ -1221,6 +1221,11 @@ a blank sheet is driven as petrol).
 
 ## 13. The game drives on it (`apps/sim/src/world/core/`)
 
+> **Changed 2026-12-24.** The adapter now extends the game's `Driver` and overrides one step (`advance`); the switch and the aids are ordinary
+> drive options; the car being driven never changes model; the ground is the game's, wheel by wheel. Where the text below differs, the code and
+> `docs/superpowers/notes/physics-core-handoff.md` are right. New modules since this contract: `surfaces.ts`, `ride.ts`, `wear.ts`, `contact.ts`;
+> each says what it does at its head.
+
 The old model stays the default. `?physics=core`, or "Driving: New (beta)" in the Garage's Options, picks the core for
 the session. With the switch off not one line of the old path changes behaviour.
 

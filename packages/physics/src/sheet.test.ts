@@ -682,8 +682,10 @@ const TEST_KEYS = [
   'zeroToThirtySec', 'zeroToSixtySec', 'zeroToHundredSec', 'rollout', 'quarterMileSec', 'quarterMileMph',
   'braking60to0Ft', 'braking70to0Ft', 'skidpadG', 'skidpadDiameterFt', 'topSpeedMph', 'testWeightLb', 'testWeightDistFrontPct',
 ] as const;
+/** gearCount is left out by a sheet that does not say (types.ts). */
+type SheetKey = Exclude<keyof PhysicsSheet, 'gearCount'>;
 // These two lines stop compiling (scripts/check.sh) the moment the types gain a field these lists do not name, or lose one they do.
-const sheetKeysExact: [(typeof SHEET_KEYS)[number]] extends [keyof PhysicsSheet] ? ([keyof PhysicsSheet] extends [(typeof SHEET_KEYS)[number]] ? true : false) : false = true;
+const sheetKeysExact: [(typeof SHEET_KEYS)[number]] extends [SheetKey] ? ([SheetKey] extends [(typeof SHEET_KEYS)[number]] ? true : false) : false = true;
 const testKeysExact: [(typeof TEST_KEYS)[number]] extends [keyof SheetTests] ? ([keyof SheetTests] extends [(typeof TEST_KEYS)[number]] ? true : false) : false = true;
 
 describe('the empty sheet', () => {

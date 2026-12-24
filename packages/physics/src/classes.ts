@@ -373,6 +373,17 @@ export const TRANSMISSION: Readonly<Record<TransmissionType, TransmissionRow>> =
   'single-speed': { efficiency: 0.94, shiftTime: 0, shiftTorqueHold: 1, launch: 'direct', converter: null, cvtRatioRate: 0, gearCount: 1, spread: 1, topMin: 1, topMax: 1, reverseOverFirst: 1 },
 });
 
+/**
+ * First ratio over top for a box with this many gears, when only the count is on file: older boxes have fewer gears
+ * over a narrower range. From makers' ratios: four-speed automatics 3.9 to 4.1, five 4.4 to 5.0, six 5.9 to 6.1, nine
+ * 7.6 to 9.8, ten 7.3 to 7.4; five-speed manuals 4.0 to 4.6, seven 5.0 to 5.6. A count not listed uses its row's spread.
+ */
+export const SPREAD_BY_GEARS: Readonly<Partial<Record<TransmissionType, Readonly<Record<number, number>>>>> = Object.freeze({
+  manual: Object.freeze({ 5: 4.2, 7: 5.2 }),
+  automatic: Object.freeze({ 4: 4.0, 5: 4.6, 6: 6.0, 7: 6.5, 9: 8.5, 10: 7.4 }),
+  'dual-clutch': Object.freeze({ 6: 5.0, 8: 6.6 }),
+});
+
 /** Efficiency lost to a transfer case, prop shaft and second differential with all- or four-wheel drive. */
 export const AWD_EFFICIENCY_PENALTY = 0.04;
 

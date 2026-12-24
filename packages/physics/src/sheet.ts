@@ -871,6 +871,60 @@ export function tableProblems(row: TableRow): SheetProblem[] {
   return readTable(row).dropped;
 }
 
+/* ------------------------------------------------------------------ a catalogue car: what it is, without its test figures */
+
+/** What a car is, from a public register: its engine in words, what it drives and its gearbox; no power, no weight. */
+export type IdentityRow = {
+  year: number; make: string; model: string; bodyClass: BodyClass;
+  /** As the car table's engine words ("3.5L V6", "2.0L Turbo I4", "electric"). */
+  engine: string;
+  powertrain: Powertrain; drive: Drivetrain; transmission: TransmissionType;
+  /** Forward gears of a stepped box, or null. */
+  gears: number | null;
+  /** Measured or worked out by the caller, who says so in `estimates`: left out when unknown. */
+  wheelbaseM?: number; lengthM?: number; widthM?: number;
+  /** The caller's own estimates (never a published figure): weight as sold, power, and where the engine sits. */
+  curbKg?: number; hp?: number; engineLocation?: EngineLocation;
+  source: Source; estimates: Source;
+};
+
+/**
+ * A sheet for a car whose engine, drive and gearbox are on a register and whose figures are not: those come from the
+ * register, the rest from the caller's estimates and the class tables. Nothing here claims a figure nobody gave.
+ */
+export function sheetFromIdentity(row: IdentityRow): PhysicsSheet {
+  const slug = (s: string): string => words(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const sheet = emptySheet(`register-${row.year}-${slug(row.make)}-${slug(row.model)}`, { year: row.year, make: row.make, model: row.model, trim: 'one trim of its year', bodyClass: row.bodyClass });
+  const known = <T>(value: T): Sourced<T> => ({ value, source: { ...row.source } });
+  const guess = <T>(value: T): Sourced<T> => ({ value, source: { ...row.estimates } });
+  const within = (v: number | undefined, lo: number, hi: number): number | null => (v !== undefined && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+  const electric = row.powertrain === 'electric', e = readEngineWords(row.engine);
+  sheet.powertrain = known(row.powertrain);
+  sheet.drivetrain = known(row.drive);
+  sheet.transmissionType = known(electric ? 'single-speed' : row.transmission);
+  if (!electric) {
+    // A rotary fires twice as often as a four-stroke of its size: it is rated as an engine of twice the displacement.
+    const rotary = /\brotary\b/.test(words(row.engine));
+    if (e.displacementL !== null) sheet.displacementL = known(rotary ? 2 * e.displacementL : e.displacementL);
+    if (rotary) sheet.cylinders = guess(4);
+    else if (e.cylinders !== null) sheet.cylinders = known(e.cylinders);
+    if (row.powertrain === 'diesel') sheet.induction = guess('turbo');
+    else if (e.induction !== null) sheet.induction = known(e.induction);
+    const stepped = row.transmission === 'manual' || row.transmission === 'automatic' || row.transmission === 'dual-clutch';
+    if (stepped && row.gears !== null && row.gears >= 3 && row.gears <= 12) sheet.gearCount = known(row.gears);
+  }
+  const [lo, hi] = CURB_LB[row.bodyClass];
+  const wheelbase = within(row.wheelbaseM, 1.8, 4.5), length = within(row.lengthM, 2.5, 7), width = within(row.widthM, 1.4, 2.4);
+  if (wheelbase !== null) sheet.wheelbaseIn = guess(wheelbase / IN);
+  if (length !== null) sheet.lengthIn = guess(length / IN);
+  if (width !== null) sheet.widthIn = guess(width / IN);
+  const lb = within(row.curbKg === undefined ? undefined : row.curbKg / LB, lo, hi), hp = within(row.hp, 40, 2100);
+  if (lb !== null) sheet.curbWeightLb = guess(lb);
+  if (hp !== null) sheet.horsepower = guess(hp);
+  if (row.engineLocation !== undefined) sheet.engineLocation = guess(row.engineLocation);
+  return sheet;
+}
+
 /* ------------------------------------------------------------------ a drawn rental car */
 
 /**
