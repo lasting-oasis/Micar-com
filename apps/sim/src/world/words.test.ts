@@ -53,6 +53,13 @@ describe('the help line', () => {
     expect(line(DEFAULTS.keys, 'en')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Alt nitrous · Space hand brake · Shift shift up · Ctrl shift down · C camera · B look back · G lights · N horn · X drift mode · M map · T races · Enter start, confirm · R back on the road · Esc pause');
     const es = line(DEFAULTS.keys, 'es'); expect(es).toContain('Espacio freno de mano'); expect(es).toContain('Mayús subir marcha'); expect(es).toContain('Intro empezar'); expect(es).not.toMatch(/act\.|help\.|camera|drive/);
   });
+  it('over the road of The Strip it says what a first drive needs and no more, so a laptop has room for all of it in one row: the pause card has the rest', () => {
+    const top = (l: 'en' | 'es', dev: 'keys' | 'pad') => helpLine(dev, DEFAULTS[dev], c => dev === 'pad' ? padLabel(c, 'xbox', l) : keyLabel(c, l), l, 'strip', true);
+    expect(top('en', 'keys')).toBe('W/↑ S/↓ drive · A/← D/→ steer · Space hand brake · Alt nitrous · T races · Enter start, confirm · R back on the road · Esc pause');
+    // a letter of this line is 6.0 to 6.4 px wide on average (measured in Chromium, both languages, in Arial: Barlow is narrower); 32 px are the page's sides, 34 the box's own
+    for (const l of ['en', 'es'] as const) for (const dev of ['keys', 'pad'] as const) expect(top(l, dev).length * 6.6 + 66, top(l, dev)).toBeLessThan(1100);
+    const layer = src('./DriveLayer.tsx'); expect(layer).toMatch(/style=\{\{ opacity: helpOn && device !== 'touch' && driving && !paused && !results \? 1 : 0 \}\}>\{topTxt\}/); expect(layer).toMatch(/\{!lobby && device !== 'touch' && <p [^>]+>\{helpTxt\}<\/p>\}/);
+  });
   it('and calls the town\'s own keys what this keyboard prints on them: they go by their place while driving (townKey)', () => {
     const dvorak = (c: string) => ({ KeyE: '.', KeyR: 'P' })[c] ?? keyLabel(c, 'en'); expect(helpLine('keys', DEFAULTS.keys, dvorak, 'en', 'town')).toContain('. get out · P park, shop bay, fuel');
   });

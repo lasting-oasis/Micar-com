@@ -47,10 +47,11 @@ export const promptLine = (lang: Lang, txt: string): string => say(lang, txt.rep
 /** The help line: every action that has a key, in the order it matters. The Strip ends with the way back onto the road and
  *  the pause. The town has neither: E and R are its own there whatever is bound (they get out of the car, and park it, open
  *  a shop bay and fill up), and Backspace puts the car upright where it stands; no pad button does any of the three. They
- *  come right after the steering: nothing else in the town tells of them. */
-export function helpLine(dev: Device, b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip'): string {
+ *  come right after the steering: nothing else in the town tells of them. `brief`: over the road of The Strip, one row above the
+ *  start lights, only what a first drive needs; the pause card says all of it. */
+export function helpLine(dev: Device, b: Binds, name: (code: string) => string, lang: Lang, district: 'town' | 'strip', brief = false): string {
   const k = (a: Act) => actLabel(b, a, name, lang), row = (keys: string, word: string) => keys ? keys + ' ' + t(lang, word) : '', strip = district === 'strip';
-  const list: Act[] = ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', ...(strip ? ['drift', 'map'] as const : []), 'races', 'enter'];
+  const list: Act[] = brief ? ['handbrake', 'nos', 'races', 'enter'] : ['nos', 'handbrake', 'shiftUp', 'shiftDn', 'camera', 'lookBack', 'lights', 'horn', ...(strip ? ['drift', 'map'] as const : []), 'races', 'enter'];
   const own = strip || dev === 'pad' ? [] : [row(name('KeyE'), 'town.exit'), row(name('KeyR'), 'town.use'), row(name('Backspace'), 'town.reset')], last = strip ? [row(k('reset'), 'act.reset'), row(name(dev === 'pad' ? 'b9' : 'Escape'), 'act.pause')] : [];
   return [row([k('gas'), k('brake')].filter(Boolean).join(' '), 'help.drive'), row([k('left'), k('right')].filter(Boolean).join(' '), 'act.steer'), ...own, ...list.map(a => row(k(a), 'act.' + a)), ...last].filter(Boolean).join(' · ');
 }
