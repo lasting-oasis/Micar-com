@@ -152,6 +152,9 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   // the hydraulic kit in the Garage, by the keys it is on (optionRows.ts kitLine)
   'kit.lift': { en: 'Hold {key} and steer, accelerate or brake to lift each end.', es: 'Mantenga {key} y gire, acelere o frene para levantar cada extremo.' },
   'kit.hop': { en: '{key} to hop.', es: '{key} para saltar.' },
+  'kit.touch': { en: 'Works only with a keyboard or a gamepad.', es: 'Solo funciona con un teclado o un control.' },
+  'kit.bottle': { en: '{key} fires it.', es: 'Se dispara con {key}.' },
+  'kit.bottleTouch': { en: 'Its button fires it.', es: 'Se dispara con su botón.' },
   'kit.unset': { en: 'With the kit on your car, pause on The Strip and choose in {options} › {card} what to press for: {act}.', es: 'Con el kit en su auto, haga una pausa en La Pista y elija en {options} › {card} qué presionar para: {act}.' },
   'map.help': { en: '{move} choose · {ok} set GPS · {shut} close', es: '{move} elegir · {ok} poner GPS · {shut} cerrar' },
   'act.prev': { en: 'previous', es: 'anterior' },

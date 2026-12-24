@@ -11,14 +11,14 @@ import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, TUNES, getV, isOwned, visualR
 import { carParams, clamp, dynoCurve, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
 import { MPH, peaks, predict, predicted, topSpeed, type Prediction, type Predictor } from './predict';
 import { partFits, tuneFits, type Power } from './vehicle';
-import { t as tr, type Lang } from '../i18n';
+import { t, type Lang } from '../i18n';
 import { routeFor, trackLoaded, TRACKS } from './strip/district';
 import { OPTION_DEFAULTS, type DriveOptions } from './options';
 import { fmtTime } from './fmtTime';
-import { at, rowsFor, stepped } from './optionRows';
-import { getLang, t as word } from '../i18n';
+import { at, bottleLine, kitLine, rowsFor, stepped } from './optionRows';
+import { partWord } from './strings/parts';
+import { eventName } from './words';
 import { awardFor } from './prizes';
-import { kitLine } from './optionRows';
 
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const money = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
@@ -109,7 +109,7 @@ function statsOf(P: Params) {
   let c = statCache.get(P);
   if (!c) {
     const { hp, hpRpm } = peaks(P), top = topSpeed(P) * 3.6, cl = (v: number) => clamp(v, 0, 1);
-    c = { hp: Math.round(hp), hpRpm: Math.round(hpRpm / 100) * 100, top, bars: { top: cl((top - 180) / (340 - 180)), handling: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)), braking: cl((P.brakeMu - 1) / .2 + .2), nitrous: cl(P.nos.cap * P.nos.pow / 5) } };
+    c = { hp: Math.round(hp), hpRpm: Math.round(hpRpm / 100) * 100, top, bars: { top: cl((top - 140) / (340 - 140)), /* km/h: the slowest car on sale does 169 */ handling: cl((P.mu * P.B / 16 - 1.0) / (1.5 - 1.0)), braking: cl((P.brakeMu - 1) / .2 + .2), nitrous: cl(P.nos.cap * P.nos.pow / 5) } };
     statCache.set(P, c);
   }
   return c;
@@ -141,8 +141,12 @@ export class GarageModel {
   private power(): Power { return this.ctx.car().spec.motor ? 'electric' : 'combustion'; }
   /** The sliders that turn something on this car. */
   private tunes() { const power = this.power(); return TUNES.filter(r => tuneFits(power, r.k)); }
-  private say(k: string): string { return tr(this.ctx.lang?.() ?? 'en', k); }
-  private catName(k: string): string { return this.power() !== 'electric' ? CATS[k].n : k === 'perf.engine' ? this.say('part.motor') : k === 'perf.ecu' ? this.say('part.software') : CATS[k].n; }
+  private lang(): Lang { return this.ctx.lang?.() ?? 'en'; }
+  /** One of the interface's lines, by its key, with its blanks filled in. */
+  private say(k: string, fill: Readonly<Record<string, string>> = {}): string { return t(this.lang(), k).replace(/\{(\w+)\}/g, (_, n: string) => fill[n] ?? ''); }
+  /** One of the lists' own words (data.ts, MENU), which are kept in English. */
+  private word(en: string, part?: string): string { return partWord(this.lang(), en, part); }
+  private catName(k: string): string { return this.power() === 'electric' && k === 'perf.engine' ? this.say('part.motor') : this.power() === 'electric' && k === 'perf.ecu' ? this.say('part.software') : this.word(CATS[k].n); }
   private opt(k: string): unknown { const v = this.ctx.getOpt?.(k); return v === undefined ? this.opts[k] : v; }
 
   kind(): MenuKind { const t = this.top(); return t.cat ? 'cat' : (MENU[t.id!].kind || 'menu'); }
@@ -156,10 +160,10 @@ export class GarageModel {
   /** The stat panel is the dyno (chart shown) in the dyno and the performance parts. */
   dynoPanel(): boolean { const t = this.top(), k = this.kind(); return k === 'dyno' || (k === 'cat' && t.cat!.startsWith('perf.')); }
 
-  title(): string { const t = this.top(); return t.cat ? this.catName(t.cat) : MENU[t.id!].n; }
-  crumb(): string { return ['Garage', ...this.state.stack.slice(1, -1).map(s => s.cat ? this.catName(s.cat) : MENU[s.id!].n)].join('  ›  '); }
+  title(): string { const t = this.top(); return t.cat ? this.catName(t.cat) : this.word(MENU[t.id!].n); }
+  crumb(): string { return [this.word('Garage'), ...this.state.stack.slice(1, -1).map(s => s.cat ? this.catName(s.cat) : this.word(MENU[s.id!].n))].join('  ›  '); }
 
-  private catLabel(k: string): string { const v = getV(this.cur().cfg, k); const it = CATS[k].items.find(i => i.v === v); return it ? it.n : ''; }
+  private catLabel(k: string): string { const v = getV(this.cur().cfg, k); const it = CATS[k].items.find(i => i.v === v); return it ? this.word(it.n, k) : ''; }
   private rawCount(): number {
     const t = this.top(), k = this.kind();
     if (k === 'cat') return CATS[t.cat!].items.length;
@@ -183,43 +187,46 @@ export class GarageModel {
         if (key === 'color' || key === 'vinylColor' || (key === 'neon' && r.v !== 'none') || (key === 'rimColor' && sv.startsWith('#'))) swatch = sv;
         if (key === 'rimColor' && r.v === 'body') swatch = c.cfg.color;
         if (key === 'rimColor' && r.v === 'chrome') swatch = 'linear-gradient(135deg,#fff,#7d8796,#fff)';
-        const status: Row['status'] = !partFits(power, key, r.v) ? { text: this.say('part.notElectric'), tone: 'lock' } : eq ? { text: 'Equipped', tone: 'eq' } : locked ? { text: 'Stage ' + r.stage, tone: 'lock' } : own ? { text: 'Owned', tone: 'owned' } : { text: money(r.p), tone: cash < r.p ? 'poor' : 'price' };
-        return { id: sv, label: r.n, status, swatch };
+        const status: Row['status'] = !partFits(power, key, r.v) ? { text: this.say('part.notElectric'), tone: 'lock' } : eq ? { text: this.say('garage.equipped'), tone: 'eq' } : locked ? { text: this.say('races.stage', { n: String(r.stage) }), tone: 'lock' } : own ? { text: this.say('garage.owned'), tone: 'owned' } : { text: money(r.p), tone: cash < r.p ? 'poor' : 'price' };
+        return { id: sv, label: this.word(r.n, key), status, swatch };
       });
     }
     if (k === 'dyno') {
       const tune = this.shown().tune;
-      return this.tunes().map(r => { const v = tune[r.k]; return { id: r.k, label: r.n, slider: v, status: { text: (v > 0 ? '+' : '') + Math.round(v * 10), tone: 'muted' } }; });
+      return this.tunes().map(r => { const v = tune[r.k]; return { id: r.k, label: this.word(r.n), slider: v, status: { text: (v > 0 ? '+' : '') + Math.round(v * 10), tone: 'muted' } }; });
     }
     if (k === 'cars') {
       const me = this.ctx.car().id;
-      return this.ctx.cars().map(r => ({ id: r.id, label: r.name, tag: r.drive, status: r.id === me ? { text: 'Current', tone: 'eq' } : { text: 'Owned', tone: 'owned' } }));
+      return this.ctx.cars().map(r => ({ id: r.id, label: r.name, tag: r.drive, status: r.id === me ? { text: this.say('garage.current'), tone: 'eq' } : { text: this.say('garage.yours'), tone: 'owned' } }));
     }
     if (k === 'options') {
-      const o = this.optNow(), l = getLang(); return rowsFor(true).map(r => ({ id: r.id, label: word(l, 'opt.' + r.id), status: { text: word(l, r.lab[at(r, o)]), tone: 'muted' }, chevron: true }));
+      const o = this.optNow(); return rowsFor(true).map(r => ({ id: r.id, label: this.say('opt.' + r.id), status: { text: this.say(r.lab[at(r, o)]), tone: 'muted' }, chevron: true }));
     }
     if (k === 'quick') {
-      return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track].en + ' · ' + EV_NAME[r.type] + ': ' + r.name, status: r.stage > stage ? { text: 'Stage ' + r.stage, tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
+      return EVENTS.map(r => ({ id: r.id, label: TRACK_NAMES[r.track][this.lang()] + ' · ' + eventName(this.lang(), EV_NAME[r.type]) + ': ' + r.name, status: r.stage > stage ? { text: this.say('races.stage', { n: String(r.stage) }), tone: 'lock' } : { text: money(awardFor(r, 1, stage, visualRating(this.cur().cfg)).cash), tone: 'price' } }));
     }
     return MENU[t.id!].items!.map(r => ({
-      id: r.to ?? r.cat ?? r.act ?? '', label: r.cat ? this.catName(r.cat) : r.n!,
+      id: r.to ?? r.cat ?? r.act ?? '', label: r.cat ? this.catName(r.cat) : this.word(r.n!),
       status: r.cat ? { text: partFits(power, r.cat, 1) ? this.catLabel(r.cat) : this.say('part.notElectric'), tone: 'muted' } : undefined,
       chevron: !!(r.to || r.cat),
     }));
   }
 
   desc(): string {
-    if (this.top().cat === 'hydraulics' && this.top().sel) return kitLine(); // the driver chooses its keys
     const t = this.top(), k = this.kind(), i = t.sel;
-    if (k === 'cat') return t.cat === 'perf.ecu' && i && this.power() === 'electric' ? this.say('part.softwareNote') : CATS[t.cat!].items[i]?.d || '';
-    if (k === 'dyno') return this.tunes()[i].d;
+    if (k === 'cat') {
+      if (t.cat === 'perf.ecu' && i && this.power() === 'electric') return this.say('part.softwareNote');
+      const d = this.word(CATS[t.cat!].items[i]?.d || ''), o = this.optNow(); // (the driver chooses the keys of the kit and of the bottle)
+      return t.cat === 'hydraulics' && i ? kitLine(this.lang(), o) : t.cat === 'perf.nos' && i ? [d, bottleLine(this.lang(), o)].filter(Boolean).join(' ') : d;
+    }
+    if (k === 'dyno') return this.word(this.tunes()[i].d);
     if (k === 'cars') return '';
-    if (k === 'options') { const r = rowsFor(true)[i]; return r.note ? word(getLang(), 'opt.' + r.id + '.d') : ''; }
+    if (k === 'options') { const r = rowsFor(true)[i]; return r.note ? this.say('opt.' + r.id + '.d') : ''; }
     if (k === 'quick') {
       const r = EVENTS[i], best = this.ctx.best?.()[r.id];
-      return (r.loop ? r.laps + ' laps · ' : '') + Math.round(lenOf(r) * (r.laps || 1)) + ' m' + (best != null ? ' · best ' + (r.type === 'drift' ? best.toLocaleString('en-US') + ' pts' : fmtTime(best)) : '');
+      return [r.loop ? r.laps + ' ' + this.say('races.laps') : '', Math.round(lenOf(r) * (r.laps || 1)) + ' m', best != null ? this.say('garage.best', { v: r.type === 'drift' ? this.say('garage.points', { n: best.toLocaleString('en-US') }) : fmtTime(best) }) : ''].filter(Boolean).join(' · ');
     }
-    return MENU[t.id!].items![i]?.d || '';
+    return this.word(MENU[t.id!].items![i]?.d || '');
   }
 
   /** Night Tuner's onSel: move the selection and preview the part under it (one that does not fit changes nothing). */
@@ -270,18 +277,18 @@ export class GarageModel {
     if (k === 'cat') {
       const key = t.cat!, it = CATS[key].items[t.sel], c = this.cur();
       if (!partFits(this.power(), key, it.v)) { ctx.toast(this.say('part.notElectric'), true); ctx.sfx('no'); return; }
-      if (getV(c.cfg, key) === it.v) { ctx.toast('Already equipped'); return; }
-      if (it.stage && it.stage > ctx.stage()) { ctx.toast('Unlocks at stage ' + it.stage + '. Win races for REP.', true); ctx.sfx('no'); return; }
-      if (isOwned(c.cfg, c.owned, key, it.v)) { ctx.equip(key, it.v); ctx.toast('Equipped: ' + it.n); ctx.sfx('ok'); return; }
+      if (getV(c.cfg, key) === it.v) { ctx.toast(this.say('garage.already')); return; }
+      if (it.stage && it.stage > ctx.stage()) { ctx.toast(this.say('garage.locked', { n: String(it.stage) }), true); ctx.sfx('no'); return; }
+      if (isOwned(c.cfg, c.owned, key, it.v)) { ctx.equip(key, it.v); ctx.toast(this.say('garage.fitted', { part: this.word(it.n, key) })); ctx.sfx('ok'); return; }
       const cash = ctx.money();
-      if (cash < it.p) { ctx.toast('Need ' + money(it.p - cash) + ' more. Win races or outruns.', true); ctx.sfx('no'); return; }
-      ctx.buy(key, it.v as PartValue, it.p); ctx.toast('Installed: ' + it.n); ctx.sfx('buy'); return;
+      if (cash < it.p) { ctx.toast(this.say('garage.short', { money: money(it.p - cash) }), true); ctx.sfx('no'); return; }
+      ctx.buy(key, it.v as PartValue, it.p); ctx.toast(this.say('garage.bought', { part: this.word(it.n, key) })); ctx.sfx('buy'); return;
     }
     if (k === 'dyno') { this.adjust(1); return; }
     if (k === 'cars') {
       const car = ctx.cars()[t.sel]; if (!car) return;
-      if (car.id === ctx.car().id) { ctx.toast('Already your car'); return; }
-      this.exit(); ctx.switchCar?.(car.id); ctx.toast('Switched to the ' + car.name); ctx.sfx('ok'); return;
+      if (car.id === ctx.car().id) { ctx.toast(this.say('garage.sameCar')); return; }
+      this.exit(); ctx.switchCar?.(car.id); ctx.toast(this.say('garage.switched', { car: car.name })); ctx.sfx('ok'); return;
     }
     if (k === 'options') {
       const r = rowsFor(true)[t.sel], v = stepped(r, this.optNow());
@@ -289,7 +296,7 @@ export class GarageModel {
     }
     if (k === 'quick') {
       const ev = EVENTS[t.sel];
-      if (ev.stage > ctx.stage()) { ctx.toast('Unlocks at stage ' + ev.stage, true); ctx.sfx('no'); return; }
+      if (ev.stage > ctx.stage()) { ctx.toast(this.say('garage.lockedRace', { n: String(ev.stage) }), true); ctx.sfx('no'); return; }
       this.exit(); return `quick:${ev.id}`;
     }
     const r = MENU[t.id!].items![t.sel];

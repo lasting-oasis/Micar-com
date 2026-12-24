@@ -17,6 +17,7 @@ import { t, useLang, type Lang } from '../i18n';
 import { Predictor } from './predict';
 import { panelSpecOf, resolveVehicle } from './vehicle';
 import { panelNote, sourceLine } from './vehicleWords';
+import { partWord } from './strings/parts';
 import { STAGE_REP, STOCK_CFG, STYLES, TUNE_DEF, specFor, stageOf, visualRating, type BodyStyle, type PartValue, type StripRecord } from './data';
 
 const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
@@ -160,7 +161,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   useEffect(() => { (listRef.current?.children[sel] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' }); }, [sel, car && spec ? g.title() : '']);
 
   if (!car || !spec || !shown || !stats) {
-    return <div className="fixed inset-0 z-[10000] bg-background grid place-items-center font-cond text-haze">Loading the garage…</div>;
+    return <div className="fixed inset-0 z-[10000] bg-background grid place-items-center font-cond text-haze">{t(lang, 'garage.loading')}</div>;
   }
 
   const rows = g.rows(), kind = g.kind(), vehicle = resolveVehicle(car), note = panelNote(panelSpecOf(car), lang), sources = sourceLine(vehicle, lang);
@@ -172,7 +173,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
   };
 
   return (
-    <div className="fixed inset-0 z-[10000] bg-background text-ink font-sans select-none overflow-hidden" role="dialog" aria-label="Garage" data-menu="own">
+    <div className="fixed inset-0 z-[10000] bg-background text-ink font-sans select-none overflow-hidden" role="dialog" aria-label={partWord(lang, 'Garage')} data-menu="own">
       <canvas ref={sceneCanvas} className="absolute inset-0 w-full h-full block touch-none" />
 
       {/* header: the car, its style stars; money, REP and stage. Above the menu column: on a narrow screen the column's
@@ -180,7 +181,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       <div className="absolute z-10 top-4 left-4 right-4 md:left-6 md:right-6 flex justify-between items-start gap-4 pointer-events-none">
         <div className="min-w-0">
           <div className="font-cond italic font-black text-2xl md:text-3xl leading-none truncate">{spec.name} <span className="text-haze text-lg not-italic font-semibold">· {spec.drive}</span></div>
-          <div className="mt-1 flex items-center gap-2 text-market text-sm" aria-label={`Style ${rating.toFixed(1)} of 10`}>
+          <div className="mt-1 flex items-center gap-2 text-market text-sm" aria-label={t(lang, 'garage.style').replace('{n}', rating.toFixed(1))}>
             <span>{Array.from({ length: 10 }, (_, i) => <span key={i} className={i < Math.round(rating) ? '' : 'text-white/20'}>★</span>)}</span>
             <span className="font-cond text-haze text-xs tracking-wider">{rating.toFixed(1)} / 10</span>
           </div>
@@ -188,9 +189,9 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
         <div className="flex flex-col items-end gap-1 pointer-events-auto">
           <div className="font-cond italic font-extrabold text-3xl md:text-4xl leading-none text-market tabular-nums">{money(me?.money ?? 0)}</div>
           <div className="font-cond italic font-extrabold text-lg leading-none text-[#79a6ff] tabular-nums" aria-label={`${octane} Octane`}>{Math.round(octane).toLocaleString('en-US')} Octane</div>
-          <div className="font-cond font-semibold text-xs tracking-[.14em] text-haze">REP {rep.toLocaleString('en-US')} · Stage {stage}{stage < 5 ? ` · next at ${STAGE_REP[stage].toLocaleString('en-US')}` : ''}</div>
+          <div className="font-cond font-semibold text-xs tracking-[.14em] text-haze">{t(lang, 'garage.rep').replace('{n}', rep.toLocaleString('en-US')).replace('{s}', String(stage))}{stage < 5 ? t(lang, 'garage.next').replace('{n}', STAGE_REP[stage].toLocaleString('en-US')) : ''}</div>
           <button type="button" onClick={leave} className="mt-1 px-4 py-1.5 bg-market text-background font-cond font-bold italic text-base -skew-x-[10deg] hover:brightness-110">
-            <span className="inline-block skew-x-[10deg]">Drive</span>
+            <span className="inline-block skew-x-[10deg]">{t(lang, 'garage.drive')}</span>
           </button>
         </div>
       </div>
@@ -199,15 +200,15 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
       <div className={`absolute left-4 md:left-6 top-[112px] w-[min(400px,calc(100vw-32px))] ${HALVES.menu} grid gap-2.5`}>
         <div className="font-cond font-bold text-xs tracking-[.2em] text-market min-h-[14px]">{g.crumb()}</div>
         <h2 className="m-0 font-cond italic font-black text-4xl md:text-5xl leading-[.9]">{g.title()}</h2>
-        <div ref={listRef} role="listbox" aria-label="Menu" className={`grid gap-1 ${dyno ? 'max-h-[max(84px,calc(100dvh-541px))]' : 'max-h-[calc(100dvh-470px)]'} md:max-h-[max(92px,calc(100vh-360px))] ${HALVES.list} overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5`}>
-          {rows.map((r, i) => <MenuRow key={r.id + i} r={r} sel={i === sel} dyno={kind === 'dyno'}
+        <div ref={listRef} role="listbox" aria-label={t(lang, 'garage.menu')} className={`grid gap-1 ${dyno ? 'max-h-[max(84px,calc(100dvh-541px))]' : 'max-h-[calc(100dvh-470px)]'} md:max-h-[max(92px,calc(100vh-360px))] ${HALVES.list} overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5`}>
+          {rows.map((r, i) => <MenuRow key={r.id + i} r={r} sel={i === sel} dyno={kind === 'dyno'} lang={lang}
             onEnter={(e) => { if (e.pointerType === 'mouse' && g.sel() !== i) act(() => g.select(i)); }}
             onClick={(e) => onRowClick(i, e)}
             onNudge={(d) => act(() => { g.select(i); g.adjust(d); })} />)}
         </div>
         <div className="min-h-[20px] text-sm text-haze max-w-[46ch] ml-2 rounded-md bg-night/75 px-2 py-1 empty:bg-transparent">{g.desc()}</div>
         {g.state.stack.length > 1 && (
-          <button type="button" onClick={() => act(() => g.back())} className="justify-self-start ml-2 font-cond font-semibold text-sm text-haze hover:text-ink">‹ Back</button>
+          <button type="button" onClick={() => act(() => g.back())} className="justify-self-start ml-2 font-cond font-semibold text-sm text-haze hover:text-ink">‹ {t(lang, 'opt.back')}</button>
         )}
       </div>
 
@@ -264,7 +265,7 @@ function TimeSlip({ rows, next, busy, lang, all, onAll }: { rows: SlipRow[]; nex
   );
 }
 
-function MenuRow({ r, sel, dyno, onEnter, onClick, onNudge }: { r: Row; sel: boolean; dyno: boolean; onEnter: (e: React.PointerEvent) => void; onClick: (e: React.MouseEvent) => void; onNudge: (d: -1 | 1) => void }) {
+function MenuRow({ r, sel, dyno, lang, onEnter, onClick, onNudge }: { r: Row; sel: boolean; dyno: boolean; lang: Lang; onEnter: (e: React.PointerEvent) => void; onClick: (e: React.MouseEvent) => void; onNudge: (d: -1 | 1) => void }) {
   const st = r.status, long = !!st && st.text.length > 20; // a reason, not a price: it takes a second line before it cuts the row's name short
   return (
     <div role="option" aria-selected={sel} onPointerEnter={onEnter} onClick={onClick}
@@ -273,12 +274,12 @@ function MenuRow({ r, sel, dyno, onEnter, onClick, onNudge }: { r: Row; sel: boo
       <span className={`skew-x-[10deg] font-cond italic font-bold text-lg md:text-xl leading-none truncate ${dyno ? 'basis-[42%] flex-none' : long ? 'flex-none' : 'flex-1'}`}>{r.label}</span>
       {r.slider != null && (
         <span className="skew-x-[10deg] flex-1 flex items-center gap-2">
-          <button type="button" aria-label="Less" onClick={(e) => { e.stopPropagation(); onNudge(-1); }} className={`font-cond font-bold w-5 ${sel ? 'text-background' : 'text-haze'}`}>−</button>
+          <button type="button" aria-label={t(lang, 'slip.less')} onClick={(e) => { e.stopPropagation(); onNudge(-1); }} className={`font-cond font-bold w-5 ${sel ? 'text-background' : 'text-haze'}`}>−</button>
           <span className={`relative flex-1 h-2 ${sel ? 'bg-black/25' : 'bg-white/10'}`}>
             <b className="absolute left-1/2 -top-0.5 w-px h-3 bg-white/40" />
             <i className={`absolute -top-1 w-[5px] h-4 -ml-0.5 ${sel ? 'bg-background' : 'bg-market'}`} style={{ left: `${50 + r.slider * 50}%` }} />
           </span>
-          <button type="button" aria-label="More" onClick={(e) => { e.stopPropagation(); onNudge(1); }} className={`font-cond font-bold w-5 ${sel ? 'text-background' : 'text-haze'}`}>+</button>
+          <button type="button" aria-label={t(lang, 'slip.more')} onClick={(e) => { e.stopPropagation(); onNudge(1); }} className={`font-cond font-bold w-5 ${sel ? 'text-background' : 'text-haze'}`}>+</button>
         </span>
       )}
       {r.tag && <span className={`skew-x-[10deg] font-cond font-semibold text-xs tracking-wider ${sel ? 'text-background/70' : 'text-haze'}`}>{r.tag}</span>}

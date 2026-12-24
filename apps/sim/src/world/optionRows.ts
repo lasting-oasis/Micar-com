@@ -47,10 +47,20 @@ export const bindActs = (kit: boolean): readonly Act[] => ACTS.filter(a => kit |
 export const askFor = (dev: Device, act: Act): string => dev === 'keys' ? 'opt.pressKey' : menuCancels(act) ? 'opt.pressPad' : 'opt.pressMenu';
 /** A line with its names put in: a name that is short for something ("Alt izq.") has the full stop that ends the line. */
 export const fillIn = (line: string, m: Readonly<Record<string, string>>): string => line.replace(/\{(\w+)\}/g, (_, n: string) => m[n] ?? '').replace(/(\p{L}\.)\.$/u, '$1');
-/** What the hydraulic kit does (the Garage sells it by this line), by the keys it is on now, or the pad's buttons when that was used last. What
- *  is on none is chosen on the cards of The Strip's Options, by a driver who has the kit: the Garage's own Options have no such card. */
-export function kitLine(lang: Lang = getLang(), o: Readonly<Pick<DriveOptions, Device>> = getOptions(), { device, pad }: { device: Device | 'touch'; pad: 'xbox' | 'ps' } = useDriveUi.getState()): string {
-  const dev = device === 'pad' ? 'pad' : 'keys', b = resolve(dev, o[dev]), on = (a: Act) => actLabel(b, a, c => dev === 'pad' ? padLabel(c, pad, lang) : keyLabel(c, lang), lang);
+type Hands = { device: Device | 'touch'; pad: 'xbox' | 'ps' };
+/** What an action is on now: the keyboard's keys, or the pad's buttons when that was used last. */
+function onNow(lang: Lang, o: Readonly<Pick<DriveOptions, Device>>, { device, pad }: Hands) {
+  const dev = device === 'pad' ? 'pad' : 'keys', b = resolve(dev, o[dev]); return { dev, b, on: (a: Act) => actLabel(b, a, c => dev === 'pad' ? padLabel(c, pad, lang) : keyLabel(c, lang), lang) };
+}
+/** What fires the nitrous bottle, for the Garage's line about it: '' when nothing does. */
+export function bottleLine(lang: Lang = getLang(), o: Readonly<Pick<DriveOptions, Device>> = getOptions(), hands: Hands = useDriveUi.getState()): string {
+  const key = onNow(lang, o, hands).on('nos'); return hands.device === 'touch' ? t(lang, 'kit.bottleTouch') : key && fillIn(t(lang, 'kit.bottle'), { key });
+}
+/** What the hydraulic kit does (the Garage sells it by this line), by the keys it is on now. What is on none is chosen on the cards
+ *  of The Strip's Options, by a driver who has the kit: the Garage's own Options have no such card. */
+export function kitLine(lang: Lang = getLang(), o: Readonly<Pick<DriveOptions, Device>> = getOptions(), hands: Hands = useDriveUi.getState()): string {
+  if (hands.device === 'touch') return t(lang, 'kit.touch');
+  const { dev, b, on } = onNow(lang, o, hands);
   const line = (k: string, m: Record<string, string>) => fillIn(t(lang, k), m), unset = (['hydraulics', 'hop'] as const).filter(a => !b[a].length).map(a => t(lang, 'act.' + a)).join(', ');
   return [on('hydraulics') && line('kit.lift', { key: on('hydraulics') }), on('hop') && line('kit.hop', { key: on('hop') }), unset && line('kit.unset', { options: t(lang, 'opt.title'), card: t(lang, 'opt.' + dev), act: unset })].filter(Boolean).join(' ');
 }

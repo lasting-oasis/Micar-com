@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ROWS, askFor, at, bindActs, fillIn, groupFields, kitLine, rowsFor, shownHolds, stepped, valueOf } from './optionRows';
-import { HOLDS, OPTION_DEFAULTS, parseOptions, resetOptions, setOption, type DriveOptions } from './options';
+import { HOLDS, OPTION_DEFAULTS, getOption, parseOptions, resetOptions, setOption, type DriveOptions } from './options';
 import { ACTS, DEFAULTS, PadEar, keyLabel } from './bindings';
 import { useDriveUi } from './driveUi';
 import { GarageModel, type GarageCtx } from './garage';
@@ -35,13 +35,16 @@ describe('the hydraulic kit', () => {
     expect(say({})).toBe('Hold H and steer, accelerate or brake to lift each end. J to hop.'); expect(say({}, 'keys', 'es')).toBe('Mantenga H y gire, acelere o frene para levantar cada extremo. J para saltar.');
     expect(say({ keys: { hydraulics: ['KeyK', 'KeyL'], hop: [] } })).toBe('Hold K/L and steer, accelerate or brake to lift each end. With the kit on your car, pause on The Strip and choose in Options › Keyboard what to press for: hop.');
     expect(say({}, 'pad')).toBe('With the kit on your car, pause on The Strip and choose in Options › Gamepad what to press for: hydraulics, hop.'); expect(say({}, 'pad', 'es')).toBe('Con el kit en su auto, haga una pausa en La Pista y elija en Opciones › Control qué presionar para: hidráulicos, saltar.'); expect(say({ pad: { hydraulics: ['b3'], hop: ['a3-'], camera: [] } }, 'pad', 'en', 'ps')).toBe('Hold △ and steer, accelerate or brake to lift each end. R↑ to hop.');
-    expect(say({}, 'touch')).toBe(say({}));
   });
   it('names the cards that can do it by what is written on their buttons (the Garage\'s own Options have none), and who has them: a driver with the kit', () => {
     for (const l of ['en', 'es'] as const) for (const dev of ['keys', 'pad'] as const) { const s = kitLine(l, { keys: { hydraulics: [], hop: [] }, pad: {} }, { device: dev, pad: 'xbox' }); expect(s).toContain(`${t(l, 'opt.title')} › ${t(l, 'opt.' + dev)} `); expect(s).toContain(l === 'en' ? 'on The Strip' : 'en La Pista'); expect(s).not.toMatch(/[{}]/); }
   });
+  it('says before it is bought on a phone that a phone alone cannot work it', () => {
+    const o = { keys: {}, pad: {} } as Parameters<typeof kitLine>[1];
+    expect(kitLine('en', o, { device: 'touch', pad: 'xbox' })).toBe('Works only with a keyboard or a gamepad.'); expect(kitLine('es', o, { device: 'touch', pad: 'xbox' })).toBe('Solo funciona con un teclado o un control.');
+  });
   it('in the Garage too, where it is sold', () => {
-    const g = new GarageModel({ money: () => 0, stage: () => 1, car: () => ({ id: 'a', state: { cfg: STOCK_CFG, tune: {}, owned: [] } }), cars: () => [], sfx() {}, toast() {} } as unknown as GarageCtx);
+    const g = new GarageModel({ money: () => 0, stage: () => 1, car: () => ({ id: 'a', state: { cfg: STOCK_CFG, tune: {}, owned: [] } }), cars: () => [], sfx() {}, toast() {}, getOpt: getOption } as unknown as GarageCtx);
     g.state.stack.push({ cat: 'hydraulics', sel: 0 }); expect(g.desc()).toBe(''); g.state.stack[1].sel = 1; expect(g.desc()).toMatch(/^Hold H .* J to hop\.$/);
     setOption('keys', { nos: ['KeyH', 'AltRight'], hydraulics: ['AltLeft'] }); expect(g.desc()).toMatch(/^Hold Alt left /); useDriveUi.setState({ device: 'pad' }); expect(g.desc()).toMatch(/^With the kit on your car, pause on The Strip /);
   });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { GarageModel, lenOf } from './garage';
-import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, specFor, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
+import { GarageModel, MENU, lenOf } from './garage';
+import { ARCHETYPES, CATS, EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, specFor, visualRating, withV, okey, type CarCfg, type PartValue } from './data';
 import { awardFor } from './prizes';
-import type { Tune, VehicleSpec } from './physics';
+import { CAR_CATALOG } from '../carCatalog';
+import { carParams, type Tune, type VehicleSpec } from './physics';
 import { MPH, Predictor, predict, predicted } from './predict';
 
 // Array#at is ES2022 (the app targets ES2020); Node runs it, the brief's tests use it.
@@ -103,6 +104,11 @@ describe('what the Garage says a car does', () => {
   const mustang = specFor({ make: 'Ford', model: 'Mustang', bodyStyle: 'sports', year: 2024 }), bar = (g: ReturnType<typeof model>, n: string) => g.stats().bars.find(b => b.n === n)!;
   /** Works the times out as the page does, a slice at a time, on a clock that counts the looks at it. */
   const paced = (g: ReturnType<typeof model>) => { const P = g.predictor = new Predictor(); let clock = 0; const now = (): number => clock++; return { P, now, finish: (): void => { let n = 0; while (g.busy() && n++ < 500) P.pump(2, now); expect(g.busy()).toBe(false); } }; };
+  it('lights a top speed for every car on sale, and still has room for the fastest', () => {
+    const lit = (spec: VehicleSpec, perf = {}) => { const g = model({ spec, stage: 5 }); return g.statRows(carParams(spec, { ...STOCK_CFG.perf, ...perf }, TUNE_DEF))[0]; };
+    const sold = Object.entries(CAR_CATALOG).flatMap(([make, ms]) => ms.map(m => [make + ' ' + m.model, specFor({ make, model: m.model, bodyStyle: m.style, year: 2024 })] as const)); expect(sold.length).toBeGreaterThan(300);
+    for (const [id, spec] of [...Object.entries({ ...ARCHETYPES, ...FLEET_SPECS }), ...sold]) { const r = lit(spec); expect(Math.round(r.v! * 12), id + ' ' + r.txt).toBeGreaterThan(0); expect(r.v!, id).toBeLessThan(1); }
+  });
   it('is what the road does, and the time names its speed in the chosen units', () => {
     const opts: Record<string, unknown> = { units: 'mph' }, g = model({ spec: mustang, opts }), p = predict(g.currentParams());
     expect(bar(g, 'Acceleration').txt).toBe(p.t60!.toFixed(1) + ' s 0–60 mph'); expect(bar(g, 'Top speed').txt).toBe(Math.round(p.topMs / MPH) + ' mph'); expect(g.stats()).toMatchObject({ hp: Math.round(p.hp), drive: 'RWD', mass: Math.round(mustang.mass) }); expect(g.stats().hpRpm % 100).toBe(0);
@@ -169,4 +175,33 @@ describe('the Garage and an electric car', () => {
     g.select(1); expect(g.desc()).toMatch(/Rear bias/); g.adjust(1); g.adjust(1); expect(g.previewTune()).toMatchObject({ bias: .2, turbo: 0, nitrous: 0, aero: 0 }); g.move(-1); g.move(-1); expect(g.rowIds()[g.sel()]).toBe('steer');
   });
   it('makes it quicker with a better motor', () => { const g = model({ spec: ev, stage: 3 }); g.enterPath(['perf', 'perf.engine']); g.select(3); const s = g.slip(); expect(s.next!.t60!).toBeLessThan(s.now!.t60!); expect(g.stats().hp).toBeGreaterThan(430); });
+});
+
+describe('the Garage in the driver\'s language', () => {
+  /** Every text of its lists: each menu and each list of parts, every row picked in turn. */
+  const texts = (lang: 'en' | 'es'): [where: string, text: string][] => {
+    const g = model({ lang, money: 3000, stage: 2 }), out: [string, string][] = [];
+    const list = (at: { id?: string; cat?: string }) => {
+      const w = at.id ?? at.cat!; g.state.stack = [{ id: 'root', sel: 0 }, { ...at, sel: 0 }]; out.push([w, g.title()]);
+      g.rows().forEach((r, i) => { g.state.stack[1].sel = i; out.push([w + i, r.label], [w + i + '·', r.status?.text ?? ''], [w + i + ':', g.desc()]); });
+    };
+    for (const id of Object.keys(MENU)) list({ id }); for (const cat of Object.keys(CATS)) list({ cat }); return out;
+  };
+  /** Names, letters and units that are the same in both. */
+  const SAME = /^(Garage|Turbo|ECU|Pro|Rosso|Rally 5|Turbofan|Canards|Candy|Magenta|Normal|Test car|mph|km\/h)$| · Sprint: /;
+  it('leaves nothing in English for a driver who reads Spanish', () => {
+    const en = texts('en'), es = texts('es'); expect(es.map(x => x[0])).toEqual(en.map(x => x[0])); expect(en.length).toBeGreaterThan(500);
+    expect(en.filter(([, txt], i) => /[a-z]{2}/i.test(txt) && es[i][1] === txt && !SAME.test(txt))).toEqual([]);
+  });
+  it('and answers in Spanish', () => {
+    const g = model({ lang: 'es', money: 1000, stage: 1 }), said = () => g.toasts.at(-1)!.text; g.enterPath(['visual', 'g_body', 'spoiler']); expect(g.crumb()).toBe('Garage  ›  Apariencia  ›  Carrocería');
+    g.select(1); g.activate(); expect(said()).toBe('Instalado: Cola de pato'); g.activate(); expect(said()).toBe('Ya está instalado');
+    g.select(4); g.activate(); expect(said()).toBe('Le faltan $3,100. Gane carreras o persecuciones.'); g.exit();
+    g.enterPath(['perf', 'perf.turbo']); g.select(3); g.activate(); expect(said()).toBe('Se desbloquea en la etapa 3. Gane carreras para ganar REP.');
+  });
+  it('tells what fires the bottle by the key it is on', () => {
+    const of = (lang: 'en' | 'es', keys = {}) => { const g = model({ lang, opts: { keys } }); g.enterPath(['perf', 'perf.nos']); g.select(1); return g.desc(); };
+    expect(of('en')).toBe('Bottle and flow. Refills slowly. Alt fires it.'); expect(of('es')).toBe('Botella y flujo. Se recarga despacio. Se dispara con Alt.');
+    expect(of('en', { nos: ['KeyN'] })).toBe('Bottle and flow. Refills slowly. N fires it.'); expect(of('en', { nos: [] })).toBe('Bottle and flow. Refills slowly.');
+  });
 });

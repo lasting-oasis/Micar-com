@@ -2,6 +2,28 @@ import type { Entry } from './entry';
 
 /** The Garage: options, sound mix, the before and after timeslip, a car's sources and its electric drive. */
 export const GARAGE_STRINGS: Record<string, Entry> = {
+  // its lists and what it answers (the parts' own words are in parts.ts)
+  'garage.drive': { en: 'Drive', es: 'Manejar' },
+  'garage.menu': { en: 'Menu', es: 'Menú' },
+  'garage.loading': { en: 'Loading the garage…', es: 'Cargando el Garage…' },
+  'garage.style': { en: 'Style {n} of 10', es: 'Estilo {n} de 10' },
+  'garage.rep': { en: 'REP {n} · Stage {s}', es: 'REP {n} · Etapa {s}' },
+  'garage.next': { en: ' · next at {n}', es: ' · siguiente: {n}' },
+  'garage.equipped': { en: 'Equipped', es: 'Instalado' },
+  'garage.owned': { en: 'Owned', es: 'Ya lo tiene' },
+  'garage.current': { en: 'Current', es: 'Actual' },
+  'garage.yours': { en: 'Owned', es: 'Suyo' },
+  'garage.already': { en: 'Already equipped', es: 'Ya está instalado' },
+  'garage.fitted': { en: 'Equipped: {part}', es: 'Instalado: {part}' },
+  'garage.bought': { en: 'Installed: {part}', es: 'Instalado: {part}' },
+  'garage.locked': { en: 'Unlocks at stage {n}. Win races for REP.', es: 'Se desbloquea en la etapa {n}. Gane carreras para ganar REP.' },
+  'garage.lockedRace': { en: 'Unlocks at stage {n}', es: 'Se desbloquea en la etapa {n}' },
+  'garage.short': { en: 'Need {money} more. Win races or outruns.', es: 'Le faltan {money}. Gane carreras o persecuciones.' },
+  'garage.sameCar': { en: 'Already your car', es: 'Ya está en ese auto' },
+  'garage.switched': { en: 'Switched to the {car}', es: 'Ahora está en el {car}' },
+  'garage.best': { en: 'best {v}', es: 'mejor marca {v}' },
+  'garage.points': { en: '{n} pts', es: '{n} pts' },
+
   // the panel of figures: what the car does, as it is or with the part being looked at (a short "top speed": it has 74 px beside its bar)
   'stat.title': { en: 'Performance', es: 'Rendimiento' },
   'stat.dyno': { en: 'Dyno', es: 'Dinamómetro' },
