@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomView } from './race';
 import { t } from '../i18n';
-import { useGameStore } from '../store';
+import { NO_CAPS, useGameStore } from '../store';
 import { STOCK_CFG } from './data';
 import { useDriveUi } from './driveUi';
 import { DriveLayer } from './DriveLayer';
@@ -118,6 +118,14 @@ describe('the results card', () => {
     const rows = [{ name: 'Ana', me: false, txt: '21.00' }, { name: 'Beto', me: true, txt: 'DNF', out: true }], card = { title: 'Place', sub: '', pos: 1, failed: null };
     expect(drawn(1280, 720, { results: { ...card, rows } }).over).toMatch(/<span>1\. Ana<\/span>.*<span>– Beto<\/span>/);
     expect([...drawn(1280, 720, { results: { ...card, rows: rows.map(r => ({ ...r, gap: '' })) } }).over.matchAll(/<td class="pl-1 py-1">([^<]*)<\/td>/g)].map(m => m[1])).toEqual(['1', '–']);
+  });
+  // pressed too soon it took the place of the run that was still to be paid, and in a rental there was no car for the next one
+  it('keeps "Race again" where it is while the answer to the run is still to come, and lets nobody press it; Continue is there all the while', () => {
+    const on = { driving: true, district: 'strip', resultKey: 'a', results: { title: 'You win', sub: '', pos: 1, failed: null, rows: [], pays: 1800 } }, reward = { cash: 1800, octane: 0, rep: 0, stamps: [] };
+    const again = (ui: object, caps = { ...NO_CAPS, runs: true }) => { const { over } = drawn(1280, 720, { ...on, ...ui }, { caps }), b = (word: string) => new RegExp(`<button([^>]*)>${word}`).exec(over)?.[1]; expect(b('Continue')).toMatch(/^ data-first="true"(?!.*disabled="")/); return b('Race again')?.includes('disabled=""'); };
+    for (const settling of [null, 'saving', 'held']) expect(again({ settling }), String(settling)).toBe(true);
+    for (const ui of [{ settling: 'saving', reward }, { settling: null, reward }, { settling: 'late' }, { settling: 'refused' }, { settling: 'noEntry', resultKey: null }, { settling: null, resultKey: null }]) expect(again(ui), JSON.stringify(ui)).toBe(false); // paid, or not to be paid any more, or a run nothing was to be paid for
+    expect(again({ settling: null }, NO_CAPS)).toBe(false); // a server from before runs had names answers none
   });
 });
 

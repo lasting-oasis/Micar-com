@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HELD_KEY, HOLD_MS, Outbox, noteOf, runKey, stillOwed, type HeldRun, type RunAnswer, type Settling } from './outbox';
-import { isRunKey } from './settle';
+import { HELD_KEY, Outbox, awaiting, noteOf, runKey, stillOwed, type HeldRun, type RunAnswer, type Settling } from './outbox';
+import { HOLD_MS, isRunKey } from './settle';
 
 const run = (key: string, at = Date.now(), who?: string): HeldRun => ({ key, at, ...(who ? { who } : {}), eventId: 'royal_drag', pos: 1, time: 9.1, score: 0, failed: false });
 const shelf = (start: Record<string, string> = {}) => { const m = { ...start }; return { m, getItem: (k: string) => m[k] ?? null, setItem: (k: string, v: string) => { m[k] = v; } }; };
@@ -87,8 +87,14 @@ describe('results on their way to the server', () => {
     expect([noteOf({ ok: false, why: 'no live entry' }, true), noteOf({ ok: false, why: 'no live entry' }, false), noteOf({ ok: false, why: 'entry expired' }, true), noteOf({ ok: false, why: 'impossible time' }, true)]).toEqual(['late', 'guestLost', 'late', 'refused']);
   });
   it('the card promises the prize only while it can still come', () => {
-    const owed: Settling[] = [null, 'saving', 'held'], not: Settling[] = ['late', 'guestLost', 'refused', 'noEntry'];
-    expect(owed.map(stillOwed)).toEqual([true, true, true]); expect(not.map(stillOwed)).toEqual([false, false, false, false]);
+    const owed: Settling[] = [null, 'saving', 'held'], not: Settling[] = ['late', 'guestLost', 'refused', 'noEntry', 'notEntered'];
+    expect(owed.map(stillOwed)).toEqual([true, true, true]); expect(not.map(stillOwed)).toEqual(not.map(() => false));
+  });
+  it('the answer to the run on the card is awaited until it is paid or will not be', () => {
+    const card = (settling: Settling, reward: unknown = null, resultKey: string | null = 'a') => ({ settling, reward, resultKey }), paid = { cash: 5 };
+    for (const s of [null, 'saving', 'held'] as const) { expect(awaiting(card(s), true)).toBe(true); expect(awaiting(card(s, paid), true)).toBe(false); expect(awaiting(card(s, null, null), true)).toBe(false); } // (no name: practice, or a race of people)
+    for (const s of ['late', 'guestLost', 'refused', 'noEntry', 'notEntered'] as const) expect(awaiting(card(s), true)).toBe(false);
+    expect([null, 'saving', 'held'].map(s => awaiting(card(s as Settling), false))).toEqual([false, false, true]); // a server from before runs had names answers none; one it never got is still here
   });
   it('every run has a name of its own, one the server takes', () => {
     const keys = new Set(Array.from({ length: 200 }, runKey));

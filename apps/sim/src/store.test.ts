@@ -3,6 +3,7 @@ import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, deniedText, NO_CAPS, ra
 import type { RoomView } from './world/race';
 import { remotes } from './world/raceNet';
 import type { GameState } from './types';
+import { carState, freshStrip } from './world/data';
 
 describe('openGarage', () => {
   const withCars = (cars: { id: string; rental?: boolean }[]) =>
@@ -79,6 +80,17 @@ describe('an unanswered order', () => {
   });
 });
 
+// socket.io keeps what is said without a connection and sends all of it on the next one, before the page has joined: hours of it, from a page left open
+describe('what is told many times a minute', () => {
+  afterEach(() => { useGameStore.setState({ socket: null, strip: null }); });
+  it('is told only over a connection: the tank and the dyno have a newer value by the time there is one', () => {
+    const sent: unknown[] = [], line = { connected: false, emit: (ev: string) => { sent.push(ev); } }, st = useGameStore.getState(), { tune } = carState(freshStrip(), 'c1');
+    useGameStore.setState({ socket: line as never, strip: freshStrip() }); for (let i = 0; i < 100; i++) { st.consumeFuel('c1', 100 - i); st.setStripTune('c1', tune); }
+    expect(sent).toEqual([]); expect(useGameStore.getState().strip!.cars.c1.tune).toEqual(tune); // (the page itself goes on)
+    line.connected = true; st.consumeFuel('c1', 1); st.setStripTune('c1', tune); expect(sent).toEqual(['consume_fuel', 'strip_tune']);
+  });
+});
+
 describe('what the server refuses or pays back, in the visitor\'s words', () => {
   it('a refusal is said by its code; one without, or with a code this page does not know, by its sentence, and a sentence it does not know as the server put it', () => {
     const d = { reason: 'That part does not fit an electric car.', code: 'part.notElectric' }; expect(deniedText(d, 'en')).toBe('Does not fit an electric car'); expect(deniedText(d, 'es')).toBe('No es compatible con un auto eléctrico');
@@ -106,8 +118,8 @@ describe('what the server can do, and how big a grid it allows', () => {
     expect(NO_CAPS.raceMax).toBe(4);
     for (const [said, kept] of [[16, 16], [8, 8], [undefined, 4], ['16', 4], [null, 4]] as const) { answer({ google: false, magic: false, raceMax: said }); await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax, String(said)).toBe(kept); }
   });
-  it('a server from before runs were settled by name, and before practice cars, has not got the words for them', async () => {
-    for (const [said, kept] of [[{ runs: true, practice: true }, [true, true]], [{}, [false, false]]] as const) { answer({ google: false, magic: false, ...said }); await useGameStore.getState().loadCaps(); const { runs, practice } = useGameStore.getState().caps; expect([runs, practice]).toEqual(kept); }
+  it('a server from before runs were settled by name, before practice cars, or before it answered a start, has not got the words for them', async () => {
+    for (const [said, kept] of [[{ runs: true, practice: true, entries: true }, [true, true, true]], [{ runs: true, practice: true }, [true, true, false]], [{}, [false, false, false]]] as const) { answer({ google: false, magic: false, ...said }); await useGameStore.getState().loadCaps(); const { runs, practice, entries } = useGameStore.getState().caps; expect([runs, practice, entries]).toEqual(kept); }
   });
   it('stays as it was when the server cannot be asked', async () => {
     useGameStore.setState({ caps: { ...NO_CAPS, raceMax: 12 } }); vi.stubGlobal('fetch', async () => { throw new Error('offline'); });

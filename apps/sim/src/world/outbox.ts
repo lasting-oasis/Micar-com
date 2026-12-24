@@ -4,22 +4,25 @@
    A guest's can only be paid to the page that drove it, so it stays in its own tab. Pure: the storage, the socket and the
    clock are given. */
 import type { Outcome } from './raceResult';
-import { TOO_EARLY } from './settle';
+import { HOLD_MS, TOO_EARLY } from './settle';
 import type { Secs } from './strip/splits';
 
 export type HeldRun = { key: string; at: number; /** the account it was driven on; none: a guest's */ who?: string; eventId: string; pos: number; time: number | null; score: number; failed: boolean; outcome?: Outcome; /** a finish: the rules it was driven under, and its sectors (rules.ts, splits.ts) */ rules?: string; sec?: Secs };
 /** The server's answer: `saved`: the money and the record are on its disk; `why`: refused for good. */
 export type RunAnswer = { ok: boolean; saved?: boolean; again?: boolean; why?: string; reward?: { cash: number; octane: number; rep: number; stamps: string[] } };
 /** What the results card says of a run: kept on this device, not on the server's disk yet, too late to be paid, a guest's
- *  that went with the connection, one the server did not believe, or one begun without a connection, which it never knew of
- *  (said at the start too). Null: nothing to say, it is paid and saved. */
-export type Settling = 'held' | 'saving' | 'late' | 'guestLost' | 'refused' | 'noEntry' | null;
-export const noteOf = (a: RunAnswer | null, signedIn: boolean): Exclude<Settling, 'noEntry'> =>
+ *  that went with the connection, one the server did not believe, one begun without a connection, which it never knew of, or
+ *  one it would not enter (both said at the start too). Null: nothing to say, it is paid and saved. */
+export type Settling = 'held' | 'saving' | 'late' | 'guestLost' | 'refused' | 'noEntry' | 'notEntered' | null;
+export const noteOf = (a: RunAnswer | null, signedIn: boolean): Exclude<Settling, 'noEntry' | 'notEntered'> =>
   !a ? 'held' : a.ok ? (a.saved ? null : 'saving') : a.why === 'no live entry' || a.why === 'entry expired' ? (signedIn ? 'late' : 'guestLost') : 'refused';
 /** Whether the prize can still come: the card promises none for a run the server never heard of, or will not pay any more. */
 export const stillOwed = (s: Settling): boolean => s === null || s === 'saving' || s === 'held';
-/** Kept no longer than the server keeps an entry (payout.ts ENTRY_TTL_MS). */
-export const HOLD_MS = 45 * 60_000, RETRY_MS = [2000, 5000, 10_000, 30_000] as const, HELD_KEY = 'micar.runs';
+/** The answer to the run on the card is still to come: until then nobody races again from it, as the next race would be entered in a rental that goes back with this one. `settles`: whether this
+ *  server answers at all; one it never heard of waits for a server that does. */
+export const awaiting = (u: { resultKey: string | null; reward: unknown; settling: Settling }, settles: boolean): boolean =>
+  u.resultKey !== null && !u.reward && (settles ? stillOwed(u.settling) : u.settling === 'held');
+export const RETRY_MS = [2000, 5000, 10_000, 30_000] as const, HELD_KEY = 'micar.runs';
 
 type Shelf = Pick<Storage, 'getItem' | 'setItem'> | null;
 /** What lies on a shelf now, the runs too old to be paid left out. */

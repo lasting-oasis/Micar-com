@@ -23,6 +23,12 @@ const player = (over: Partial<Player> = {}): Player => ({
 describe('validateFinish', () => {
   it('refuses a finish without a live entry or with the wrong event', () => { expect(validateFinish(undefined, finish('lagoons_sprint', 1, 60), 0).ok).toBe(false); expect(validateFinish({ eventId: 'harbour_gp', startedAt: 0 }, finish('lagoons_sprint', 1, 60), 1000).ok).toBe(false); });
   it('refuses an impossible time and a stale entry', () => { expect(validateFinish({ eventId: 'lagoons_sprint', startedAt: 0 }, finish('lagoons_sprint', 1, 2), 5000).ok).toBe(false); expect(validateFinish({ eventId: 'lagoons_sprint', startedAt: 0 }, finish('lagoons_sprint', 1, 80), 46 * 60 * 1000).ok).toBe(false); });
+  it('a run that was set aside had only the time until the next one began', () => {
+    const e = (until: number) => ({ eventId: 'royal_drag', startedAt: 0, key: 'run-one-of-two', until }), F = (COUNTDOWN_S + raceFloor(EVENTS.find(x => x.id === 'royal_drag')!)) * 1000;
+    expect(validateFinish(e(F + 10), finish('royal_drag', 1, 9), F + 60_000)).toEqual({ ok: true, pos: 1 });
+    expect(validateFinish(e(F - 10), finish('royal_drag', 1, 9), F + 60_000)).toEqual({ ok: false, reason: 'no live entry' }); // for good: no waiting gives it more
+    expect(validateFinish(e(0), finish('royal_drag', 1, null, true), F)).toEqual({ ok: true, pos: 1 }); // (one without a finish pays nothing)
+  });
   it('accepts a plausible finish', () => { expect(validateFinish({ eventId: 'lagoons_sprint', startedAt: 0 }, finish('lagoons_sprint', 2, 120), 130000)).toEqual({ ok: true, pos: 2 }); });
   it('refuses a position outside 1-4 and a missing time on a finished run', () => {
     expect(validateFinish({ eventId: 'lagoons_sprint', startedAt: 0 }, finish('lagoons_sprint', 0, 70), 80000).ok).toBe(false);

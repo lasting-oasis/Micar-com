@@ -49,7 +49,9 @@ import { RENTAL_BAY, RENTAL_FLEET, type RentalKey, canPractice, canRent, heldRen
 import { heldTestCar, testCarDef } from './world/tester';
 import { SLOT_COLORS, roundPose, type RoomView } from './world/race';
 import { remotes, serverNow } from './world/raceNet';
-import { HELD_KEY, Outbox, noteOf, runKey, shelves, type HeldRun, type RunAnswer } from './world/outbox';
+import { HELD_KEY, Outbox, awaiting, noteOf, runKey, shelves, type HeldRun, type RunAnswer } from './world/outbox';
+import { Entries, type Word } from './world/entries';
+import { OUTRUN_ID } from './world/prizes';
 import { cardOf, newsOf, raceLabel } from './strip/challengeCopy';
 import { getLang, t } from './i18n';
 import { bestsFor } from './world/bests';
@@ -764,7 +766,7 @@ export function VanillaThreeScene() {
         const say = (txt: string, bad = false, hold = false) => useDriveUi.setState({ banner: { txt, bad, hold, id: ++bannerId } });
         // Paid runs, from the line to the server's disk (world/outbox.ts). Only over a connection that is up: socket.io would hold
         // them back and send them on the next one before the join, to a player who is not there yet.
-        let runName = '', entered = false, known = false; // the live run's key, new with every start; whether the server was there to hear of it; whether it knew the car
+        let runName = '', known = false, out: 'noEntry' | 'notEntered' | null = 'noEntry'; // the live run's key, new with every start; whether the server knew its car; why it is not in for the prize (null: it is)
         const toldRun = (run: HeldRun, a: RunAnswer | null) => {
             const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string) => useGameStore.setState({ driveNotice: s });
             const { resultKey, reward } = useDriveUi.getState();
@@ -779,23 +781,33 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState(); if (!st.socket?.connected || (who && who !== st.gameState?.players[st.playerId ?? '']?.accountId)) return false; // (another account's, on a shared device: it waits for its own)
             st.socket.emit('finish_event', run, answer); return true;
         }, toldRun, () => useGameStore.getState().caps.runs);
-        const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) outbox.send(); }); // each connection makes this page's player anew
+        // that a run began, or was given up (world/entries.ts). In a rental the car goes with it, and where it is: they were told once, and may have gone with the line as well
+        const entries = new Entries(({ ev, msg }, answer) => {
+            const sk = useGameStore.getState().socket; if (!sk?.connected) return false;
+            if (rentalId && ev !== 'quit_event') { sendPlayerPos(); sk.emit('sync_car_pos', { carId: rentalId, district: 'strip' }); }
+            sk.emit(ev, msg, answer); return true;
+        }, key => { // the server has said why in words: no prize is promised, or asked for. One refused in its count for a car that has just gone back is not driven at all (runOn)
+            outbox.drop(key);
+            if (key === runName) { out = 'notEntered'; if (strip?.runner.active?.state === 'count') known = false; }
+            if (useDriveUi.getState().resultKey === key) useDriveUi.setState({ settling: out });
+        }, () => useGameStore.getState().caps.entries);
+        const tell = (ev: Word['ev'], msg: Word['msg']) => entries.say({ ev, msg, who: meNow()?.accountId });
+        // each connection makes this page's player anew: what it has to say of its runs is said before anything else, the results last
+        const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) { entries.again(s.gameState?.players[s.playerId]?.accountId); outbox.send(); } });
         const otherTab = (e: StorageEvent) => { if (e.key === HELD_KEY) outbox.send(); }; // another tab of this account has a result it may have no connection for
         window.addEventListener('storage', otherTab);
         const stopOutbox = () => { offOutbox(); window.removeEventListener('storage', otherTab); };
         outbox.send();
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
-        /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (socket.io
-         *  would tell it before the join, of a player who is not there yet): the driver is told now, not at the end. A server that
-         *  started again does not know a guest's rental either: no race is begun in one, and the driver is back in the lobby. */
+        /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (its clock
+         *  would begin long after the race's): the driver is told now, not at the end. A server that started again does not know a
+         *  guest's rental either: no race is begun in one, and the driver is back in the lobby. */
         const enterRun = (eventId: string) => {
-            const up = !!useGameStore.getState().socket?.connected; known = !!drivenCar(); runName = runKey(); entered = up && known;
-            if (entered) socketEmit('enter_event', { eventId, key: runName }); else if (!up) useGameStore.setState({ driveNotice: t(getLang(), 'res.noEntry') });
+            const up = !!useGameStore.getState().socket?.connected; known = !!drivenCar(); runName = runKey(); out = up && known ? null : 'noEntry';
+            if (!out) tell('enter_event', { eventId, key: runName }); else if (!up) useGameStore.setState({ driveNotice: t(getLang(), 'res.notPaid') });
         };
         /** A run of one's own is on, from its count to its results: its car stays with it, whatever a server that started again knows of either. Practice asks nothing of the server at all. */
         const runOn = () => { const a = district === 'strip' ? strip?.runner.active : null; return !!a && !a.net && !a.results && (drivingPractice || known); };
-        /** a paid run's word to the server (entered, finished, quit, an outrun): practice has none to send */
-        const emitRun = (ev: string, payload: unknown) => { if (!drivingPractice) socketEmit(ev, payload); };
         const styleNow = () => localDrivingCarId ? visualRating(buildOf(localDrivingCarId).cfg) : 0;
 
         // ---- the Strip
@@ -830,21 +842,24 @@ export function VanillaThreeScene() {
                 const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = meNow()?.accountId, mine = runsOf(meNow());
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), mine, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
-                const paid = !drivingPractice && entered;
+                const paid = !drivingPractice && !out;
                 if (paid) outbox.put({ key: runName, at: Date.now(), who, eventId: r.ev.id, pos: r.pos, time: r.time, score: r.score, failed: r.outcome !== 'finished', outcome: r.outcome, ...(run ? { rules: stamp, sec: run.sec } : {}) });
                 const car = drivenCar();
                 // practice sets no best, here or on the server
                 if (run && !drivingPractice && r.time! >= raceFloor(r.ev)) keepRun(mine, r.ev, { r: stamp, ...(r.type === 'drift' ? { p: r.score } : { t: r.time! }), sec: run.sec, cuts: run.cuts, slot: run.slot, g: run.g, car: car ? car.make + ' ' + car.model : undefined, style: car ? styleOf(car) : undefined });
                 lastRun = { id: r.ev.id, quick: !!strip?.runner.active?.quick }; useDriveUi.setState({ lastEvent: r.ev.id });
-                if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null, resultKey: paid ? runName : null, settling: paid || drivingPractice ? null : 'noEntry' });
+                if (!left) useDriveUi.setState({ results: shownResults(r, getLang(), { units: getOptions().units, paid: { stage: stripStage(), style: styleNow(), practice: drivingPractice }, best }), reward: null, resultKey: paid ? runName : null, settling: drivingPractice ? null : out });
                 if (paid) outbox.send();
             },
-            // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
-            onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
+            // a restart keeps a rental for the entry that follows (the server returns it on a plain quit). Of a run that the server has not got there is nothing to say
+            onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else if (!drivingPractice && !out) tell('quit_event', { eventId: ev.id, key: runName, ...(restarting ? { restart: true } : {}) }); },
             remotePose: (pid, route) => remotes.get(pid)?.pose(serverNow(), route) ?? null,
             remoteQuiet: pid => remotes.get(pid)?.quiet(serverNow()) ?? null,
-            // one won with no connection is not paid, and the driver is told (socket.io would send it before the join: enterRun)
-            onOutrun: won => { if (useGameStore.getState().socket?.connected) emitRun('finish_outrun', { won }); else if (won && !drivingPractice) say(t(getLang(), 'res.noEntry'), true); },
+            // one won with no connection is not paid, and the driver is told; one lost is told on the next, as the rental goes back with it
+            onOutrun: won => {
+                if (drivingPractice) return;
+                if (useGameStore.getState().socket?.connected) socketEmit('finish_outrun', { won }); else if (won) say(t(getLang(), 'res.notPaid'), true); else if (rentalId) tell('finish_outrun', { won });
+            },
             // Night Tuner's near-miss cash is not ported (onNearMiss)
         });
         // a drag can blow the engine: it is fixed when the run is over (the event's cleanup does not touch the car)
@@ -963,11 +978,14 @@ export function VanillaThreeScene() {
             sendPlayerPos(); // now, so an event entered at once (a quick race) is entered from inside the Strip
             return true;
         };
+        /** For the town is out of the room of a race of people too, begun or not: it is told, and nobody there waits for this driver or lends them a car. */
+        const leaveRoom = () => { const st = useGameStore.getState(); if (st.race || st.raceCode) st.leaveRace(); endChallenge(); };
         /** Back to the town gate (the exit ring, the pause menu): any event or outrun ends without a result.
          *  Not for a Strip visitor (a guest or an account holder): they have no town to go back to. */
         const exitStrip = (): boolean => {
             if (district !== 'strip' || !strip || visitor() || lobby) return false;
             strip.exit(); // cleans up the event, gives the car group back to the town scene
+            leaveRoom();
             carFeel.clearSkids('strip');
             district = 'town'; paused = false; resultsShown = false;
             applyPixelRatio();
@@ -994,7 +1012,8 @@ export function VanillaThreeScene() {
         const sendPlayerPos = (): THREE.Object3D => {
             const activeMesh = (localDrivingCarId && carMeshes[localDrivingCarId]) || avatar;
             const at = lobby ? LOBBY_POS : activeMesh.position; // the lobby: standing at the rental bay
-            useGameStore.getState().socket?.emit('sync_player_pos', {
+            const sk = useGameStore.getState().socket;
+            if (sk?.connected) sk.emit('sync_player_pos', { // (told ten times a second: without a connection socket.io would keep every one of them for the next)
                 x: at.x, y: district === 'strip' ? 0 : at.y, z: at.z,
                 rotation: lobby ? RENTAL_BAY.h : headingOf(activeMesh), // true heading (see headingOf)
                 district,
@@ -1068,6 +1087,7 @@ export function VanillaThreeScene() {
             if (kit) { disposeParts(kit); kit = null; }
             audio.silence(); // the engine, skid and wind beds: nothing keeps playing on foot (or in the lobby)
             kitKey = ''; driver = null; localDrivingCarId = null; localFuel = null; rentalId = null;
+            drivingTestCar = false; drivingLoan = false; drivingPractice = false;
             const st = useGameStore.getState();
             st.setDrivingCarId(null); st.setDrivingFuel(null);
             hud?.clear();
@@ -1095,7 +1115,7 @@ export function VanillaThreeScene() {
         };
         /** A dealer who landed in the lobby (a reload while in the Strip) walks back into the town. */
         const lobbyToTown = () => {
-            strip?.leaveLobby(); lobby = false; district = 'town'; paused = false;
+            leaveRoom(); strip?.leaveLobby(); lobby = false; district = 'town'; paused = false;
             applyPixelRatio();
             im.detach();
             useDriveUi.setState({ district: 'town', lobby: false, counter: false, paused: false });
@@ -1126,15 +1146,15 @@ export function VanillaThreeScene() {
         /** The driven rental went back (its event closed on the server): out of it, staying in the Strip, back to the
          *  lobby. A results card stays up until dismissed; `money` is what is on hand after the payout. */
         const rentalGone = (money: number) => {
+            const lent = drivingTestCar || drivingLoan || drivingPractice;
             strip?.exit(); // ends what is left of the event, gives the car group back (the caller disposes it)
             mendEngine();
             dropCar();
             // on the results card when one is up; else (an outrun, a quit, a card already closed) as a banner.
             // A tester's car was swapped, not returned from a rental, and a challenge's or a practice car was lent: nothing to say.
-            if (drivingTestCar || drivingLoan || drivingPractice) useDriveUi.setState({ returned: null });
+            if (lent) useDriveUi.setState({ returned: null });
             else if (resultsShown) useDriveUi.setState({ returned: money });
             else { useDriveUi.setState({ returned: null }); say(t(getLang(), 'res.returned').replace('{money}', '$' + Math.round(money).toLocaleString('en-US'))); }
-            drivingTestCar = false; drivingLoan = false; drivingPractice = false;
             enterLobby();
             // A challenge's car went back with no card up. The race closed while this driver was still out: the card, now.
             // Or this driver quit, was left behind at the start, or the start was called off: the waiting room says which.
@@ -1144,6 +1164,16 @@ export function VanillaThreeScene() {
                 if (closed && closed.rows.some(r => r.id === me)) { resultsShown = true; showChallengeCard(); useDriveUi.setState({ counter: false }); }
                 else endChallenge();
             }
+        };
+        /** The page is somebody else's now: when its connection came back, the sign-in kept on this device was gone, or another person's (store.ts connect). What
+         *  the driver before them had on ends here, with no result and without a word to the server, and they begin in the lobby. (`whose`: the account it is of.) */
+        let whose: string | null = null;
+        const handOver = () => {
+            entries.clear(); out = 'noEntry'; lastRun = null;
+            if (resultsShown) closeResults();
+            if (!driver) return;
+            strip?.exit(); mendEngine(); dropCar(); if (challenge) endChallenge();
+            enterLobby();
         };
         /** One lobby frame: Esc / II pauses (Sign out for account holders), Enter / Continue closes the results card;
          *  the Strip's traffic drives by behind the counter. No car, no walking, no sound. */
@@ -1265,7 +1295,7 @@ export function VanillaThreeScene() {
                     if (enter) S.mapActivate(); else if (mapK || pauseK) S.toggleMap(false);
                 } else if (resultsShown) {
                     const ui2 = useDriveUi.getState();
-                    if (tapped === 'again' && lastRun && !challenge && !ui2.results?.pending && ui2.returned == null) { const run = lastRun; closeResults(); startEventById(run.id, run.quick); }
+                    if (tapped === 'again' && lastRun && !challenge && !ui2.results?.pending && ui2.returned == null && !awaiting(ui2, st.caps.runs)) { const run = lastRun; closeResults(); startEventById(run.id, run.quick); }
                     else if (tapped === 'counter' && drivingPractice) { closeResults(); st.returnPractice(); }
                     else if ((enter || tapped === 'continue') && !ui2.results?.pending) closeResults();
                 } else if (paused) {
@@ -1286,7 +1316,7 @@ export function VanillaThreeScene() {
                     if (E.laneL) S.runner.dragLane(-1);
                     if (E.laneR) S.runner.dragLane(1);
                     if (free && !visitor() && !drivingLoan && stripExit.isOnExit(V.x, V.z)) { prompt = '[Enter] BACK TO TOWN'; if (enter) leave = true; }
-                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) S.pressEnter(raceOptions()); }
+                    else { const t = S.promptText(); if (t) prompt = t.replace('Enter · ', '[Enter] '); if (enter) { S.pressEnter(raceOptions()); if (free && S.outrun && rentalId && !drivingPractice) tell('enter_event', { eventId: OUTRUN_ID }); } } // (an outrun has begun: it uses the rental up, however it ends)
                 }
                 mapFwd = fwdK; mapBack = backK;
             } else if (!garageOpen) {
@@ -1369,7 +1399,7 @@ export function VanillaThreeScene() {
             if (fuelUiAccum > 0.2) { fuelUiAccum = 0; useGameStore.setState({ drivingFuel: Math.round(localFuel ?? 100), drivingSpeed: spdNum(kmhOf(V), opt.units) }); }
             if (fuelNetAccum > 1.5) { fuelNetAccum = 0; st.consumeFuel(id, Math.round(localFuel ?? 100)); }
             // ~3x a second in the town (in the Strip the car's town spot stays the gate)
-            if (carSyncAccum > 0.33) { carSyncAccum = 0; if (district === 'town') st.socket?.emit('sync_car_pos', { carId: id, position: { x: mesh.position.x, z: mesh.position.z, r: headingOf(mesh) }, district: 'town' }); }
+            if (carSyncAccum > 0.33) { carSyncAccum = 0; if (district === 'town' && st.socket?.connected) st.socket.emit('sync_car_pos', { carId: id, position: { x: mesh.position.x, z: mesh.position.z, r: headingOf(mesh) }, district: 'town' }); }
             if (leave) exitStrip();
         };
 
@@ -1494,6 +1524,8 @@ export function VanillaThreeScene() {
             });
             
             const current = stateRef.current;
+            const mine = current.gameState?.players[current.playerId || ''];
+            if (mine && whose !== (mine.accountId ?? null)) { if (whose) handOver(); whose = mine.accountId ?? null; } // (a guest who signs in goes on as they are)
             // a quick race asked for from the Garage: drive the Garage's car (if on foot) into the Strip and start it
             const garageId = useGameStore.getState().garageCarId;
             if (garageId) lastGarageCarId = garageId;
@@ -1772,7 +1804,7 @@ export function VanillaThreeScene() {
                 const ownedIds = new Set(me.inventory.map(c => c.id));
                 Object.keys(carMeshes).forEach(carId => {
                     if (ownedIds.has(carId) || (carId === localDrivingCarId && carId === rentalId && runOn())) return; // (a server that started again does not know a guest's car: the race is driven to its end, and the card says what became of it)
-                    if (carId === localDrivingCarId && (carId === rentalId || visitor())) rentalGone(me.money); // a rental went back: the lobby
+                    if (carId === localDrivingCarId && (carId === rentalId && district === 'strip' || visitor())) rentalGone(me.money); // a rental went back: the lobby (whoever took it to the town stays there)
                     else if (carId === localDrivingCarId) {
                         // The car was sold/removed while we were driving it: step out (leaving the Strip and any event).
                         if (district === 'strip') exitStrip();

@@ -25,7 +25,7 @@ import { useLang, t } from '../i18n';
 import { TouchSticks } from './TouchSticks';
 import { MESSAGE_H, goalFoot, messageBox, messageFoot, messageType, oldSize, waitBox } from './hudLayout';
 import { shownHolds } from './optionRows';
-import { stillOwed } from './outbox';
+import { awaiting, stillOwed } from './outbox';
 import { OptionsPanel, useOptions } from './OptionsPanel';
 import { ChallengeButton, ChallengeSetup, QuickCountdown, StagingLine, WaitingRoom, useStaging } from '../strip/Challenge';
 import { QuickRace } from '../strip/QuickRace';
@@ -152,7 +152,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const banner = useDriveUi(s => s.banner);
   const results = useDriveUi(s => s.results);
   const reward = useDriveUi(s => s.reward);
-  const settling = useDriveUi(s => s.settling);
+  const settling = useDriveUi(s => s.settling), resultKey = useDriveUi(s => s.resultKey), settles = useGameStore(s => s.caps.runs);
   const paused = useDriveUi(s => s.paused);
   const session = useDriveUi(s => s.session);
   const eventLive = useDriveUi(s => s.eventLive), loading = useDriveUi(s => s.loading), warmup = useDriveUi(s => s.warmup);
@@ -352,8 +352,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
                   : <div className="flex flex-wrap gap-2 flex-1 [@media(max-height:480px)_and_(min-width:640px)]:min-w-[256px]">
-                      {/* not in a room: the room races again by itself, and Race again would do nothing there */}
-                      {district === 'strip' && driving && !netRace && !inRoom && returned === null && settling !== 'held' && <button onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'res.again')}</button>}
+                      {/* not in a room: the room races again by itself, and Race again would do nothing there. It rests in its place until the run is answered, so that nothing moves under a finger */}
+                      {district === 'strip' && driving && !netRace && !inRoom && returned === null && <button disabled={awaiting({ resultKey, reward, settling }, settles)} onClick={() => tap('again')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 py-2 font-cond font-extrabold uppercase italic text-market disabled:opacity-45 disabled:cursor-not-allowed">{t(lang, 'res.again')}</button>}
                       <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>
                       {results.practice && practice && <button onClick={() => tap('counter')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 px-2 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                     </div>}

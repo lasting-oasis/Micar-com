@@ -26,5 +26,9 @@ describe('the runs a device keeps', () => {
   it('a guest who signs in brings the better runs along', () => { const s = shelf(); keepRun(null, gp, run('a', 80), s); keepRun('u5', gp, run('a', 85), s); keepRun(null, drift, { r: 'a', p: 100 }, s); keepRun('u5', drift, { r: 'a', p: 900 }, s); adoptRuns(null, 'u5', s); expect(keptRun('u5', gp.id, 'a', s)!.t).toBe(80); expect(keptRun('u5', drift.id, 'a', s)!.p).toBe(900);
     expect(keptRuns(null, gp.id, s)).toEqual([]); adoptRuns(null, 'u6', s); expect(keptRuns('u6', gp.id, s)).toEqual([]); // moved: the next one to sign in here did not drive them
   });
+  it('a best driven with no connection, which the server never hears of, is still the one to beat once it has said its own again: for an account as for a guest', () => { // (what the results card says of such a run: res.noEntry)
+    const s = shelf(), old: KeptRun = { r: 'a', t: 90, sec: [30, 30, 30] };
+    for (const who of ['u7', null]) { keepRun(who, gp, run('a', 90), s); expect(keepRun(who, gp, run('a', 80), s)).toBe(true); const back = freshStrip(); if (who) back.bests = { [gp.id]: [old] }; expect(withDevice(back, who, EVENTS, s).bests![gp.id].map(b => b.t)).toEqual([80]); expect(keptRun(who, gp.id, 'a', s)).toEqual(run('a', 80)); }
+  });
   it('the menus see the device\'s runs and the account\'s, and no trace', () => { const s = shelf(); keepRun(null, gp, run('a', 80), s); const rec = freshStrip(), m = withDevice(rec, null, EVENTS, s); expect(m.bests![gp.id]).toEqual([{ r: 'a', t: 80, sec: [80 / 3, 80 / 3, 80 / 3] }]); expect(rec.bests).toBeUndefined(); expect(withDevice({ ...rec, bests: { [gp.id]: [{ r: 'a', t: 70 }] } }, null, EVENTS, s).bests![gp.id]).toEqual([{ r: 'a', t: 70 }]); });
 });

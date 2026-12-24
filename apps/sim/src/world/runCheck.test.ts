@@ -43,6 +43,18 @@ describe("a run followed by its poses", () => {
     const c = check('royal_gp'), L = eventDistance(ev('royal_gp')), at = drive(c, 'royal_gp', 50, { skip: s => s > L - 200 && s < L - 1, late: s => (s > L - 1 ? 12_000 : 40) });
     expect(Math.abs(c.home! - at)).toBeLessThan(40); expect(c.fits(at)).toBe(true); expect(c.whole(at)).toBe(false);
   });
+  it('a line that stands still for as long as eighteen seconds: the run is found again however far it has come, wherever that was', () => {
+    for (const id of ['royal_gp', 'ardennes_gp', 'harbour_gp', 'lagoons_sprint']) for (const still of [5, 9, 13, 18]) {
+      const L = eventDistance(ev(id)), lost: number[] = []; for (let from = 300; from + still * 55 < L - 50; from += 400) { const c = check(id), at = drive(c, id, 55, { side: 4, skip: s => s > from && s < from + still * 55 }); if (c.home === null || Math.abs(c.home - at) > 40) lost.push(from); else expect(c.whole(at)).toBe(false); }
+      expect(lost, `${id}, ${still} s`).toEqual([]);
+    }
+  });
+  it('but a car that is only off the road, its poses coming all the while, is not looked for further on: its run stands still, as it always did', () => {
+    const c = check('drylagoon_x'), r = routeFor('drylagoon_x'); drive(c, 'drylagoon_x', 50, { to: 530 }); const s = c.s, t0 = c.t; let t = t0; expect(s).toBeGreaterThan(513); // (the longest stretch without a checkpoint: 513 to 1026 m)
+    for (let k = 1; k <= 150; k++) { t = t0 + k * 66; const p = routePoint(r, s + k * 3); c.pose(t, p.x - p.tz * 60, p.z + p.tx * 60, t + 40); } // ten seconds through the fields beside it
+    const back = routePoint(r, s + 470); for (let k = 1; k <= 20; k++) c.pose(t + k * 66, back.x, back.z, t + k * 66 + 40);
+    expect(c.s).toBe(s); expect(c.home).toBeNull();
+  });
   it('further on than a car can drive in the time is not where it is', () => {
     const c = check('royal_gp'), r = routeFor('royal_gp'); drive(c, 'royal_gp', 50, { to: 1000 }); const s = c.s, p = routePoint(r, s + 300);
     c.pose(c.t + 2000, p.x, p.z, c.t + 2040); expect(c.s).toBe(s); // 300 m in two seconds

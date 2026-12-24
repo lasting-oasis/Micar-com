@@ -84,8 +84,7 @@ export function StripEntry() {
       });
       return;
     }
-    const session = loadSession();
-    if (session) { setBusy(true); connect({ mode: 'session', session }); }
+    if (loadSession()) { setBusy(true); connect({ mode: 'session' }); }
   }, [connect, loadCaps, setHoldCard]);
 
   const race = () => {

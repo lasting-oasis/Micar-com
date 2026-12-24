@@ -3,7 +3,7 @@ import type { Player } from '../types';
 import { freshStrip, pruneStrip } from './data';
 import type { EventEntry } from './payout';
 import { isRental } from './rental';
-import type { SettledRun } from './settle';
+import { setAside, stillAsked, type SettledRun } from './settle';
 import type { Visit } from './visits';
 import { isWorkOrder } from '../bay/order';
 
@@ -13,8 +13,8 @@ export const SESSION_TTL_MS = 30 * 86_400_000;
 
 export type Identity = { kind: 'google'; sub: string; email?: string } | { kind: 'email'; email: string };
 export type SavedPlayer = Pick<Player, 'name' | 'money' | 'octane' | 'stamps' | 'strip' | 'inventory' | 'orders'>;
-/** `runs`: the results already settled (settle.ts); `openRun`: the event it is in, and `visit`: the page it was last open on with the rental in hand there (visits.ts), so that a lost connection or a restart does not lose the run. */
-export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number; runs?: SettledRun[]; openRun?: EventEntry; visit?: Visit };
+/** `runs`: the results already settled, and `aside`: races whose results may still come though another was begun since (settle.ts); `openRun`: the event it is in, and `visit`: the page it was last open on with the rental in hand there (visits.ts), so that a lost connection or a restart does not lose the run. */
+export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number; runs?: SettledRun[]; aside?: EventEntry[]; openRun?: EventEntry; visit?: Visit };
 export type Jwk = { kid: string; n: string; e: string; [k: string]: unknown };
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url');
@@ -148,8 +148,14 @@ export function liveHolder(accountId: string, players: Record<string, Player>, e
   return Object.keys(players).find(id => id !== exceptId && players[id].accountId === accountId);
 }
 
-export function bootState<T extends { players: Record<string, unknown>; accounts?: Record<string, Account> }>(state: T): T {
-  return { ...state, players: {}, accounts: state.accounts ?? {} };
+/** A save as a server starts with it: nobody is connected, and of each account's runs only those a page can still ask for (whose race it is in is seen to when it joins: server.ts). */
+export function bootState<T extends { players: Record<string, unknown>; accounts?: Record<string, Account> }>(state: T, now = Date.now()): T {
+  const accounts = state.accounts ?? {};
+  for (const a of Object.values(accounts)) {
+    if (!a || typeof a !== 'object') continue; const runs = stillAsked(a.runs, now), aside = setAside(a.aside, [], now);
+    if (runs?.length) a.runs = runs; else delete a.runs; if (aside.length) a.aside = aside; else delete a.aside;
+  }
+  return { ...state, players: {}, accounts };
 }
 
 // --- Email sign-in rate limits: every send costs a real email ------------------

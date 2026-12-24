@@ -4,7 +4,7 @@ import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, getV, okey, pruneStrip, stag
 import { OUTRUN_ID, awardFor } from './prizes';
 import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
 import { rulesStamp } from './rules';
-import { TOO_EARLY } from './settle';
+import { TOO_EARLY, TOO_SOON } from './settle';
 import { routeFor } from './strip/district';
 import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
@@ -12,8 +12,8 @@ import { NOT_ELECTRIC, partFits, resolveVehicle } from './vehicle';
 import type { Car, Player } from '../types';
 
 export type FinishMsg = { eventId: string; pos: number; time: number | null; score: number; failed: boolean };
-/** `key`: the page's own name for the run (settle.ts); `car`, `style`: its car's name and style rating as it entered. */
-export type EventEntry = { eventId: string; startedAt: number; carId?: string; car?: string; key?: string; style?: number };
+/** `key`: the page's own name for the run (settle.ts); `car`, `style`: its car's name and style rating as it entered; `until`: when the next entry took its place (settle.ts setAside). */
+export type EventEntry = { eventId: string; startedAt: number; carId?: string; car?: string; key?: string; style?: number; until?: number };
 export type Reward = { cash: number; octane: number; rep: number; stamps: string[] };
 
 /** The fastest realistic average speed by event type, m/s: a quarter-mile drag (402 m) in no less than about
@@ -59,6 +59,7 @@ export function validateEnter(district: string | undefined, ev: EventDef, stage:
 
 /** A finish is paid against a live entry, after the countdown plus the race floor on the server's clock, with a run
  *  time no faster than the floor, and not sooner than PAID_COOLDOWN_MS after this socket's last paid event (lastPaidAt).
+ *  One set aside had only the time until the next entry: too little of that is none, as no waiting adds to it.
  *  A run without a finish pays nothing, so only its entry and its place are checked. */
 export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, now: number, lastPaidAt?: number): { ok: true; pos: number } | { ok: false; reason: string } {
   if (!entry) return { ok: false, reason: 'no live entry' };
@@ -71,9 +72,9 @@ export function validateFinish(entry: EventEntry | undefined, msg: FinishMsg, no
   if (!msg.failed) {
     const floor = raceFloor(ev);
     if (typeof msg.time !== 'number' || !Number.isFinite(msg.time) || msg.time < floor) return { ok: false, reason: 'impossible time' };
-    if ((now - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: TOO_EARLY };
+    if ((Math.min(now, entry.until ?? now) - entry.startedAt) / 1000 < COUNTDOWN_S + floor) return { ok: false, reason: entry.until === undefined ? TOO_EARLY : 'no live entry' };
     if (ev.type === 'drift' && !(msg.score >= 0 && msg.score <= scoreCap(ev))) return { ok: false, reason: 'impossible score' };
-    if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: 'too soon after the last paid event' };
+    if (lastPaidAt != null && now - lastPaidAt < PAID_COOLDOWN_MS) return { ok: false, reason: TOO_SOON };
   }
   return { ok: true, pos };
 }

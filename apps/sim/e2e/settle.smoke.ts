@@ -1,14 +1,14 @@
 // Smoke test for a paid run when the connection fails: a real page, and a server that this script starts, kills and starts
 // again in the same folder (so it needs none running, only the build):
 //   pnpm --filter @micar/sim build && pnpm --filter @micar/sim exec tsx e2e/settle.smoke.ts
-// A signed-in driver's quarter mile: the server dies in the middle of it. The results card says that the result is kept on
-// this device; once the server is back the same card shows the prize, the server's disk has one run, and the device has let go
-// of it. Then a run started with no server at all: the driver is told at the start and on the card that it is not paid or
-// saved, and it is not. Then a connection that drops, and a server that starts again, both back before the line: the race goes
-// on in the same car and is settled once. Last a guest's race that the server forgot in between: it is driven to its end, and
-// the card says what became of it; Restart in the middle of one leads to the lobby, not into a race that nobody would pay;
-// free practice, which asks nothing of the server, goes on through a restart to its card. And an account that is opened on
-// another device: the page that had it says so, and one button brings it back.
+// A signed-in driver's quarter mile with no server at all: they are told at the start and on the card that it is not paid, and
+// it is not; that a new best stays on this device, and it does. Then the server dies in the middle of one: the results card
+// says that the result is kept on this device, and Race again rests; once the server is back the same card shows the prize, the
+// server's disk has one run, and the device has let go of it. Then a connection that drops, and a server that starts again,
+// both back before the line: the race goes on in the same car and is settled once. Last a guest's race that the server forgot in
+// between: it is driven to its end, and the card says what became of it; Restart in the middle of one leads to the lobby, not
+// into a race that nobody would pay; free practice, which asks nothing of the server, goes on through a restart to its card. And
+// an account that is opened on another device: the page that had it says so, and one button brings it back.
 // PAGE_LANG=es: in Spanish. PORT: default 3390. ONLY=paid,guest,places: some of its three parts (the signed-in driver, the
 // guests, the other device), which need nothing from each other. Screenshots go to e2e/out/.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -30,7 +30,7 @@ const said = (key: string) => (ONLINE_STRINGS as Record<string, { en: string; es
 /** The one account on the server's disk: its money, its paid runs, and whether it is driving one. */
 const disk = () => {
   const a = Object.values(JSON.parse(readFileSync(path.join(dir, 'data/gameState.json'), 'utf8')).accounts)[0] as any;
-  return { money: a.player.money as number, runs: (a.runs ?? []).length as number, open: !!a.openRun };
+  return { id: a.id as string, money: a.player.money as number, runs: (a.runs ?? []).length as number, open: !!a.openRun };
 };
 
 let server: Server = await up(), code = 0;
@@ -54,6 +54,9 @@ try {
   const until = (js: string, ms = 90_000) => p.waitForFunction(js, undefined, { timeout: ms, polling: 50 });
   /** what this device keeps to send again */
   const held = () => p.evaluate(() => Object.keys(localStorage).filter(k => /run/i.test(k)).map(k => k + ' ' + localStorage.getItem(k)).join(' '));
+  /** whose bests over the quarter mile this device keeps: 'guest', or the account's id */
+  const bests = () => p.evaluate(() => Object.keys(localStorage).map(k => /^micar\.best\.v1\.(.+)\.royal_drag$/.exec(k)).filter(m => m && JSON.parse(localStorage.getItem(m[0])!)[0]?.t > 0).map(m => m![1]));
+  const again = () => p.getByRole('button', { name: DICT['res.again'][LANG], exact: true });
   /** The card as it stands, nothing scrolled: what it says of the run or the prize, and the way on, are on the screen, its title is not under the MiCar link. */
   const card = async (says: string) => {
     const r = await p.evaluate(t => { // (no function kept in a const here: tsx would wrap it in a helper the page does not have)
@@ -101,28 +104,28 @@ try {
     for (const end = Date.now() + 20_000; Date.now() < end;) { try { if (disk().money > 0) break; } catch { /* not saved yet */ } await p.waitForTimeout(200); }
     ok(disk().runs === 0, `signed in, with $${disk().money} and no run`);
 
-    // 1. the server dies in the middle of the race
+    // 1. a run started with no server, the circuit being here already (the first on this device: the best it leaves is its own)
+    const start = disk(); await rent(); await M('preload("monza")'); await p.waitForTimeout(1000); await server.kill(); await p.waitForTimeout(1500);
+    ok(await M<boolean>('startEvent("royal_drag")'), 'a run can be started with no server');
+    await shows(said('res.notPaid')); ok(true, `and it says at once: ${said('res.notPaid')}`); await shot('start');
+    await until("window.__micar.event()?.state === 'race'", 240_000); await home();
+    ok((await body()).includes(said('res.noEntry')), `and on the card: ${said('res.noEntry')}`); await card(said('res.noEntry')); await shot('noentry');
+    ok(!/royal_drag/.test(await held()), 'nothing is kept to be sent'); ok(await again().isEnabled(), 'there is nothing to wait for: Race again');
+    server = await up(); await p.waitForTimeout(6000);
+    const none = disk(); ok(none.runs === 0 && none.money === start.money, `the server is back: no run, and still $${none.money}`);
+    ok((await bests()).join() === none.id, "the new best is on this device, the account's"); await p.keyboard.press('Escape'); await until('!window.__micar.event()');
+
+    // 2. the server dies in the middle of the race
     await rent(); ok(await M<boolean>('startEvent("royal_drag")'), 'on the line'); await until("window.__micar.event()?.state === 'race'", 240_000); await p.waitForTimeout(1500);
     const before = disk(); ok(before.open, 'the server knows of the run'); await server.kill();
     await home(); await shows(said('res.held')); ok(true, `the card says: ${said('res.held')}`); await card(said('res.held'));
-    ok(/royal_drag/.test(await held()), 'the device keeps the result'); await shot('held');
+    ok(/royal_drag/.test(await held()), 'the device keeps the result'); ok(await again().isDisabled(), 'Race again is there, and rests while the result is on its way'); await shot('held');
 
-    // 2. it comes back
+    // 3. it comes back
     server = await up();
     await p.waitForFunction(t => !document.body.textContent?.includes(t) && /\+\$\d/.test(document.body.textContent ?? ''), said('res.held'), { timeout: 60_000 }); await p.waitForTimeout(1500);
     const paid = disk(); ok(paid.runs === 1 && !paid.open && paid.money > before.money, `the server is back and the run is paid: $${before.money} to $${paid.money}`);
     ok(!/royal_drag/.test(await held()), 'the device has let go of it'); ok(await M<number>('money()') === paid.money, 'the page shows the same money'); await card('+$'); await shot('paid');
-    await p.keyboard.press('Escape'); await until('!window.__micar.event()');
-
-    // 3. a run started with no server
-    await rent(); await p.waitForTimeout(1000); await server.kill(); await p.waitForTimeout(1500);
-    ok(await M<boolean>('startEvent("royal_drag")'), 'a run can be started with no server');
-    await shows(said('res.noEntry')); ok(true, `and it says at once: ${said('res.noEntry')}`); await shot('start');
-    await until("window.__micar.event()?.state === 'race'", 240_000); await home();
-    ok((await body()).includes(said('res.noEntry')), 'and again on the card'); await card(said('res.noEntry')); await shot('noentry');
-    ok(!/royal_drag/.test(await held()), 'nothing is kept to be sent');
-    server = await up(); await p.waitForTimeout(6000);
-    const last = disk(); ok(last.runs === 1 && last.money === paid.money, `the server is back: still one run and $${last.money}`);
     await p.keyboard.press('Escape'); await until('!window.__micar.event()');
 
     // 4. the connection drops for a moment; 5. the server starts again
@@ -131,17 +134,17 @@ try {
       const was = disk().money, car = await back('Settler', how, go); ok((await M<string[]>('cars()')).includes(car), 'the rental is still theirs');
       await home(); await until('window.__micar.cars().length === 0', 30_000); await p.waitForTimeout(1200);
       const now = disk(); ok(now.runs === n && !now.open && now.money >= was, `settled once, and the rental went back: ${now.runs} runs, $${was} to $${now.money}`);
-      const text = await body(); ok(!['res.held', 'res.late', 'res.noEntry', 'res.guestLost'].some(k => text.includes(said(k))), 'the card has nothing to regret'); ok(await M<number>('money()') === now.money, 'the page shows the same money');
+      const text = await body(); ok(!['res.held', 'res.late', 'res.noEntry', 'res.notPaid', 'res.notEntered', 'res.guestLost'].some(k => text.includes(said(k))), 'the card has nothing to regret'); ok(await M<number>('money()') === now.money, 'the page shows the same money');
       await shot('back' + n); await p.keyboard.press('Escape'); await until('!window.__micar.event()');
     }
   }
   if (part('guest')) {
     // 6. a guest is on no disk: a server that started again does not know their race. They drive it to its end, and the card says so
     await open('Guest'); await back('Guest', "a guest's server that started again", async () => { await server.kill(); server = await up(); });
-    await home(); await shows(said('res.guestLost')); ok(true, `the card says: ${said('res.guestLost')}`); await card(said('res.guestLost')); await shot('guest');
+    await home(); await shows(said('res.guestLost')); ok(true, `the card says: ${said('res.guestLost')}`); await card(said('res.guestLost')); ok((await bests()).join() === 'guest', "the new best is on this device, a guest's"); await shot('guest');
     await open('Again'); await back('Again', "another guest's server that started again", async () => { await server.kill(); server = await up(); });
     await p.keyboard.press('Escape'); await p.getByRole('button', { name: DICT['pause.restart'][LANG], exact: true }).click(); await until('window.__micar.lobby()', 20_000);
-    ok(!await M('event()') && !await M('drive()') && !(await body()).includes(said('res.noEntry')), 'Restart in a car the server no longer has: the lobby, and no race begun');
+    const text = await body(); ok(!await M('event()') && !await M('drive()') && !text.includes(said('res.noEntry')) && !text.includes(said('res.notPaid')), 'Restart in a car the server no longer has: the lobby, and no race begun');
     await open('Learner'); await back('Learner', 'practice, and a server that started again', async () => { await server.kill(); server = await up(); }, practise);
     await home(); const pays = DICT['practice.pays'][LANG].split('{cash}')[0]; await shows(pays); await until('!window.__micar.drive()', 20_000); await card(pays);
     ok(await p.getByRole('button', { name: DICT['res.again'][LANG], exact: true }).count() === 0, 'practice is driven to its card, which offers no second run in a car that is gone'); await shot('practice');

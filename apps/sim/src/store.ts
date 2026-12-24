@@ -21,14 +21,15 @@ import { applyPatch, type StatePatch } from './world/stateSync';
 // How a visitor joins: as a Strip guest, with a saved session token, or the original dealer/shop setup.
 export type ConnectOpts =
   | { mode: 'guest'; name: string; testerKey?: string } // testerKey: what the owner typed after their name ("Name#key")
-  | { mode: 'session'; session: string }
+  | { mode: 'session' } // on the sign-in kept on this device (loadSession)
   | { mode: 'dealer'; name: string; lotScale: 'Small' | 'Medium' | 'Large'; careerFocus?: 'dealership' | 'standalone'; shopSpecialty?: 'mechanic' | 'body' | 'dual' };
 export type AccountView = { id: string; identity: Identity; allowanceToday: boolean };
 /** `raceMax`: the biggest grid a host may pick (world/race.ts roomMaxFrom): four until the server says more. `runs`: it settles a
- *  paid run by its name and answers it (world/outbox.ts); `practice`: it lends cars to practise in. A server from before those
- *  has not got the words (a page can be newer than its server: one put back to an older version). */
-export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number; runs: boolean; practice: boolean };
-export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX, runs: false, practice: false };
+ *  paid run by its name and answers it (world/outbox.ts); `practice`: it lends cars to practise in; `entries`: it answers a race's
+ *  start and end too, and takes one said twice as one (world/entries.ts). A server from before those has not got the words (a page
+ *  can be newer than its server: one put back to an older version). */
+export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number; runs: boolean; practice: boolean; entries: boolean };
+export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX, runs: false, practice: false, entries: false };
 /** Whether an init is for another account than the one the store had (by id; no account on both sides is the same). */
 export const accountChanged = (before?: { id?: string } | null, after?: { id?: string } | null): boolean => (before?.id ?? null) !== (after?.id ?? null);
 /** Why the server refused something, in the visitor's language: by the code it sent when this page has words for it, else by its sentence (strings/server.ts). */
@@ -347,7 +348,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadCaps: async () => {
     try {
       const r = await fetch(`${apiBase()}/api/caps`);
-      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax, runs: !!c.runs, practice: !!c.practice } }); }
+      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax, runs: !!c.runs, practice: !!c.practice, entries: !!c.entries } }); }
     } catch { /* offline or no endpoint: guest only */ }
   },
   account: null,
@@ -387,7 +388,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   setDrivingFuel: (fuel) => set({ drivingFuel: fuel }),
   drivingSpeed: 0,
   consumeFuel: (carId, fuel) => {
-    const s = get().socket; if (s) s.emit('consume_fuel', { carId, fuel });
+    const s = get().socket; if (s?.connected) s.emit('consume_fuel', { carId, fuel }); // (told many times a minute, so only over a connection: socket.io would keep each one for the next)
     // The server stores it without sending a state update, so keep our copy of the tank in step
     // (in place: nothing on screen shows it, so there is nothing to re-render). A stale copy made
     // the 3D view take burnt fuel for a refuel and refill the tank on getting back in.
@@ -510,7 +511,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
       set(st => ({ strip: editStripCar(st.strip, carId, c => { c.cfg = withV(c.cfg, key, v); }) }));
   },
   setStripTune: (carId, tune) => {
-      const s = get().socket; if (s) s.emit('strip_tune', { carId, tune });
+      const s = get().socket; if (s?.connected) s.emit('strip_tune', { carId, tune });
       set(st => ({ strip: editStripCar(st.strip, carId, c => { c.tune = cloneJ(tune); }) }));
   },
   disconnect: () => {
@@ -532,20 +533,18 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const race = raceHandlers(socket);
     set({ joinRefused: null });
 
-    // A linked player who reconnects rejoins on the saved session, not as the guest the socket first joined as.
-    let viaSession = opts.mode === 'session', joins = 0;
+    // Whoever this page belongs to, the sign-in kept on this device decides how it joins, never what the page remembers: an account signed out in
+    // another window since is not come back to from this one, and where somebody else has signed in there, this is their page. `sent`: the sign-in it
+    // joined with; `had`: it was an account's page as it joined again.
+    let sent: string | null = null, had = false, joins = 0;
     // the tester key this connection joins with; dropped for good once the server has refused it
     let testerKey = opts.mode === 'guest' ? opts.testerKey : undefined;
     const emitJoin = () => {
-        const again = joins++ > 0, who = get().account, saved = again && who ? readSession() : null;
-        // a page opened on a saved session whose player has signed out since: a guest under the name they have, never that account again
-        const out = again && !who && opts.mode === 'session' ? get().gameState?.players[get().playerId ?? '']?.name ?? '' : null;
-        viaSession = !!saved || (opts.mode === 'session' && out === null);
-        const mine = { page: PAGE, proto: PROTO };
-        if (saved) socket.emit('join', { mode: 'session', session: saved, ...mine });
+        const again = joins++ > 0, mine = { page: PAGE, proto: PROTO }; had = again && !!get().account;
+        sent = had || (!again && opts.mode === 'session') ? readSession() : null;
+        if (sent) socket.emit('join', { mode: 'session', session: sent, ...mine });
         else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), ...mine });
-        else if (out !== null) socket.emit('join', { mode: 'guest', name: out, ...mine });
-        else if (opts.mode === 'session') socket.emit('join', { session: opts.session, ...mine });
+        else if (opts.mode === 'session') socket.emit('join', { mode: 'guest', name: get().gameState?.players[get().playerId ?? '']?.name ?? '', ...mine }); // signed out since: a guest under the name they have
         else {
             const { name, lotScale, careerFocus, shopSpecialty } = opts;
             console.log('CLIENT EMITTING JOIN:', { name, lotScale, careerFocus, shopSpecialty });
@@ -560,13 +559,15 @@ export const useGameStore = create<StoreState>((set, get) => ({
     }
     
     socket.on('init', (data) => {
-        // A session join that comes back without an account means the server fell back to a guest: the token is dead
-        if (viaSession && !data.account) writeSession(null);
+        // A session join that comes back without an account means the server fell back to a guest: the token is dead (and gone from here, unless another window has put a new one in its place)
+        if (sent && !data.account && readSession() === sent) writeSession(null);
         // a tester key is kept with its name only once the server has taken it
-        if (opts.mode === 'guest' && testerKey && !viaSession && data.state?.players?.[data.id]?.tester) writeTester({ name: opts.name, key: testerKey });
+        if (opts.mode === 'guest' && testerKey && !sent && data.state?.players?.[data.id]?.tester) writeTester({ name: opts.name, key: testerKey });
         // sign_out answers with a fresh guest init: the old token is spent
         // another account's bay state never carries over, even from a bay_result that arrived after a sign-out; a reconnect keeps it
-        if (accountChanged(get().account, data.account)) set({ bayTab: 'custom', orderPending: false, lastOrder: null });
+        if (accountChanged(get().account, data.account)) set({ garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null, ...(had && !data.account ? { driveNotice: t(getLang(), 'strip.signedOut') } : {}) });
+        if (had && accountChanged(get().account, data.account)) forgetRace(); // nor does the room they were in
+        had = false;
         set({ caps: data.caps ? { ...NO_CAPS, ...data.caps } : get().caps, account: data.account || null, linkPrompt: null, pendingLink: null });
         set({ gameState: data.state, playerId: data.id, timeOfDay: data.state.timeOfDay, chatMessages: data.state.chatLog || [], unreadChat: 0, ...mirrorStrip(data.state, data.id), playerPositions: {} });
         if (data.moved) set({ goodNotice: t(getLang(), 'strip.moved') }); // its driver opened the mail link elsewhere while this page slept
@@ -593,9 +594,10 @@ export const useGameStore = create<StoreState>((set, get) => ({
     socket.on('account_linked', (d: { account: AccountView; session?: string; replaced?: boolean }) => {
         if (typeof d?.session === 'string') writeSession(d.session);
         // signed in (maybe by a link opened in another tab): the entry card, if held for the email, gives way to the world
+        const guest = !get().account; // (a day's allowance is answered with the same word)
         set({ account: d.account, linkPrompt: null, pendingLink: null, holdCard: false, linkSent: false, linkChoice: null });
         race.onLinked(d);
-        if (d.account?.id) adoptRuns(null, d.account.id); // what this device keeps of a guest's best runs goes with them
+        if (guest && d.account?.id) adoptRuns(null, d.account.id); // what this device keeps of a guest's best runs goes with them
     });
     // the prompt shows in the world (the entry card gives way); a link clicked in another tab comes with its token, for Confirm
     socket.on('account_replace_prompt', (d: { money: number; magic?: string }) => set({ linkPrompt: { money: d?.money ?? 0 }, driveNotice: null, holdCard: false,

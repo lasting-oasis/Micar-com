@@ -45,6 +45,11 @@ describe('takeUp', () => {
   it('a race too old to go on has ended, and its rental with it', () => {
     const { car, p } = at(); expect(takeUp(p, { page: key(1), at: T, car }, { eventId: 'royal_drag', startedAt: T - 1000, carId: car.id, key: key(1) }, T + ENTRY_TTL_MS)).toBeUndefined(); expect(p.inventory).toEqual([]);
   });
+  it('a race too old to go on in another car, of an earlier visit, takes nothing with it: not a rental nobody has raced, nor a practice car', () => {
+    const old = { eventId: 'royal_drag', startedAt: T - ENTRY_TTL_MS - 60_000, carId: 'rental-of-an-earlier-day', key: key(1) }, { car, p } = at();
+    expect(takeUp(p, { page: key(1), at: T, car }, old, T)).toBeUndefined(); expect(heldRental(p)?.id).toBe(car.id);
+    const practice = lendPractice(guestPlayer('x', 'X', T), 'civet', T), q = guestPlayer('y', 'Y', T); takeUp(q, { page: key(1), at: T, car: practice }, old, T); expect(q.inventory).toHaveLength(1);
+  });
   it('no race without its car, and no car twice', () => {
     const { car, p } = at(), run = { eventId: 'royal_drag', startedAt: T, carId: 'another', key: key(1) }; expect(takeUp(p, { page: key(1), at: T }, run, T)).toBeUndefined();
     p.inventory.push(car); takeUp(p, { page: key(1), at: T, car }, undefined, T); expect(p.inventory).toHaveLength(1);
@@ -60,6 +65,9 @@ describe('leftUnraced', () => {
   it('is what the rental cost, if no race was begun in it', () => {
     const car = rent(ana, 'civet', T); expect(leftUnraced(left(car), undefined)).toBe(300); expect(leftUnraced(left(car), { eventId: 'royal_drag', startedAt: T, carId: 'another' })).toBe(300);
     expect(leftUnraced(left(car), { eventId: 'royal_drag', startedAt: T, carId: car.id })).toBe(0);
+  });
+  it('is nothing for one that was raced, though no race of it is open: an outrun, or a race begun again', () => {
+    const car = rent(ana, 'civet', T); expect(leftUnraced({ ...left(car), raced: true }, undefined)).toBe(0);
   });
   it('is nothing for a car that cost nothing, or none', () => {
     expect(leftUnraced(left(lendPractice(guestPlayer('b', 'Bo', T), 'brute', T)), undefined)).toBe(0); expect(leftUnraced(left(lend(guestPlayer('c', 'Cy', T), 'brute', '#fff', T)), undefined)).toBe(0);

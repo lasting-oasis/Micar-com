@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
 import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
 import { lend } from './rental';
-import { onRecord, withRun, type SettledRun } from './settle';
+import { HOLD_MS, onRecord, withRun, type SettledRun } from './settle';
 const S = 'test-secret';
 const guest = (money = 1350) => ({ id: 's1', name: 'Pool', money, octane: 40, stamps: ['strip:first-win'], strip: { rep: 150, cars: {}, wins: { dr1: 1 }, best: { dr1: 9.8 } }, inventory: [{ id: 'rental-1', rental: true }, { id: 'own-1' }] } as any);
 describe("an account's settled runs", () => {
@@ -92,6 +92,11 @@ describe('linking and the allowance', () => {
     const st = bootState({ players: { a: 1 }, accounts: { x: { id: 'x' } as any } });
     expect(st.players).toEqual({}); expect(Object.keys(st.accounts)).toEqual(['x']);
     expect(bootState({ players: {} } as any).accounts).toEqual({});
+  });
+  it('lets go of the runs that no page can ask for any more, of each account; the race it was in is settled when it comes back', () => {
+    const T = 1_800_000_000_000, row = (key: string, at: number) => ({ key, at }), entry = (key: string, startedAt: number) => ({ key, startedAt, eventId: 'royal_drag', until: startedAt + 1 }), long = T - HOLD_MS - 1;
+    const st = bootState({ players: {}, accounts: { x: { id: 'x', runs: [row('old', long), row('new', T - 1000)], aside: [entry('old', long), entry('new', T - 1000)], openRun: entry('open', long) }, y: { id: 'y', runs: [row('old', long)], aside: [entry('old', long)] }, z: { id: 'z' }, junk: null } as any }, T).accounts as any;
+    expect(st.x.runs.map((r: any) => r.key)).toEqual(['new']); expect(st.x.aside.map((r: any) => r.key)).toEqual(['new']); expect(st.x.openRun.key).toBe('open'); expect(st.y).toEqual({ id: 'y' }); expect(st.z).toEqual({ id: 'z' }); expect(st.junk).toBeNull();
   });
 });
 

@@ -8,13 +8,13 @@ import path from 'node:path';
 import { GameState, Car, Player, FractionalVehicle, FUEL_PRICE_PER_UNIT } from './src/types.js';
 import { EVENTS, carState, freshStrip, getV, isOwned, okey, stageOf, visualRating, withV, type PartValue } from './src/world/data.js';
 import { raceCapS, readFinish } from './src/world/raceResult.js';
-import { applyPayout, runOf, clampTune, ensureStrip, eventDistance, outrunEvent, partPrice, refundUnfit, unfitFor, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, type EventEntry } from './src/world/payout.js';
+import { applyPayout, runOf, clampTune, ensureStrip, eventDistance, outrunEvent, partPrice, refundUnfit, unfitFor, validateEnter, validateFinish, validateOutrun, ENTRY_TTL_MS, OUTRUN_ID, type EventEntry } from './src/world/payout.js';
 import { MECHANIC_LIB, BODY_LIB } from './src/constants.js';
 import { CAR_CATALOG } from './src/carCatalog.js';
 import { DOORS, applyOrder, isOrderLine, quoteOrder, type OrderCtx, type WorkOrder } from './src/bay/order.js';
 import { explainCondition } from './src/bay/faults.js';
 import { guarded, handlerErrorLog } from './src/world/safeHandler.js';
-import { TOO_EARLY, isRunKey, lastPaid, onRecord, rewardOf, withRun, type SettledRun } from './src/world/settle.js';
+import { TOO_EARLY, askAgain, isRunKey, lastPaid, onRecord, rewardOf, setAside, withRun, type SettledRun } from './src/world/settle.js';
 import { leftUnraced, takeUp, Visits, type Visit } from './src/world/visits.js';
 import { RunCheck } from './src/world/runCheck.js';
 import { gridPlace } from './src/world/strip/grid.js';
@@ -135,6 +135,8 @@ setInterval(saveGameState, 15000);
 const activeEvents = new Map<string, EventEntry>();
 // The car each socket last drove (from sync_car_pos): its stored build gives the style bonus.
 const drivenCar = new Map<string, string>();
+// The rental each socket has begun a race or an outrun in: its price is spent, however that ends (visits.ts leftUnraced).
+const racedIn = new Map<string, string>();
 // When each socket last had an outrun paid, or entered the Strip: outruns are paid at most every OUTRUN_MIN_MS.
 const lastOutrunAt = new Map<string, number>();
 // Where each socket is inside the Strip (world units of the Strip's own scene), while it is there. The
@@ -145,7 +147,7 @@ const lastPaidAt = new Map<string, number>();
 /** A socket's player was replaced (a re-join, a sign-out, a superseded session): nothing of the old run's live state stays. */
 function resetSocketState(socketId: string) {
     leaveRace(socketId); // first: the lent car goes back while the old player record is still the socket's
-    for (const m of [activeEvents, drivenCar, stripPositions, lastOutrunAt, lastPaidAt, guestRuns] as Map<string, unknown>[]) m.delete(socketId);
+    for (const m of [activeEvents, drivenCar, racedIn, stripPositions, lastOutrunAt, lastPaidAt, guestRuns, guestAside] as Map<string, unknown>[]) m.delete(socketId);
 }
 
 // --- Challenge races -----------------------------------------------------------
@@ -297,6 +299,7 @@ const CAPS = {
     magic: !!(process.env.RESEND_API_KEY && process.env.MAGIC_SECRET && process.env.MAGIC_FROM),
     raceMax: ROOM_MAX, // the biggest grid a host may pick (RACE_ROOM_MAX; four unless the owner raises it)
     runs: true, practice: true, // a paid run is settled by its name and answered (finish_event), and there are cars to practise in: what a page asks before it counts on them (store.ts Caps)
+    entries: true, // an entry and a quit are answered, and the same one said again is one (enter_event)
 };
 // Tester mode (src/world/tester.ts): off unless TESTER_KEY is set to 8-128 characters. The key is compared, never
 // sent, stored or logged; misses are rationed per address and overall (src/world/testerKey.ts).
@@ -351,8 +354,8 @@ const pageOf = new Map<string, string>(), visits = new Visits();
 function visitOf(player: Player): Visit | undefined {
     const id = player.id, page = pageOf.get(id); if (!page) return undefined;
     const car = player.inventory.find(c => isRental(c) && !c.loan), at = Date.now();
-    return { page, at, ...(car ? { car: structuredClone(car) } : {}), driven: drivenCar.get(id), outrunAt: lastOutrunAt.get(id), paidAt: lastPaidAt.get(id),
-        ...(player.guest ? { guest: { rec: saveRecord(player), runs: guestRuns.get(id), run: activeEvents.get(id), tester: player.tester } } : {}) };
+    return { page, at, ...(car ? { car: structuredClone(car), ...(racedIn.get(id) === car.id ? { raced: true } : {}) } : {}), driven: drivenCar.get(id), outrunAt: lastOutrunAt.get(id), paidAt: lastPaidAt.get(id),
+        ...(player.guest ? { guest: { rec: saveRecord(player), runs: guestRuns.get(id), run: activeEvents.get(id), aside: guestAside.get(id), tester: player.tester } } : {}) };
 }
 /** A visitor's connection is gone, or a newer one of the same page (or the same account) takes its place: what they have is kept, and their socket is nobody's. */
 function letGo(socketId: string) {
@@ -363,11 +366,26 @@ function letGo(socketId: string) {
     delete gameState.activeWalkIns?.[socketId]; // a dealer's walk-ins go with them
     if (gameState.hostId === socketId) gameState.hostId = pickHost(gameState.players); // a dealer, never a visitor
 }
-/** The runs settled for each guest (settle.ts): an account's are on the account, saved with its money. */
-const guestRuns = new Map<string, SettledRun[]>();
+/** The runs settled for each guest, and the races set aside for the next one (settle.ts): an account's are on the account, saved with its money. */
+const guestRuns = new Map<string, SettledRun[]>(), guestAside = new Map<string, EventEntry[]>();
 const runsOf = (socketId: string, player: Player) => accountOf(player)?.runs ?? guestRuns.get(socketId);
 /** The run an account is in, kept with it: a lost connection or a restart does not lose it. */
 const holdRun = (player: Player, run: EventEntry | undefined) => { const a = accountOf(player); if (!a) return; if (run?.key) a.openRun = run; else delete a.openRun; };
+const asideOf = (socketId: string, player: Player): EventEntry[] => accountOf(player)?.aside ?? guestAside.get(socketId) ?? [];
+function keepAside(socketId: string, player: Player, aside: EventEntry[]) {
+    const a = accountOf(player); if (!a) { if (aside.length) guestAside.set(socketId, aside); else guestAside.delete(socketId); return; }
+    if (aside.length) a.aside = aside; else delete a.aside;
+}
+/** The race of this name that is still open: the one this connection is in, the one its account is in, or one set aside. */
+const openEntry = (socketId: string, player: Player, key: string): EventEntry | undefined => [activeEvents.get(socketId), accountOf(player)?.openRun, ...asideOf(socketId, player)].find(e => e?.key === key);
+/** A race is over, paid or not: nothing is paid for it from here on. */
+function closeRun(socketId: string, player: Player, run: EventEntry) {
+    if (activeEvents.get(socketId) === run) activeEvents.delete(socketId);
+    if (accountOf(player)?.openRun?.key === run.key) holdRun(player, undefined);
+    if (run.key) keepAside(socketId, player, asideOf(socketId, player).filter(e => e.key !== run.key));
+}
+/** The race an account was in when it was last here is too old to be settled (its rental is seen to first: takeUp, leftUnraced). */
+const dropOld = (account: Account) => { if (account.openRun && Date.now() - account.openRun.startedAt > ENTRY_TTL_MS) delete account.openRun; };
 
 function pruneUsedMagic(now: number) {
     for (const [t, until] of usedMagicUntil) if (until < now) { usedMagicUntil.delete(t); usedMagic.delete(t); }
@@ -434,12 +452,13 @@ async function sendMagicEmail(email: string, origin: string): Promise<boolean> {
     }
 }
 
-/** An event entry closed: hand back the rental it was driven in, if any. True when one went back. */
-function endEvent(socketId: string, carId: string | undefined): boolean {
+/** An event entry closed: hand back the rental it was driven in, if any. True when one went back, and then the save knows it at once
+ *  (`save`: unless the caller saves), or a server that starts again would put it back in its driver's hands. */
+function endEvent(socketId: string, carId: string | undefined, save = true): boolean {
     const player = gameState.players[socketId];
     if (!player) return false;
     const { returned } = closeEvent(player, carId);
-    if (returned) drivenCar.delete(socketId);
+    if (returned) { drivenCar.delete(socketId); if (save) void persistAccount(player); }
     return !!returned;
 }
 
@@ -449,7 +468,7 @@ setInterval(() => {
     let changed = false;
     for (const [sid, e] of activeEvents) {
         if (now - e.startedAt <= ENTRY_TTL_MS) continue;
-        activeEvents.delete(sid);
+        const player = gameState.players[sid]; if (player) closeRun(sid, player, e); else activeEvents.delete(sid);
         if (endEvent(sid, e.carId)) changed = true;
     }
     if (changed) broadcastState(io, gameState);
@@ -1249,7 +1268,9 @@ io.on('connection', (socket) => {
           const run = takeUp(p, structuredClone(back), account ? account.openRun : back.guest?.run, now);
           if (run) activeEvents.set(socket.id, run);
           if (back.driven && p.inventory.some(c => c.id === back.driven)) drivenCar.set(socket.id, back.driven);
+          if (back.raced && back.car) racedIn.set(socket.id, back.car.id);
           if (back.guest?.runs) guestRuns.set(socket.id, back.guest.runs);
+          if (back.guest?.aside) guestAside.set(socket.id, back.guest.aside);
           if (back.paidAt) lastPaidAt.set(socket.id, back.paidAt);
       }
       socket.emit('init', { id: socket.id, state: initState(socket.id), caps: CAPS, ...(account ? { account: accountView(account) } : {}), ...(back?.moved ? { moved: true } : {}) });
@@ -1309,6 +1330,7 @@ io.on('connection', (socket) => {
           const back = !page ? undefined : account ? (account.visit?.page === page ? account.visit : undefined) : visits.take(page, Date.now());
           if (account && !back) { account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit; } // (once: the visit it is paid for goes with it)
           const p = spawnVisitor(name, account, tester, back);
+          if (account) dropOld(account);
           if (lost) deny('Your saved account was not found on this server');
           console.log('--- VISITOR JOIN ---', { account: !!account, tester });
           pushChat(io, { id: `${Date.now()}-j`, playerId: '', name: 'System', text: `${p.name} entered the world`, ts: Date.now(), system: true });
@@ -1452,8 +1474,7 @@ io.on('connection', (socket) => {
       if (district === 'strip' && prev?.district !== 'strip') lastOutrunAt.set(socket.id, Date.now()); // entering the Strip starts the outrun clock
       if (district !== 'strip' && prev?.district === 'strip') { // leaving the Strip abandons any event
           const e = activeEvents.get(socket.id);
-          activeEvents.delete(socket.id); if (e) holdRun(player, undefined);
-          if (e && endEvent(socket.id, e.carId)) broadcastState(io, gameState);
+          if (e) { closeRun(socket.id, player, e); if (endEvent(socket.id, e.carId)) broadcastState(io, gameState); }
       }
       if (district === 'strip') {
           if (!samePos(stripPositions.get(socket.id), clean)) positionsDirty = true;
@@ -1504,38 +1525,44 @@ io.on('connection', (socket) => {
   const carInHand = (player: Player): Car | undefined => { const id = drivenCar.get(socket.id); return id === undefined ? undefined : player.inventory.find(c => c?.id === id); };
   const ownsCar = (player: Player, carId: unknown): carId is string => typeof carId === 'string' && player.inventory.some(c => c.id === carId);
 
-  socket.on('enter_event', ({ eventId, key } = {} as any) => {
-      const player = gameState.players[socket.id];
-      if (!player) return;
-      if (heldLoan(player)) { deny('Finish the challenge first.'); return; } // a lent car never earns: no paid event in it
-      const ev = EVENTS.find(e => e.id === eventId);
-      if (!ev) return; // an entry already open stays open: only its finish, a quit or the TTL ends it, and returns its car
-      const ok = validateEnter(player.worldPosition?.district, ev, stageOf(stripOf(player).rep));
-      if (!ok.ok) { deny(ok.reason === 'not in the Strip' ? 'Events are raced inside the Strip.' : ok.reason); return; }
+  // Answered, for a page that asks (`ack`), once it is on the disk: one that has no answer says it again on its next connection (world/entries.ts), as a line can
+  // take the only word of a race with it. The same name again is the same entry, its clock and its car as they were.
+  socket.on('enter_event', (msg: any, ack?: unknown) => {
+      const { eventId, key } = (msg && typeof msg === 'object' ? msg : {}) as any, named = isRunKey(key) ? key : undefined;
+      const player = gameState.players[socket.id], answer = (ok: boolean) => { if (typeof ack === 'function') ack({ ok }); }, saved = () => { void persistAccount(player).then(on => { if (on) answer(true); }); };
+      if (!player) return; // (from before the join, which it is said again after)
+      if (named && (onRecord(runsOf(socket.id, player), named) || openEntry(socket.id, player, named))) { saved(); return; }
       const car = carInHand(player);
-      if (!car || heldPractice(player)) { deny('Rent a car to race for a prize.'); return; } // no car, or one lent to practise in: no paid entry
+      // an outrun has begun, which is nothing to pay or to open: a rental has been raced by it, however it ends
+      if (eventId === OUTRUN_ID) { if (car && isRental(car) && !car.practice && !car.loan) { racedIn.set(socket.id, car.id); void persistAccount(player); } answer(!!car); return; }
+      if (heldLoan(player)) { deny('Finish the challenge first.'); answer(false); return; } // a lent car never earns: no paid event in it
+      const ev = EVENTS.find(e => e.id === eventId);
+      if (!ev) { answer(false); return; } // an entry already open stays open: only its finish, a quit or the TTL ends it, and returns its car
+      const ok = validateEnter(player.worldPosition?.district, ev, stageOf(stripOf(player).rep));
+      if (!ok.ok) { deny(ok.reason === 'not in the Strip' ? 'Events are raced inside the Strip.' : ok.reason); answer(false); return; }
+      if (!car || heldPractice(player)) { deny('Rent a car to race for a prize.'); answer(false); return; } // no car, or one lent to practise in: no paid entry
       // the car, and its style, are locked for the bonus: a rental does not outlive the connection, the run does
-      const cfg = stripOf(player).cars[car.id]?.cfg;
-      const run: EventEntry = { eventId: ev.id, startedAt: Date.now(), carId: car.id, car: car.make + ' ' + car.model, style: cfg ? visualRating(cfg) : 0, ...(isRunKey(key) && !onRecord(runsOf(socket.id, player), key) ? { key } : {}) };
-      activeEvents.set(socket.id, run); holdRun(player, run); void persistAccount(player);
+      const cfg = stripOf(player).cars[car.id]?.cfg, now = Date.now();
+      const run: EventEntry = { eventId: ev.id, startedAt: now, carId: car.id, car: car.make + ' ' + car.model, style: cfg ? visualRating(cfg) : 0, ...(named ? { key: named } : {}) };
+      keepAside(socket.id, player, setAside(asideOf(socket.id, player), [activeEvents.get(socket.id), accountOf(player)?.openRun], now)); // the race before it: its result may still be on the way, from here or from another device
+      activeEvents.set(socket.id, run); holdRun(player, run); if (isRental(car)) racedIn.set(socket.id, car.id); saved();
   });
 
   // A run is settled once. The page names it with a key and asks again until it is answered (world/outbox.ts): the answer
   // goes out when the money and the record of it are both on the disk, and a key on record is answered with what it paid.
-  // One that is too early by this clock (settle.ts) is not closed: the page asks again when more of its time has passed.
+  // One that is too early by this clock, or too soon after the last prize (settle.ts), is not closed: the page asks again when more time has passed.
   socket.on('finish_event', async (msg: any, ack?: unknown) => {
       const player = gameState.players[socket.id], answer = (a: object) => { if (typeof ack === 'function') ack(a); };
       if (!player || !msg || typeof msg !== 'object') return;
       const key = isRunKey(msg.key) ? msg.key as string : undefined, had = onRecord(runsOf(socket.id, player), key);
       if (had) { answer({ ok: true, again: true, reward: rewardOf(had), saved: !accountOf(player) || savedFrom > had.at || await saveGameState() }); return; } // (a guest's is in no save; one on the disk already needs no new one)
-      const live = activeEvents.get(socket.id), mine = key === undefined || live?.key === key, held = accountOf(player)?.openRun;
-      const entry = mine ? live : held?.key === key ? held : undefined; // another run's result: that run's own entry, never the live one
+      const live = activeEvents.get(socket.id), mine = key === undefined || live?.key === key;
+      const entry = mine ? live : openEntry(socket.id, player, key); // another run's result: that run's own entry, never the live one
       const now = Date.now(), entered = EVENTS.find(e => e.id === entry?.eventId), last = Math.max(lastPaidAt.get(socket.id) ?? 0, lastPaid(accountOf(player)?.runs)) || undefined;
       const run = readFinish(msg, entered ? raceCapS(eventDistance(entered)) : Infinity); // one contract for old pages and new (raceResult.ts)
       const v = validateFinish(entry, run, now, last);
-      if (key && !v.ok && v.reason === TOO_EARLY) { answer({ ok: false, why: v.reason }); return; }
-      if (mine) activeEvents.delete(socket.id); // an entry is answered once, paid or refused
-      if (entry && accountOf(player)?.openRun?.key === entry.key) holdRun(player, undefined);
+      if (key && !v.ok && askAgain(v.reason)) { answer({ ok: false, why: TOO_EARLY }); return; }
+      if (entry) closeRun(socket.id, player, entry); // an entry is answered once, paid or refused
       if (!v.ok) {
           console.log('finish_event refused:', socket.id, v.reason);
           if (mine) deny('That run could not be verified, so it paid nothing.');
@@ -1551,7 +1578,7 @@ io.on('connection', (socket) => {
           const runs = withRun(runsOf(socket.id, player), { key, ev: ev.id, at: now, outcome: run.outcome, pos: v.pos, time: run.time, score: run.score, rules, ...r });
           const a = accountOf(player); if (a) a.runs = runs; else guestRuns.set(socket.id, runs);
       }
-      if (mine) endEvent(socket.id, entry!.carId);
+      if (mine) endEvent(socket.id, entry!.carId, false); // (one that is not this connection's race keeps its hands off the car that may be in the next)
       const saved = persistAccount(player);
       if (mine) socket.emit('event_result', r); // the card shows it at once
       broadcastState(io, gameState);
@@ -1560,14 +1587,17 @@ io.on('connection', (socket) => {
 
   // A live event abandoned without results (R, leaving the Strip): drop the entry, pay nothing.
   // A restart (restart: true) clears the entry but keeps the rental for the enter_event that follows.
-  socket.on('quit_event', ({ eventId, restart } = {} as any) => {
-      const player = gameState.players[socket.id];
-      const e = activeEvents.get(socket.id);
-      if (player && e && e.eventId === eventId) {
-          activeEvents.delete(socket.id); holdRun(player, undefined);
-          const { returned } = quitEvent(player, e.carId, restart === true);
+  // By its name when the page gives one: said again on the next connection, it closes that race and no other, and one that is not open here changes nothing.
+  socket.on('quit_event', (msg: any, ack?: unknown) => {
+      const { eventId, key, restart } = (msg && typeof msg === 'object' ? msg : {}) as any, player = gameState.players[socket.id];
+      if (!player) return;
+      const live = activeEvents.get(socket.id), run = isRunKey(key) ? openEntry(socket.id, player, key) : live?.eventId === eventId ? live : undefined;
+      if (run) {
+          closeRun(socket.id, player, run);
+          const { returned } = quitEvent(player, run.carId, restart === true || (live !== run && live?.carId === run.carId)); // (its rental is in the next race already)
           if (returned) { drivenCar.delete(socket.id); broadcastState(io, gameState); }
       }
+      void (run ? persistAccount(player) : Promise.resolve(true)).then(on => { if (on && typeof ack === 'function') ack({ ok: true }); });
   });
 
   const liveEntry = (now: number) => { const e = activeEvents.get(socket.id); return !!e && now - e.startedAt <= ENTRY_TTL_MS; };
@@ -1700,7 +1730,7 @@ io.on('connection', (socket) => {
   socket.on('practice_return', () => {
       const player = gameState.players[socket.id];
       if (!player || !returnPractice(player)) return;
-      drivenCar.delete(socket.id);
+      drivenCar.delete(socket.id); void persistAccount(player); // (as endEvent)
       broadcastState(io, gameState);
   });
 
@@ -1978,17 +2008,16 @@ io.on('connection', (socket) => {
       }
       const { account, replaced } = linkGuest(gameState.accounts, identity, player, Date.now());
       if (replaced) { // the guest's run (and any rental it held) is set aside for the saved one
-          account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit;
+          account.player.money += leftUnraced(account.visit, account.openRun); delete account.visit; dropOld(account);
           leaveRace(targetId); // and its place in a challenge room: the saved player was never in it
           applyRecord(player, structuredClone(account.player));
           explainAll(player);
-          drivenCar.delete(targetId);
-          activeEvents.delete(targetId);
+          for (const m of [drivenCar, activeEvents, racedIn] as Map<string, unknown>[]) m.delete(targetId);
       }
       player.accountId = account.id;
       player.guest = false;
-      if (!replaced) { const runs = guestRuns.get(targetId), live = activeEvents.get(targetId); if (runs) account.runs = runs; if (live) holdRun(player, live); } // the guest's results, and the race they are in, are the account's now
-      guestRuns.delete(targetId);
+      if (!replaced) { const runs = guestRuns.get(targetId), aside = guestAside.get(targetId), live = activeEvents.get(targetId); if (runs) account.runs = runs; if (aside) account.aside = aside; if (live) holdRun(player, live); } // the guest's results, and the races they are in, are the account's now
+      guestRuns.delete(targetId); guestAside.delete(targetId);
       settleParts(player, target);
       if (identity.kind === 'email') linkRequests.delete(identity.email);
       persistAccount(player);
