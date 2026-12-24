@@ -13,12 +13,12 @@ import { axlesOf, standOn } from '../surface';
 
 export const H = 1 / 120, STOCK: Params = carParams(FLEET_SPECS.ronin, STOCK_CFG.perf, TUNE_DEF);
 
-/** The hardest second of cornering this car has in it at about each speed (m/s²): round a circle with the steering wound on slowly, and turning in hard off the brakes. */
+/** The hardest second of cornering this car has in it at about each speed (m/s²): round a circle with the steering wound on slowly, and turning in hard off the brakes, on the gas or rolling (which is how a car gets most out of a hairpin). */
 export function envelope(P: Params): (v: number) => number {
   const best = new Map<number, number>(), put = (v: number, a: number) => { const k = Math.round(v / 2.5) * 2.5; best.set(k, Math.max(best.get(k) ?? 0, a / (P.mu * (9.81 + P.downK * v * v / P.mass)))); };
   const run = (v: number, secs: number, input: (t: number, u: number) => Partial<typeof NO_INPUT>) => { const V = makeVehicle(P), w = new Float64Array(120); V.u = V.vz = v; V.gear = v > 45 ? 5 : v > 30 ? 4 : v > 17 ? 3 : 2; let sum = 0, px = 0, pz = v; for (let i = 0; i < secs * 120; i++) { stepVehicle(V, { ...NO_INPUT, ...input(i * H, V.u) }, H, false); const hv = Math.hypot(V.vx, V.vz) || 1, a = Math.abs((V.vx - px) * V.vz - (V.vz - pz) * V.vx) * 120 / hv; px = V.vx; pz = V.vz; sum += a - w[i % 120]; w[i % 120] = a; if (i >= 119 && hv > 7) put(hv, sum / 120); } };
   for (let v = 7.5; v <= 57.5; v += 2.5) run(v, 15, (t, u) => ({ steer: Math.min(1, t / 14), fwd: Math.max(0, Math.min(1, (v - u) * .8 + .15)) }));
-  for (const v of [9, 11, 13, 15, 17, 20, 23, 26, 30, 35, 40, 45, 50, 55, 60]) for (const back of [0, .3, 1]) for (const steer of [.5, .8, 1]) run(v, 3, t => ({ steer: Math.min(steer, t * 4), back: t < .5 ? back : 0, fwd: t > .5 ? .35 : 0 }));
+  for (const v of [9, 11, 13, 15, 17, 20, 23, 26, 30, 35, 40, 45, 50, 55, 60]) for (const back of [0, .3, 1]) for (const steer of [.5, .8, 1]) for (const gas of [0, .35]) run(v, 3, t => ({ steer: Math.min(steer, t * 4), back: t < .5 ? back : 0, fwd: t > .5 ? gas : 0 }));
   return v => { const q = Math.min(55, Math.max(7.5, v)) / 2.5, i = Math.floor(q), t = q - i, at = (j: number) => Math.max(...[j - 1, j, j + 1].map(k => best.get(k * 2.5) ?? 0)); return (at(i) + (at(i + 1) - at(i)) * t) * P.mu * (9.81 + P.downK * v * v / P.mass); };
 }
 export type Seat = { stage: number; s0: number; o: number; P?: Params };
