@@ -212,7 +212,7 @@
     },
     {
       "key": "gearRatios",
-      "numbers": [4.41, 2.81, 1.95, 1.51, 1.27, 1.00, 0.79, 0.65],
+      "numbers": [4.41, 2.81, 1.95, 1.51, 1.27, 1.0, 0.79, 0.65],
       "publisher": "Auto123",
       "url": "https://www.auto123.com/en/specs/toyota/tacoma/toyota-tacoma-2024-4x4-double-cab-auto-448683/",
       "sourceKind": "reference",
@@ -377,7 +377,9 @@
       "publisher": "Car and Driver",
       "url": "https://autos.yahoo.com/tested-2024-toyota-tacoma-no-164500137.html",
       "sourceKind": "test",
-      "note": "Car and Driver's instrumented test of the 2024 TRD Off-Road (Yahoo Autos syndication): 'Stopping from 70 mph required 171 feet, nine feet shorter than a last-gen TRD Pro wearing similar knobby tires.' Three searches returned the same sentence; one summary tied it to 'Tested: 2024 Toyota Tacoma Is No Longer a Dinosaur', the other two only to 'a Yahoo Autos piece'. The comparison with a last-gen TRD Pro may instead come from Car and Driver's Testing Hub piece on this truck vs a 2017 TRD Pro (https://autos.yahoo.com/2024-toyota-tacoma-better-tests-140000353.html), which a summary said reports shorter 70-0 stops than the 2017 TRD Pro without quoting a number. Taken to be the same test truck as the 7.0 s / 15.3 s @ 91 mph set and the 4,794 lb test weight. No second source with the number, so no corroboratingUrl. Car and Driver's comparison test vs the Colorado ZR2 gave 179 ft (see conflicts). Read from search-result summary; page not opened."
+      "note": "Car and Driver's instrumented test of the 2024 TRD Off-Road (Yahoo Autos syndication): 'Stopping from 70 mph required 171 feet, nine feet shorter than a last-gen TRD Pro wearing similar knobby tires.' Three searches returned the same sentence; one summary tied it to 'Tested: 2024 Toyota Tacoma Is No Longer a Dinosaur', the other two only to 'a Yahoo Autos piece'. The comparison with a last-gen TRD Pro may instead come from Car and Driver's Testing Hub piece on this truck vs a 2017 TRD Pro (https://autos.yahoo.com/2024-toyota-tacoma-better-tests-140000353.html), which a summary said reports shorter 70-0 stops than the 2017 TRD Pro without quoting a number. Taken to be the same test truck as the 7.0 s / 15.3 s @ 91 mph set and the 4,794 lb test weight. No second source with the number, so no corroboratingUrl. Car and Driver's comparison test vs the Colorado ZR2 gave 179 ft (see conflicts). Read from search-result summary; page not opened.",
+      "check": "confirmed",
+      "checkNote": "Second reader: search returned the same article with \"Stopping from 70 mph required 171 feet\". Same original test, not an independent measurement."
     },
     {
       "key": "testSkidpadG",
@@ -385,7 +387,9 @@
       "publisher": "Car and Driver",
       "url": "https://www.tacoma4g.com/forum/threads/c-d-comparison-test-2024-tacoma-trd-off-road-versus-2023-chevy-colorado-zr2.2061/",
       "sourceKind": "test",
-      "note": "From Car and Driver's comparison test of the 2024 Tacoma TRD Off-Road against a 2023 Chevy Colorado ZR2 (March/April 2024 issue), as excerpted in a Tacoma4G forum thread: the summary read the Tacoma's test data as '300-ft skidpad roadholding' 0.77 g and 70-0 mph 179 ft, against the ZR2's 0.72 g and 186 ft, and warned the snippet was garbled. This is a different test session, and probably a different truck (a dealer summary says it was optioned to $61,590), from the standalone test whose 0-60, quarter-mile, 70-0 and weight fill this record; no skidpad g from the standalone test surfaced in any of eight searches. The comparison truck's transmission was not stated in any summary. Diameter 300 ft as the summary stated, matching testSkidpadDiameterFt, whose older note (written before this figure was found) says no skidpad g was recorded. Read from search-result summary; page not opened."
+      "note": "From Car and Driver's comparison test of the 2024 Tacoma TRD Off-Road against a 2023 Chevy Colorado ZR2 (March/April 2024 issue), as excerpted in a Tacoma4G forum thread: the summary read the Tacoma's test data as '300-ft skidpad roadholding' 0.77 g and 70-0 mph 179 ft, against the ZR2's 0.72 g and 186 ft, and warned the snippet was garbled. This is a different test session, and probably a different truck (a dealer summary says it was optioned to $61,590), from the standalone test whose 0-60, quarter-mile, 70-0 and weight fill this record; no skidpad g from the standalone test surfaced in any of eight searches. The comparison truck's transmission was not stated in any summary. Diameter 300 ft as the summary stated, matching testSkidpadDiameterFt, whose older note (written before this figure was found) says no skidpad g was recorded. Read from search-result summary; page not opened.",
+      "check": "unconfirmed",
+      "checkNote": "Second reader: two searches, including one aimed at the ZR2 comparison, returned no 0.77 g figure. Nothing contradicts it either. It rests on a forum excerpt only."
     }
   ],
   "notFound": [
@@ -399,7 +403,6 @@
     "boostPsi",
     "compressionRatio",
     "tyreModel",
-    "tyreCategory",
     "dragCoefficient",
     "frontalAreaSqFt",
     "liftCoefficientFront",
@@ -413,7 +416,8 @@
     "test0to100Sec",
     "testBraking60to0Ft",
     "testTopSpeedMph",
-    "testWeightDistFrontPct"
+    "testWeightDistFrontPct",
+    "tyreCategory"
   ],
   "conflicts": [
     {
@@ -513,7 +517,10 @@
     },
     {
       "key": "tyreModel",
-      "values": ["Falken Wildpeak A/T AT3W", "Trail-Terrain (unspecified brand)"],
+      "values": [
+        "Falken Wildpeak A/T AT3W",
+        "Trail-Terrain (unspecified brand)"
+      ],
       "note": "Not recorded. Only owner forum posts mention factory tires: one 2024 TRD Off-Road i-FORCE MAX owner reports Falken Wildpeak A/T AT3W and says only the hybrid gets them; another TRD Off-Road owner mentions 'OEM Trail Terrains'. No Toyota or tyre-maker statement of the i-FORCE TRD Off-Road's OE tyre was found; BFGoodrich and Goodyear fitment pages list aftermarket options only. Read from search-result summary; page not opened."
     }
   ],

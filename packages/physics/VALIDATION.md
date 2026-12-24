@@ -11,13 +11,86 @@ pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/build-sheets.ts
 pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/validate.ts
 ```
 
+## Verdict, 2026-12-24
+
+**The gate is not passed.** 3 of the 8 cars with a usable test pass every check (F-150 Raptor, 911 Carrera, Golf GTI); no gate
+car misses by more than twice its tolerance; the median quarter-mile error is inside its limit; no two cars are put in the wrong order. What
+fails: only 1 car carries 5 or more checks (the gate needs 10), and the median 0-60 error is over its limit.
+
+```
+car                                  check                                       real     model     error      tol  x tol  result
+---------------------------------------------------------------------------------------------------------------------------------
+2024-chevrolet-corvette-stingray-z51 0-60 mph (rollout) (s)                      2.80      3.24     +0.44     0.30   1.47  MISS
+2024-chevrolet-corvette-stingray-z51 quarter mile (s)                           11.20     11.39     +0.19     0.45   0.42  pass
+2024-chevrolet-corvette-stingray-z51 trap speed (mph)                           122.0     122.7      +0.7      4.9   0.15  pass
+2024-chevrolet-corvette-stingray-z51 70-0 mph (ft)                              149.0     139.0     -10.0     10.4   0.95  pass
+2024-ford-f-150-raptor               0-60 mph (rollout) (s)                      5.20      5.15     -0.05     0.36   0.14  pass
+2024-ford-f-150-raptor               quarter mile (s)                           13.90     13.75     -0.15     0.56   0.27  pass
+2024-ford-f-150-raptor               trap speed (mph)                            98.0      99.3      +1.3      3.9   0.32  pass
+2024-ford-f-150-raptor               70-0 mph (ft)                              214.0     210.8      -3.2     15.0   0.22  pass
+2024-ford-f-150-raptor               top speed (mph)                            120.0     119.6      -0.4      1.0   0.37  pass
+2024-honda-civic-sedan-lx            0-60 mph (s)                                9.70      8.20     -1.50     0.68   2.20  MISS
+2024-porsche-911-carrera             0-60 mph (rollout) (s)                      3.20      3.49     +0.29     0.30   0.97  pass
+2024-porsche-911-carrera             quarter mile (s)                           11.50     11.86     +0.36     0.46   0.77  pass
+2024-tesla-model-3-long-range-awd    0-60 mph (s)                                4.20      4.55     +0.35     0.30   1.18  MISS
+2024-tesla-model-3-long-range-awd    quarter mile (s)                           12.30     12.61     +0.31     0.49   0.64  pass
+2024-tesla-model-3-long-range-awd    trap speed (mph)                           114.0     110.7      -3.3      4.6   0.73  pass
+2024-tesla-model-3-long-range-awd    skidpad 200 ft (grip fitted to it) (g)     0.920     0.851    -0.069    0.040   1.72  MISS
+2024-toyota-camry-le                 0-60 mph (rollout) (s)                      7.90      7.14     -0.76     0.55   1.38  MISS
+2024-toyota-camry-le                 quarter mile (s)                           16.20     15.53     -0.67     0.65   1.03  MISS
+2024-toyota-camry-le                 trap speed (mph)                            90.0      91.3      +1.3      3.6   0.36  pass
+2024-toyota-camry-le                 top speed (mph)                            133.0     132.5      -0.5      1.0   0.50  pass
+2024-toyota-tacoma-trd-off-road      0-60 mph (rollout) (s)                      7.00      6.58     -0.42     0.49   0.85  pass
+2024-toyota-tacoma-trd-off-road      quarter mile (s)                           15.30     15.02     -0.28     0.61   0.45  pass
+2024-toyota-tacoma-trd-off-road      trap speed (mph)                            91.0      89.9      -1.1      3.6   0.30  pass
+2024-toyota-tacoma-trd-off-road      70-0 mph (ft)                              171.0     188.7     +17.7     12.0   1.48  MISS
+2024-volkswagen-golf-gti-s           0-60 mph (s)                                6.10      5.96     -0.14     0.43   0.33  pass
+2024-volkswagen-golf-gti-s           quarter mile (s)                           14.40     14.19     -0.21     0.58   0.36  pass
+2024-volkswagen-golf-gti-s           trap speed (mph)                            99.0      99.7      +0.7      4.0   0.19  pass
+2024-volkswagen-golf-gti-s           60-0 mph (ft)                              108.0     110.0      +2.0      7.6   0.27  pass
+
+Cars passing every check: 3 of 8.
+Worst miss: 2.20 x its tolerance (2024-honda-civic-sedan-lx: 0-60 mph).
+Median 0-60 error: 8.74% over every car with the figure, 2.28% over the cars passing every check (limit 4.00%).
+Median quarter-mile error: 1.80% over every car with the figure, 1.44% over the cars passing every check (limit 3.00%).
+Cars more than 10% apart on a published figure that the core orders the other way: 0.
+Gate: 1 car(s) with 5+ checks (need 10); 1 pass every check (need 8); 0 miss(es) by more than 2x tolerance; medians not within their limits; 0 ordering inversion(s). NOT PASSED.
+```
+
+### What changed since 2026-11-25 (1 of 7 cars, 8 wrong orderings, medians 17.2% and 3.5%)
+
+| Change | Kind | Reason |
+| --- | --- | --- |
+| ABS settles a wheel at 0.8 of its peak slip | model, every car | Stops were 1.20 times the skidpad g; same-tester pairs on file average 1.13, and 20 cars with ABS averaged 0.87 to 1.08 g (SAE 2023-01-0616). Now 1.14 |
+| Automatic 0.90 to 0.88, CVT 0.87 to 0.85 | model, every car | Published gearbox-only ranges (86 to 94%; about 88%) times the final drive's loss |
+| Corvette and 911 tyres are max-performance | figure | Tire Rack tests both tyres in that group; `classes.ts` already named the Pilot Sport 4S as its example |
+| Tesla 390 hp, 376 lb-ft | figure, **disputed** | Tesla publishes none. The lowest published figures are used; it was running on the class's 200 hp |
+| 911 rear engine; Raptor, Corvette, Miata curb weights; Outback tyres | figures | Were blank. The Corvette's weight is not specific to the Z51; its tests run at the test car's weight |
+| A car its tester says was governed is run with that governor (Raptor 120 mph, Camry 133) | check | A setting of the tested car, like its weight. The row then shows only that the car has the power to get there |
+| Raptor tests and the Tacoma's 70-0 second-read | figures | "Confirmed" means the same article was found again, not that a second tester agreed. The Raptor tested was a 2021 |
+
+### The misses that remain
+
+- **Camry** 0-60 and quarter mile: too quick before 60 mph, right after it. A converter's own inertia is a likely part, but no published
+  figure was found, so none was invented.
+- **Civic** 0-60: one Consumer Reports figure for a heavier Sport. The CVT's behaviour from rest is the likely rest of it (design stage 5).
+- **Corvette** 0-60: 0.14 s outside. Held by traction off the line.
+- **Tesla** 0-60 and skidpad: power is the lowest of several published figures; grip is at the top of the all-season range.
+- **Tacoma** 70-0: no tyre category on file, so it stops on the class's all-terrain tyre.
+
+---
+
+# The record of 2026-11-25
+
+What follows is that day's report, kept for its reasoning. Its table and totals are superseded by the above.
+
 Run on 2026-11-25 against the sixteen records in `data/research`. Only second-read test figures are checks: a test
 figure with no check mark (16 of them, added after the second reads) is set apart, as the parts exam treats such a
 figure. Each car's tests are run on the car as tested: where the tests carry the tested car's scale weight, that is its
 curb weight for the run (`calibrate.ts asTested`). Every figure below is what those two commands print; nothing was
 calibrated but the two figures above and no tolerance was moved.
 
-## Verdict
+## Verdict, 2026-11-25
 
 **The gate is not passed**, and with the research on file it cannot be: only 7 of the 16 cars carry a second-read test
 that is a check of their own configuration, and only 1 of them (the Corvette) has 5 or more checks (the gate needs

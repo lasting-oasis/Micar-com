@@ -111,11 +111,12 @@ export function goldenRun(name: string): number {
  * again when petrol friction moved from Heywood's 1980s fit to the published modern band (classes.ts FMEP: 4.5 to
  * 1.5 bar at 7,000 rpm), closed-throttle pumping to the overrun's manifold vacuum (35 to 75 kPa), traction control's
  * cut from a share of the pedal to a share of the engine's drive, and the gearbox controller began reading the pedal
- * through a filter, which the hash now folds in, so an automatic no longer hunts when the pedal dips.)
+ * through a filter, which the hash now folds in, so an automatic no longer hunts when the pedal dips; and set again when
+ * ABS began settling wheels under the peak and automatics and CVTs took 2 points more loss (classes.ts).)
  */
 export const GOLDEN: Readonly<Record<string, number>> = {
-  sedan: 250174790,
-  sports: 1596765487,
-  coupe: 2362223398,
-  pickup: 3077390888,
+  sedan: 336744597,
+  sports: 946339350,
+  coupe: 2554386065,
+  pickup: 41503126,
 };

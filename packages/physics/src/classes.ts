@@ -339,14 +339,17 @@ export const TRANSMISSION: Readonly<Record<TransmissionType, TransmissionRow>> =
   'dual-clutch': { efficiency: 0.92, shiftTime: 0.08, shiftTorqueHold: 0.9, launch: 'clutch', converter: null, cvtRatioRate: 0, gearCount: 7, spread: 6.0, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.90 },
   // Planetary automatic behind a torque converter (stall 2,000 to 2,600 rpm, multiplication 1.7 to 2.2 in road cars).
   automatic: {
-    efficiency: 0.90, shiftTime: 0.25, shiftTorqueHold: 0.6, launch: 'converter',
+    // The whole driveline: the gearbox alone is 86 to 94% efficient (National Academies, Cost, Effectiveness and Deployment
+    // of Fuel Economy Technologies, 2015, ch. 5), times about 0.97 for the final drive.
+    efficiency: 0.88, shiftTime: 0.25, shiftTorqueHold: 0.6, launch: 'converter',
     converter: { stallOmega: 2300 * RPM, torqueRatio: 1.9, couplingRatio: 0.88, lockGear: 2 },
     cvtRatioRate: 0, gearCount: 8, spread: 7.0, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.80,
   },
   // Belt or chain CVT behind a converter that locks as soon as the ratio starts to move. The highest ratio of a real
   // CVT is 0.38 to 0.56 behind a final drive of 4.5 to 5.7; the range reaches 0.80 so a class final drive can carry it.
   cvt: {
-    efficiency: 0.87, shiftTime: 0, shiftTorqueHold: 1, launch: 'converter',
+    // About 88% for the belt box alone, times about 0.97 for the final drive.
+    efficiency: 0.85, shiftTime: 0, shiftTorqueHold: 1, launch: 'converter',
     converter: { stallOmega: 2100 * RPM, torqueRatio: 1.9, couplingRatio: 0.88, lockGear: 1 },
     cvtRatioRate: 1.5, gearCount: 2, spread: 6.5, topMin: 0.40, topMax: 0.80, reverseOverFirst: 0.90,
   },

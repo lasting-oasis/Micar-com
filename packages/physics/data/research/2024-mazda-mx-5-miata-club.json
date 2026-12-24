@@ -257,14 +257,7 @@
     },
     {
       "key": "gearRatios",
-      "numbers": [
-        5.09,
-        2.99,
-        2.04,
-        1.59,
-        1.29,
-        1.0
-      ],
+      "numbers": [5.09, 2.99, 2.04, 1.59, 1.29, 1.0],
       "publisher": "auto123",
       "url": "https://www.auto123.com/en/specs/mazda/mx-5/mazda-mx-5-2024-gt-manual-453421/",
       "sourceKind": "reference",
@@ -381,16 +374,61 @@
       "corroboratingUrl": "https://www.edmunds.com/mazda/mx-5-miata/2024/st-401986487/features-specs",
       "check": "unconfirmed",
       "checkNote": "No EPA rating appeared in the summaries of the second-reader searches."
+    },
+    {
+      "key": "curbWeightLb",
+      "number": 2341,
+      "publisher": "Cars.com",
+      "url": "https://www.cars.com/research/mazda-mx_5_miata-2024/specs/452538",
+      "sourceKind": "reference",
+      "note": "Cars.com 2024 Club spec page: \"2,341 lbs Base Curb Weight\"; Motor Matchup 2024 Club Manual gives the same. KBB and Edmunds show 2,368 lb (see conflicts), about 1% higher. No Mazda 2024 figure surfaced. Read from search-result summary; page not opened."
+    },
+    {
+      "key": "tyreModel",
+      "text": "Bridgestone Potenza S001",
+      "publisher": "Car and Driver (syndicated on Yahoo Autos)",
+      "url": "https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html",
+      "sourceKind": "test",
+      "note": "Search summary of the comparison test: BBS wheels \"shod in 205/45R-17 Bridgestone Potenza S001 summer tires\". The car was an RF Club with the Brembo/BBS option, not the soft top; J.D. Power 2024 MX-5 page also names 205/45R17 Potenza S001. Read from search-result summary; page not opened."
+    },
+    {
+      "key": "tyreCategory",
+      "text": "summer",
+      "publisher": "Car and Driver (syndicated on Yahoo Autos)",
+      "url": "https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html",
+      "sourceKind": "test",
+      "note": "\"205/45R-17 Bridgestone Potenza S001 summer tires\" (RF Club test car, same tyre size as the Club soft top). Read from search-result summary; page not opened."
+    },
+    {
+      "key": "testSkidpadG",
+      "number": 0.9,
+      "publisher": "Car and Driver (syndicated on Yahoo Autos)",
+      "url": "https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html",
+      "sourceKind": "test",
+      "note": "CONFIGURATION MISMATCH: 2024 Miata RF Club (power-retractable hardtop, heavier than the soft top), with the Brembo/BBS package; same 2.0L engine family and 205/45R17 tyre size. Comparison with the Subaru BRZ tS: skidpad \"besting the Mazda's 0.90 g of stick\". Read from search-result summary; page not opened."
+    },
+    {
+      "key": "testSkidpadDiameterFt",
+      "number": 300,
+      "publisher": "Car and Driver (syndicated on Yahoo Autos)",
+      "url": "https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html",
+      "sourceKind": "test",
+      "note": "CONFIGURATION MISMATCH: 2024 Miata RF Club (power-retractable hardtop, heavier than the soft top), with the Brembo/BBS package; same 2.0L engine family and 205/45R17 tyre size. \"On the 300-foot skidpad\". Read from search-result summary; page not opened."
+    },
+    {
+      "key": "testBraking70to0Ft",
+      "number": 176,
+      "publisher": "Car and Driver (syndicated on Yahoo Autos)",
+      "url": "https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html",
+      "sourceKind": "test",
+      "note": "CONFIGURATION MISMATCH: 2024 Miata RF Club (power-retractable hardtop, heavier than the soft top), with the Brembo/BBS package; same 2.0L engine family and 205/45R17 tyre size. Summary: Miata \"176- and 362-foot stops from 70 and 100 mph\". Read from search-result summary; page not opened."
     }
   ],
   "notFound": [
     "heightIn",
-    "curbWeightLb",
     "cgHeightIn",
     "boostPsi",
     "awdSystem",
-    "tyreModel",
-    "tyreCategory",
     "dragCoefficient",
     "frontalAreaSqFt",
     "liftCoefficientFront",
@@ -405,9 +443,6 @@
     "testQuarterMileSec",
     "testQuarterMileMph",
     "testBraking60to0Ft",
-    "testBraking70to0Ft",
-    "testSkidpadG",
-    "testSkidpadDiameterFt",
     "testTopSpeedMph",
     "testWeightLb",
     "testWeightDistFrontPct"
@@ -415,113 +450,62 @@
   "conflicts": [
     {
       "key": "curbWeightLb",
-      "values": [
-        2368,
-        2341,
-        2366,
-        2374,
-        2372,
-        2403,
-        2452,
-        2454,
-        2470,
-        2484
-      ],
+      "values": [2368, 2341, 2366, 2374, 2372, 2403, 2452, 2454, 2470, 2484],
       "note": "Not recorded. Earlier card research found: 2,368 lb (KBB Club page, iSeeCars 'Club 2dr convertible', Edmunds Club); 2,341 lb (cars.com Club 'base curb weight', Motor1 2024 first drive, TheCarConnection, CarBuzz, AutoPadre Sport manual; also Mazda's 2020 MT figure); 2,366 lb MT / 2,405 lb AT (The Drive 2024 review spec box; also the current mazdausa.com page, which is for the 2026 model year); 2,374 lb (CarGurus base, trim not stated; Mazda Canada 1,077 kg base 6MT soft top, Canadian market); 2,372 lb (0-60specs aggregator for a 2024 Club, attributed to MotorTrend, original not seen); 2,403 lb (TrueDelta, matches Mazda's 2020 AT figure); 2,452 lb (U.S. News Club Manual); 2,454 lb (Road & Track / Car and Driver, 2025 Club); 2,470 lb (Drive Chicago, 2024); 2,484 lb (The Auto Channel 2024 Club 6MT review). No Mazda figure for the 2024 model year surfaced (the 2024 MX-5 Spec Deck PDF at news.mazdausa.com appeared in results but its weight row was never summarized), and the listing sites appear to mix Sport and Club and soft top and RF. The optional Brembo/BBS/Recaro package also changes the weight. Read from search-result summary; page not opened. Second reader (2026-11-24): the searches again returned 2,368 lb (KBB and iSeeCars for the Club; one summary attached Edmunds' 2,368 lb to the Sport), 2,341 lb (cars.com Club 'Base Curb Weight') and 2,454 lb (the Road & Track 2025 Club test article); Mazda's 2024 MX-5 Spec Deck PDF again appeared in results without its weight row being summarized, so the figure stays unrecorded."
     },
     {
       "key": "groundClearanceIn",
-      "values": [
-        5.3,
-        4.9
-      ],
+      "values": [5.3, 4.9],
       "note": "Kept 5.3 in: Autoblog's listing names the 2024 Club 2dr Convertible and auto123's Canadian 2024 listing agrees; Mazda's 2020 spec sheet (seen in the earlier research) gave 5.32 in minimum laden. 4.9 in is CarBuzz for 2024 (trim not stated; Mazda's 2019 press kit gave 4.92 in minimum laden, trim unclear). Neither value was read from Mazda's 2024 sheet, and one earlier pass left the field out for that reason. Read from search-result summary; page not opened."
     },
     {
       "key": "epaCombinedMpg",
-      "values": [
-        29,
-        30
-      ],
+      "values": [29, 30],
       "note": "Kept 29: California Drive Clean's EPA-based listing, MPG Buddy and Edmunds agree. 30 comes from one aggregator (AutoPadre, manual Club/Grand Touring/Sport) and may be carried over from an earlier model year or another transmission. Read from search-result summary; page not opened."
     },
     {
       "key": "test0to60Sec",
-      "values": [
-        5.5,
-        5.6,
-        5.7,
-        6.4
-      ],
+      "values": [5.5, 5.6, 5.7, 6.4],
       "note": "Not recorded; no test figures are recorded for this car. 5.5 s is Car and Driver's figure for a 2024 Miata RF Club 6MT (retractable hardtop, a different body) from its comparison test against the Subaru BRZ tS (Yahoo Autos syndication, https://autos.yahoo.com/2024-mazda-miata-rf-club-141100304.html); SlashGear repeats the same set (5.5 s, quarter mile 14.3 s at 96 mph, 0.90 g, 176 ft from 70 mph) without naming the model year or trim. A 2025 Club soft-top write-up syndicated on AOL (https://www.aol.com/tested-2025-mazda-mx-5-175900887.html) lists 5.5 s 'crediting Car and Driver's testing' but is labelled Road & Track, so its tester is unclear, and it is another model year. 5.6 s (quarter mile 14.2 s) is the 0-60specs aggregator's '2024 Club' with no tester named. 5.7 s (quarter mile 14.5 s at 95 mph) is from The Auto Channel's 2024 MX-5 Club 6M review (https://www2020.theautochannel.com/news/2024/05/01/1375027-2024-mazda-mx-5-club-6m-review-by-david-colman.html), the exact configuration, but the summary did not establish that it was an instrumented test or whether it used a one-foot rollout; 5.7 s was also attributed to MotorTrend for a 2024 Club RF via a third-party database. 6.4 s (quarter mile 14.8 s at 92.9 mph) is Edmunds' 2024 RF Club track test (https://www.edmunds.com/car-news/2024-mazda-mx-5-miata-rf-club-track-tested.html), a different body. No named instrumented test of the 2024 soft-top Club was read from the tester itself. Read from search-result summary; page not opened. Second reader (2026-11-24): a search for a Car and Driver test of the soft-top Club returned only its 2016 Miata manual results (5.8 s, quarter mile 14.6 s at 94 mph, 2,324 lb; an earlier model year, trim not named, not established as this powertrain rating), its 2017 RF Club, and the Road & Track 2025 Club article quoting '0-60 mph: 5.5-sec (Car and Driver testing)' with a weight of 2,454 lb, where it is unclear which car Car and Driver timed and whether the weight was measured; a second search surfaced only the headline of the 2024 RF Club comparison test. No test field was added."
     },
     {
       "key": "testSkidpadG",
-      "values": [
-        0.9
-      ],
+      "values": [0.9],
       "note": "Not recorded. 0.90 g on Car and Driver's 300-ft skidpad comes from its comparison test of a 2024 Miata RF Club against a Subaru BRZ tS, seen via Yahoo Autos syndication; SlashGear repeats 0.90 g without naming the trim. The RF is a different body from the soft top, and whether the test car had the Brembo/BBS/Recaro package was not stated. Read from search-result summary; page not opened."
     },
     {
       "key": "testBraking70to0Ft",
-      "values": [
-        176
-      ],
+      "values": [176],
       "note": "Not recorded. 176 ft is from the same Car and Driver comparison test of the 2024 Miata RF Club (different body from the soft top), seen only via syndication. Read from search-result summary; page not opened."
     },
     {
       "key": "topSpeedMph",
-      "values": [
-        140,
-        136
-      ],
+      "values": [140, 136],
       "note": "Not recorded. 140 mph appeared only on Drive Chicago for a 2025 Grand Touring RF (different model year, trim and body). 136 mph is Auto Express's UK figure for the 2.0-litre Roadster (137 mph RF), and auto-data gives 136.08 mph for the 184-hp European-spec 2.0 (https://www.auto-data.net/en/mazda-mx-5-iv-nd-facelift-2023-2.0-skyactiv-g-184hp-45806): a different market and engine rating. No US figure for the 2024 Club was seen; topSpeedGoverned is also unsourced. Read from search-result summary; page not opened."
     },
     {
       "key": "testBraking60to0Ft",
-      "values": [
-        113,
-        118,
-        119
-      ],
+      "values": [113, 118, 119],
       "note": "Not recorded. Edmunds' 2024 MX-5 Miata page says its 'manual-equipped test car' stopped from 60 mph in 113 feet (https://www.edmunds.com:443/mazda/mx-5-miata/); Edmunds' 2024 track test was of the RF Club (a different body), and the summary did not say which body this car was. A later test-figure pass saw two more values. 118 ft is MotorWeek's average stop from 60 mph in its 2024 MX-5 Miata road test (season 43, episode 40, listed at https://www.pbs.org/video/2024-mazda-mx-5-miata-2024-hyundai-kona-n8h4ns and https://www.pbssocal.org/shows/motor-week/episodes/2024-mazda-mx-5-miata-2024-hyundai-kona-fhpdub; summary: 'in 118 feet from 60 miles per hour', which MotorWeek called 'a little longer than we're accustomed to from a performance car these days'); the summaries named neither the trim nor the transmission of MotorWeek's car, so it could not be tied to the manual Club. 119 ft is Edmunds' 2024 RF Club track test (https://www.edmunds.com/car-news/2024-mazda-mx-5-miata-rf-club-track-tested.html), a different body; since that differs from 113 ft, the 113 ft figure appears to come from another car or session, still unidentified. Read from search-result summary; page not opened."
     },
     {
       "key": "weightDistFrontPct",
-      "values": [
-        52,
-        53,
-        50
-      ],
+      "values": [52, 53, 50],
       "note": "Kept 52 (CarGurus, 2024 soft top 52/48; RF 51/49). Mazda's own 2023 model-year page (https://www.mazdausa.com/vehicles/2023-mx-5-miata/) was summarized as giving 53:47 'for both manual and automatic versions'; that is the maker but another model year, and the summary's wording is vague, so it was not carried to 2024. Mazda marketing describes 'nearly perfect 50/50 weight distribution', which is not a measured figure. None of these states the load basis. Read from search-result summary; page not opened. Second reader (2026-11-24): Mazda's 2016 MX-5 press kit was summarized as 'maintaining a 50:50 weight distribution', a design claim for the generation rather than a 2024 measurement; the 52/48 wording reappeared only as the same unnamed statement, and no tested split for the soft-top Club surfaced."
     },
     {
       "key": "heightIn",
-      "values": [
-        48.2,
-        48.6,
-        48.4
-      ],
+      "values": [48.2, 48.6, 48.4],
       "note": "Not recorded. CarExpert's New Zealand 2024 MX-5 listing gives about 48.2 in (1225 mm) for one configuration and 48.6 in (1235 mm) for another without saying which is which; CarExpert Australia gives 1230 mm (48.4 in). iSeeCars gives the RF hardtop about 49 in. No US Club soft-top figure was seen, and choosing between the NZ values would be a guess. Read from search-result summary; page not opened. Second reader (2026-11-24): a Mazda USA 2016 MX-5 soft-top spec sheet on news.mazdausa.com (likely https://news.mazdausa.com/download/2016-Mazda-MX-5-Spec-Deck.pdf) was summarized as listing overall dimensions of 154.1 in x 68.3 in x 48.6 in, which agrees with the 1235 mm value, but it is a 2016 model-year sheet, so heightIn was not added."
     },
     {
       "key": "testQuarterMileSec",
-      "values": [
-        15.4,
-        14.8,
-        14.5,
-        14.2
-      ],
+      "values": [15.4, 14.8, 14.5, 14.2],
       "note": "Not recorded. 15.4 s (at 92 mph) is MotorWeek's 2024 MX-5 Miata road test (season 43, episode 40, listed at https://www.pbs.org/video/2024-mazda-mx-5-miata-2024-hyundai-kona-n8h4ns and https://www.pbssocal.org/shows/motor-week/episodes/2024-mazda-mx-5-miata-2024-hyundai-kona-fhpdub; summary: 'We did and our best quarter-mile was 15.4 at 92 miles per hour', said after keeping the revs above 6,000). It is a named instrumented test of the 2024 model year and the episode blurb calls it 'a roadster Road Test' with the top down, but the summaries named neither the trim nor the transmission (an automatic is sold on the Grand Touring), no MotorWeek 0-60 time was shown, and which of the two listings carried the wording is not certain, so it was not tied to the manual Club soft top. MotorWeek does not subtract a one-foot rollout. 14.8 s (at 92.9 mph) is Edmunds' 2024 RF Club track test (https://www.edmunds.com/car-news/2024-mazda-mx-5-miata-rf-club-track-tested.html), a different body. 14.5 s (at 95 mph) is The Auto Channel's 2024 MX-5 Club 6M review (https://www2020.theautochannel.com/news/2024/05/01/1375027-2024-mazda-mx-5-club-6m-review-by-david-colman.html), the exact configuration but not established as an instrumented test. 14.2 s (at 96.1 mph) is the 0-60specs aggregator's '2024 Club' row (https://www.0-60specs.com/mazda/mx-5-miata-0-60-times), whose tester the summaries attributed inconsistently. Read from search-result summary; page not opened."
     },
     {
       "key": "testQuarterMileMph",
-      "values": [
-        92,
-        92.9,
-        95,
-        96.1
-      ],
+      "values": [92, 92.9, 95, 96.1],
       "note": "Not recorded. Trap speeds from the same four results as testQuarterMileSec: 92 mph MotorWeek 2024 MX-5 Miata road test (trim and transmission not named in the summaries), 92.9 mph Edmunds 2024 RF Club track test (different body), 95 mph The Auto Channel 2024 Club 6M review (not established as instrumented), 96.1 mph 0-60specs aggregator '2024 Club' row (tester unclear). Read from search-result summary; page not opened."
     }
   ],

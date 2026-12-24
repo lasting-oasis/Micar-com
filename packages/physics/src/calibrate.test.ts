@@ -235,4 +235,18 @@ describe('the car as tested', () => {
     expect(gti.tests.testWeightLb).toBeNull();
     expect(asTested(gti)).toBe(gti);
   });
+
+  it('runs a car whose tester says it was governed at that governed speed, a setting of the car like its weight, and no other', () => {
+    const s = sedan();
+    const noted = (note: string): PhysicsSheet => ({ ...s, tests: { ...s.tests, topSpeedMph: { value: 121, source: { kind: 'test', name: 'a tester', note } } } });
+    const governed = asTested(noted('Top speed: 121 mph (governor limited)'));
+    expect(governed.topSpeedMph?.value).toBe(121);
+    expect(governed.topSpeedGoverned?.value).toBe(true);
+    const bench = runBench(resolveModel(governed).model, 'topSpeed');
+    expect(bench.topSpeedGoverned).toBe(true);           // it still has to have the power to get there
+    expect(Math.abs(bench.topSpeed - 121)).toBeLessThan(1);
+    for (const note of ['Top speed: 121 mph (drag limited)', 'Top speed: 121 mph', 'not governed', 'ungoverned']) expect(asTested(noted(note)).topSpeedMph, note).toBeNull();
+    // A governed speed already on file is the maker's and stays.
+    expect(asTested({ ...noted('governor limited'), topSpeedMph: n(118), topSpeedGoverned: n(true) }).topSpeedMph?.value).toBe(118);
+  });
 });

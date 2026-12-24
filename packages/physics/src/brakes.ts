@@ -8,7 +8,7 @@
 // Both go together: with ABS off (or not fitted) the pedal goes straight to the calipers.
 // The unit judges slip as a real one does, from each wheel's speed against the road under it. The tyre's own slip
 // state lags that by its relaxation length (7 ms at 100 km/h, 36 ms at 18 km/h), and a wheel can lock in less; a unit
-// that waited for the tyre would dump late and deep and give back 10 to 25% of the stop instead of 1 to 4%.
+// that waited for the tyre would dump late and deep and give back 10 to 25% of the stop of it.
 // The handbrake is a separate circuit that the unit does not see, so a handbrake turn still locks the rears.
 // Runs inside the step for every wheel: plain arithmetic, nothing allocated.
 import type { Controls, VehicleState } from './types';
@@ -18,17 +18,21 @@ import { peakSlipRatio } from './tyre';
 /** ABS dumps a wheel's pressure while its braking slip is beyond this many peak slips... */
 export const ABS_CUT_SLIP = 1.15;
 /** ...and builds it again while the slip is within this many. */
-export const ABS_RESTORE_SLIP = 0.75;
+export const ABS_RESTORE_SLIP = 0.6;
 /** Time constant, s, of a dump: pressure falls fast through the outlet valve. */
 export const ABS_CUT_TAU = 0.03;
 /** Time constant, s, of the build back: the pump returns pressure more slowly than the valve lets it out. */
 export const ABS_RESTORE_TAU = 0.08;
 /**
- * Time constant, s, of the slow, stepped build a unit makes while the slip sits between the two thresholds, where
- * the tyre gives 94% of its peak or more: it feels for the peak again, so the wheel works through it instead of
- * parking at the bottom of the band.
+ * The slip, in peak slips, the unit settles a wheel at between those two: under the peak, so that the tyre keeps grip
+ * to steer with, which costs a few percent of the stop. One figure for every car, never set for one. Check: 20 late-model
+ * cars with ABS averaged 0.87 to 1.08 g on dry asphalt and concrete (SAE 2023-01-0616), and on the nine cars in
+ * data/research with both figures from one tester a stop is about 1.13 times the skidpad g. A unit that worked right
+ * through the peak made it 1.20 times, and stopped a sports car at 1.21 g.
  */
-export const ABS_PROBE_TAU = 0.25;
+export const ABS_AIM_SLIP = 0.8;
+/** Time constant, s, of settling there: small steps of the valves, not a dump. */
+export const ABS_AIM_TAU = 0.05;
 /**
  * Below this wheel speed over the road, m/s, the unit lets the pedal through, as real ones do below 5 to 10 km/h:
  * the wheel-speed signal is too coarse there, and a car held on the brake at rest must stay held.
@@ -69,7 +73,7 @@ export function wheelRoadSpeed(s: VehicleState, i: number): number {
 /**
  * Works out the brake torque at each wheel, N m, from the pedal and the handbrake (both 0 to 1), and lets the car's
  * ABS act on it: per wheel, a slip well past the tyre's braking peak dumps that wheel's pressure (0.03 s) until the
- * slip recovers, then builds it back (0.08 s), and a rear wheel is held to the front's slip (brake-force
+ * slip recovers, then builds it back (0.08 s) and settles it just under the peak, and a rear wheel is held to the front's slip (brake-force
  * distribution). grip is the surface grip under each wheel. Writes s.wheelBrake, s.absHold (the share of pedal
  * torque each wheel is let through) and s.absActive (1 where the unit is holding a braked wheel back).
  */
@@ -107,7 +111,7 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
         if (slip > ref) hold = approach(hold, hold * ref / slip, h, EBD_TAU);
         else if (slip > ref - EBD_MARGIN * peak) { /* held: the inlet valve stays shut */ }
         else if (slip < ABS_RESTORE_SLIP * peak) hold = approach(hold, 1, h, ABS_RESTORE_TAU);
-        else hold = approach(hold, 1, h, ABS_PROBE_TAU);
+        else { const aim = hold * ABS_AIM_SLIP * peak / slip; hold = approach(hold, aim < 1 ? aim : 1, h, ABS_AIM_TAU); }
       }
     }
     if (hold > HOLD_FULL) hold = 1;

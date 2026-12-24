@@ -103,19 +103,22 @@ describe('ABS', () => {
     expect(s.absActive[0]).toBe(0);
   });
 
-  it('between 0.75 and 1.15 times the peak slip, where the tyre gives 94% of its grip or more, it builds only slowly, feeling for the peak', () => {
+  it('between the two thresholds it settles the wheel under the peak: pressure eases off above 0.8 of the peak slip and builds below it', () => {
     const dumped = (): VehicleState => { const s = rolling(25); slipWheel(s, 1, 0.3); run(s, pedal(1), 0.02); return s; };
-    const near = dumped(), below = dumped();
-    const start = near.wheelBrake[1];
-    expect(start).toBeLessThan(0.6 * full(near, 1));
-    expect(start).toBeGreaterThan(0.2 * full(near, 1));
-    slipWheel(near, 1, peakOf(near, 1));        // at the peak: inside the band
-    slipWheel(below, 1, 0.3 * peakOf(below, 1)); // well under it: the wheel has spun up
-    run(near, pedal(1), 0.1);
-    run(below, pedal(1), 0.1);
-    const nearGain = near.wheelBrake[1] - start, belowGain = below.wheelBrake[1] - start;
-    expect(nearGain).toBeGreaterThan(0);
-    expect(nearGain).toBeLessThan(0.5 * belowGain);
+    const gain = (share: number): number => {
+      const s = dumped(), start = s.wheelBrake[1];
+      expect(start).toBeLessThan(0.6 * full(s, 1));
+      expect(start).toBeGreaterThan(0.2 * full(s, 1));
+      slipWheel(s, 1, share * peakOf(s, 1));
+      run(s, pedal(1), 0.1);
+      return s.wheelBrake[1] - start;
+    };
+    const wellUnder = gain(0.3), justUnder = gain(0.7), atPeak = gain(1);
+    expect(justUnder).toBeGreaterThan(0);
+    expect(justUnder).toBeLessThan(0.5 * wellUnder);
+    expect(atPeak).toBeLessThan(0);
+    // A step of the valves, not a dump: most of the pressure is still there.
+    expect(atPeak).toBeGreaterThan(-0.2 * full(rolling(25), 1));
   });
 
   it('switched off by the driver, it never cuts the torque, however hard the wheels lock', () => {
@@ -315,9 +318,9 @@ describe('a stop from 100 km/h on the real tyre', () => {
     expect(ideal).toBeLessThan(39);
   });
 
-  it('with ABS the car stops within a few percent of the shortest stop the tyres allow, never shorter', () => {
-    expect(withAbs.distance).toBeGreaterThan(1.005 * ideal);
-    expect(withAbs.distance).toBeLessThan(1.05 * ideal);
+  it('with ABS the car gives back 4 to 12% of the shortest stop the tyres allow, as a real unit keeping the wheels under the peak does', () => {
+    expect(withAbs.distance).toBeGreaterThan(1.04 * ideal);
+    expect(withAbs.distance).toBeLessThan(1.12 * ideal);
   });
 
   it('without ABS this car locks all four wheels (its brakes are worth 1.3 g) and slides at least 15% farther', () => {
@@ -343,7 +346,7 @@ describe('a stop from 100 km/h on the real tyre', () => {
       const best = idealStop(model, from, grip);
       const stop = straightStop(model, true, from, grip);
       expect(stop.distance).toBeGreaterThan(best);
-      expect(stop.distance).toBeLessThan(1.05 * best);
+      expect(stop.distance).toBeLessThan(1.12 * best);
       expect(stop.frontLockedShare).toBe(0);
     }
   });

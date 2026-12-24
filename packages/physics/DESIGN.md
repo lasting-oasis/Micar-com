@@ -457,9 +457,9 @@ stop, and traction control reached only 84% of the tyre's limit on a wet launch 
 `handbrake * handbrakeTorque` after the hold factor: the handbrake's own circuit bypasses the unit, so a handbrake turn
 still locks the rears with ABS on. **ABS** (when the model has it and the control leaves it on): per wheel, braking
 slip `1 - omega * radius / road` (the same in reverse). While it is above `1.15 * peakSlipRatio`, dump that wheel's
-pressure (toward 0, 0.03 s); below `0.75 * peakSlipRatio`, build it back (0.08 s); between the two, where the tyre
-gives 94% of its force or more, build slowly toward full (0.25 s), feeling for the peak, so the wheel works through it
-instead of parking at the bottom of the band (a pure hold parked it at 0.75 peak and gave back 9%). With no pedal, or
+pressure (toward 0, 0.03 s); below `0.6 * peakSlipRatio`, build it back (0.08 s); between the two, settle the wheel at
+0.8 of the peak slip (toward `hold * 0.8 peak / slip`, never above 1, 0.05 s), under the peak as a real unit keeps it so
+that the tyre can still steer. A stop is then about 1.14 times the skidpad g; same-tester pairs on file average 1.13. With no pedal, or
 a wheel moving under 2 m/s over the road (the signal is too coarse there, and a car held on its brakes must stay
 held), the factor goes back toward 1 (0.08 s). **Brake-force distribution** is part of the unit (off whenever ABS is
 off or not fitted) and acts on the pedal's torque only: a rear wheel whose slip passes `ref`, the front axle's mean
@@ -694,8 +694,8 @@ pickup's 3.73, not 3.55: with 3.55 and 0.40 m tyres it was the tallest-geared cl
 | --- | --- | --- | --- | --- | --- | --- |
 | manual | 0.92 | 0.30 | 0 | clutch | 6; 4.2; 0.67 to 0.80 | 0.95 |
 | dual-clutch | 0.92 | 0.08 | 0.9 | clutch | 7; 6.0; 0.67 to 0.80 | 0.90 |
-| automatic | 0.90 | 0.25 | 0.6 | converter (stall 2300 rpm, torque ratio 1.9, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
-| cvt | 0.87 | 0 | 1 | converter (stall 2100 rpm, torque ratio 1.9, coupling 0.88, locks from the start of ratio change: `lockGear` 1); ratio rate 1.5 a second | the two ends; 6.5; highest 0.40 to 0.80 | 0.90 |
+| automatic | 0.88 | 0.25 | 0.6 | converter (stall 2300 rpm, torque ratio 1.9, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
+| cvt | 0.85 | 0 | 1 | converter (stall 2100 rpm, torque ratio 1.9, coupling 0.88, locks from the start of ratio change: `lockGear` 1); ratio rate 1.5 a second | the two ends; 6.5; highest 0.40 to 0.80 | 0.90 |
 | ecvt | 0.90 | 0 | 1 | direct; ratio rate 3.0 a second | the two ends; 6.5; highest 0.40 to 0.80 | 1 |
 | single-speed | 0.94 | 0 | 1 | direct | one gear of 1; the reduction in the final drive (9.0 when not on file) | 1 |
 

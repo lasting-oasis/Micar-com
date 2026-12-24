@@ -259,10 +259,7 @@
     },
     {
       "key": "gearRatios",
-      "numbers": [
-        4.066,
-        0.503
-      ],
+      "numbers": [4.066, 0.503],
       "publisher": "Subaru Europe (2024 Outback specification sheet)",
       "url": "https://www.subaru.eu/docs/default-source/media-documents-gallery/spec-sheets/24outback_spec_ec.pdf",
       "sourceKind": "manufacturer",
@@ -378,6 +375,14 @@
       "note": "Recorded as false because the 0-60 figure kept is Edmunds', whose 0-60 times do not subtract a one-foot rollout (the convention the research brief states for Edmunds); the search summary itself did not state it. Applies to the 8.8 s figure. Read from search-result summary; page not opened.",
       "check": "unconfirmed",
       "checkNote": "No second-reader result stated Edmunds' rollout convention or the rollout basis of the 8.8 s run; the value rests on the research brief's convention."
+    },
+    {
+      "key": "tyreCategory",
+      "text": "all-season",
+      "publisher": "Subaru (2022 Outback trim comparison)",
+      "url": "https://www.subaru.com/services/vehicles/pdf/trimComparison/2022/OBK",
+      "sourceKind": "manufacturer",
+      "note": "Search summary: Subaru lists \"a 225/65 R17 102H all-season tire as standard on the Base and Premium trims\". Model year 2022, same generation and same tyre size as the 2024 Premium; not a 2024 document. Read from search-result summary; page not opened."
     }
   ],
   "notFound": [
@@ -388,7 +393,6 @@
     "gearCount",
     "differential",
     "tyreModel",
-    "tyreCategory",
     "frontalAreaSqFt",
     "liftCoefficientFront",
     "liftCoefficientRear",
@@ -412,123 +416,72 @@
   "conflicts": [
     {
       "key": "torqueLbFt",
-      "values": [
-        176,
-        178
-      ],
+      "values": [176, 178],
       "note": "Kept 176 lb-ft, Subaru's figure (also Automoblog and most listings). 178 lb-ft appeared on one dealer-run page only; the second reader saw no other source for it. Read from search-result summary; page not opened."
     },
     {
       "key": "epaCombinedMpg",
-      "values": [
-        28,
-        27
-      ],
+      "values": [28, 27],
       "note": "Kept 26/32/28 city/highway/combined (Edmunds, MPGBuddy, DriveClean EPA mirror, a fueleconomy.gov result). Autopadre's 'Premium' listing (https://www.autopadre.com/gas-mileage/subaru-outback) gives 25/31/27, which matches neither the 2.5L nor the 2.4 turbo (22/29/25 range); likely a different year or a data error. Read from search-result summary; page not opened."
     },
     {
       "key": "lengthIn",
-      "values": [
-        191.9,
-        191.1,
-        191.3
-      ],
+      "values": [191.9, 191.1, 191.3],
       "note": "Kept 191.9 in, Subaru's 2024 trim comparison for the Premium (auto123's 2024 Touring agrees). Edmunds lists 191.1 in; iSeeCars shows 191.3 in without naming the trim (another listing gives 191.3 in for the Wilderness, a different body kit). CarExpert's Australian listing gives 4,870 mm. Read from search-result summary; page not opened."
     },
     {
       "key": "widthIn",
-      "values": [
-        74.2,
-        73.0
-      ],
+      "values": [74.2, 73.0],
       "note": "Kept 74.2 in without mirrors (Subaru trim comparison, auto123, Motor Matchup). Edmunds gives 73.0 in without mirrors and 82.0 in with mirrors; the 82.0 in is a with-mirrors figure, not a disagreement. Wilderness is 74.6 in. Read from search-result summary; page not opened."
     },
     {
       "key": "heightIn",
-      "values": [
-        66.1,
-        66.4
-      ],
+      "values": [66.1, 66.4],
       "note": "Kept 66.1 in including roof rails (Subaru trim comparison for the Premium; auto123 Touring agrees). Motor Matchup's 2024 AWD page gives 66.4 in with no trim or roof-rail basis stated. Wilderness is 66.9 in. Read from search-result summary; page not opened."
     },
     {
       "key": "gearRatios",
-      "values": [
-        0.503,
-        0.84
-      ],
+      "values": [0.503, 0.84],
       "note": "Top end of the CVT range. Kept Subaru Europe's 2024 sheet, '4.066 - 0.503' (manufacturer). auto123's 2024 Limited/Touring (Canadian) give '4.07 - 0.84'; a search summary called that range wording ambiguous, and 0.84 may be a manual-mode step rather than the CVT's top ratio. Subaru Europe's own 8th manual-mode step is 0.559. Read from search-result summary; page not opened."
     },
     {
       "key": "finalDriveRatio",
-      "values": [
-        3.9,
-        4.111
-      ],
+      "values": [3.9, 4.111],
       "note": "Kept 3.900 (Subaru Europe 2024 sheet; auto123 2024 Canadian Limited/Touring 3.90). 4.111 (and 4.444 for Wilderness) appears only in Subaru's 2026 US Outback spec sheet, which is the next-generation car; an owner forum article also describes swapping a 3.9:1 final drive for 4.11:1 as a modification. Read from search-result summary; page not opened."
     },
     {
       "key": "dragCoefficient",
-      "values": [
-        0.34,
-        0.33
-      ],
+      "values": [0.34, 0.33],
       "note": "Kept 0.34 (Motor Matchup, 2024 AWD page). 0.33 from subaru-specs.pages.dev (https://subaru-specs.pages.dev/outback/2020-present/body/specs), an unofficial auto-generated page covering 2020-present. Neither is a Subaru figure. Read from search-result summary; page not opened. Second reader: Motor Matchup's 2024 Wilderness AWD page gives 0.35 (other trim, different body kit), and a generic Kevin's Autos FAQ (https://kevinsautos.com/faq/what-is-the-most-aerodynamic-subaru.html) gives 'around 0.33' for the Outback with no trim or source."
     },
     {
       "key": "brakeFrontDiscIn",
-      "values": [
-        12.0,
-        12.4
-      ],
+      "values": [12.0, 12.4],
       "note": "Not recorded. Cars.com's 2024 Outback specs list 12 in front and 12 in rear rotor diameter without saying which trim; auto123's 2024 Wilderness and Limited XT (turbo trims) list 12.4 in front and 11.8 in rear. Subaru Europe's 2024 sheet says both axles have ventilated discs on the 2.5i trims, but gave no diameters in the summary. No Premium-specific size surfaced. Read from search-result summary; page not opened."
     },
     {
       "key": "topSpeedMph",
-      "values": [
-        119.92
-      ],
+      "values": [119.92],
       "note": "Not recorded: 193 km/h (119.92 mph) is for the European-market 2021 Outback 2.5i rated 169 hp (thecarspec.net, auto-data.net), a different market rating; Motor Matchup's simulated figures for older 2.5i trims range from 114 to 124 mph. No figure for the US 182 hp 2024 Premium surfaced. Read from search-result summary; page not opened."
     },
     {
       "key": "test0to60Sec",
-      "values": [
-        8.8,
-        8.5,
-        8.7,
-        7.8,
-        8.6,
-        7.1,
-        9.8,
-        9.1,
-        8.1,
-        9.0,
-        6.0
-      ],
+      "values": [8.8, 8.5, 8.7, 7.8, 8.6, 7.1, 9.8, 9.1, 8.1, 9.0, 6.0],
       "note": "Kept 8.8 s, Edmunds' own test of an Outback Limited with the base 2.5L four-cylinder (CVT, AWD), no rollout: the only figure where the tester's own pages (Edmunds' 2024 Outback page and its 2020 review) name the car and the engine. Each other tester gave a single figure, so no tester had a fuller set. 8.5 s is a road test of a 2020 Outback Touring with the naturally aspirated 2.5 carried on Yahoo Autos ('2020 Subaru Outback Touring Wagon Will Not Be Rushed', https://autos.yahoo.com/2020-subaru-outback-touring-wagon-130000373.html; the same piece gives 6.3 s for the turbo Touring XT); the summary did not name the tester and showed no quarter mile, skidpad, braking or weight. Other records in this folder cite autos.yahoo.com road tests as Car and Driver syndication, so it is probably Car and Driver's, whose times subtract a one-foot rollout and so read quicker than a no-rollout time for the same car; unconfirmed. 8.7 s is MotorTrend's year-long test of the 2.5 as reported second-hand in a search summary of motorbiscuit.com pages; MotorTrend's own page did not surface (it would also be a rollout time). 7.8 s (with 16.01 s @ 84.9 mph) is Motor Matchup's 2020 Touring page (https://www.motormatchup.com/catalog/Subaru/Outback/2020/Touring-4DR-AWD), no test source stated. On Consumer Reports' 7.1 s, one summary in the test-figure pass said its 2020 test car was the 2.5-liter; that is not settled, and it is far quicker than every other 2.5 figure. Earlier note, written before any test figure was recorded: Not recorded: no named instrumented test of a 2024 Outback with the 2.5L CVT AWD surfaced in 14 searches, including searches aimed at Car and Driver, MotorTrend and Consumer Reports. 8.6 s (with 16.7 s @ 83.9 mph in the quarter mile) is a 2023 Outback, Touring trim, 3,896 lb, attributed to Car and Driver only by the aggregator 0-60specs.com (https://www.0-60specs.com/subaru/outback-0-60-times), whose attribution earlier research found inconsistent; a search for the original Car and Driver test did not find it. 7.1 s is a dealer-hosted Consumer Reports sheet for the 2024 Outback with no trim or engine named (may be the turbo). 9.8 s 0-62 mph is Autocar's UK test of a 2023 Outback (European 169 PS 2.5i; https://www.autocar.co.uk/node/66041). 9.1 s is Consumer Reports' 2026 Outback Premium (next generation). 8.1 s (motormatchup.com, no source), about 9.0 s (drivechicago.com, approximate) and 6.0 s (2024 Touring XT turbo, MotorWeek) carried over from earlier research. Older: Car and Driver 2015 2.5i 9.1 s; Edmunds 2010 2.5i manual 9.4 s. Read from search-result summary; page not opened."
     },
     {
       "key": "testQuarterMileSec",
-      "values": [
-        16.7
-      ],
+      "values": [16.7],
       "note": "Not recorded: 16.7 s @ 83.9 mph is the same 2023 Outback Touring figure set that 0-60specs.com attributes to Car and Driver (see test0to60Sec); trim and year differ and the attribution is unconfirmed. Edmunds' 2026 Outback Limited (next generation) ran 14.8 s. Read from search-result summary; page not opened."
     },
     {
       "key": "testBraking60to0Ft",
-      "values": [
-        128,
-        133
-      ],
+      "values": [128, 133],
       "note": "Not recorded: 128 ft is Edmunds' 2026 Outback Limited (next generation); 133 ft is Edmunds' 2010 Outback 2.5i manual. Car and Driver's 2015 2.5i stopped from 70 mph in 173 ft (previous generation). Consumer Reports' 2026 review mentions dry and wet stops without figures in the summaries. Read from search-result summary; page not opened."
     },
     {
       "key": "testSkidpadG",
-      "values": [
-        0.81,
-        0.83,
-        0.77
-      ],
+      "values": [0.81, 0.83, 0.77],
       "note": "Not recorded: all are other generations. Car and Driver 2015 Outback 2.5i 0.81 g; Edmunds 2026 Outback 0.83 g on a 200 ft skidpad; Edmunds 2010 Outback 2.5i 0.77 g. Read from search-result summary; page not opened."
     }
   ],

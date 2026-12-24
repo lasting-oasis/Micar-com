@@ -347,16 +347,14 @@ describe('test figures that are not a check of this configuration, set apart', (
     expect(apart[0].reason).toMatch(/second-read/);
   });
 
-  it('reads the real F-150 Raptor record: none of its test figures is a check (none was second-read)', () => {
-    const raptor = sheetById('2024-ford-f-150-raptor')!;
-    for (const [k, v] of Object.entries(raptor.tests)) {
-      if (k === 'rollout' || k === 'skidpadDiameterFt') continue;
-      expect(v, k).toBeNull();
-    }
-    const tacoma = sheetById('2024-toyota-tacoma-trd-off-road')!;
-    expect(tacoma.tests.skidpadG).toBeNull();
-    expect(tacoma.tests.braking70to0Ft).toBeNull();
-    expect(tacoma.tests.zeroToSixtySec?.value).toBe(7.0);
+  it('reads the real F-150 Raptor and Tacoma records: figures set apart until a second reader had looked are checks now that one has', () => {
+    const raptor = sheetById('2024-ford-f-150-raptor')!, tacoma = sheetById('2024-toyota-tacoma-trd-off-road')!;
+    expect([raptor.tests.zeroToSixtySec?.value, raptor.tests.quarterMileSec?.value, raptor.tests.braking70to0Ft?.value]).toEqual([5.2, 13.9, 214]);
+    expect([tacoma.tests.zeroToSixtySec?.value, tacoma.tests.braking70to0Ft?.value]).toEqual([7.0, 171]);
+    // The rule itself still holds: the same figure without a check mark is set apart.
+    const unread = record([test('testBraking70to0Ft', 171, 'Car and Driver', OWN, 'This car.')]);
+    for (const f of unread.fields) if (f.key === 'testBraking70to0Ft') delete f.check;
+    expect(readResearch(unread).sheet.tests.braking70to0Ft).toBeNull();
   });
 
   it('keeps a figure whose note only mentions another test, session or model year beside it', () => {

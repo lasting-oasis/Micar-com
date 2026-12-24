@@ -331,6 +331,10 @@ describe('transmissions and gearing', () => {
       expect(drivelineEfficiency(t, 'AWD')).toBeCloseTo(drivelineEfficiency(t, 'RWD') - AWD_EFFICIENCY_PENALTY, 12);
       expect(drivelineEfficiency(t, '4WD')).toBe(drivelineEfficiency(t, 'AWD'));
     }
+    // The gearbox alone is 86 to 94% (automatic) and about 88% (belt CVT); the final drive takes some 3% more (sources: classes.ts).
+    expect(TRANSMISSION.automatic.efficiency).toBeGreaterThanOrEqual(0.86 * 0.97);
+    expect(TRANSMISSION.automatic.efficiency).toBeLessThanOrEqual(0.90 * 0.98);
+    expect(TRANSMISSION.cvt.efficiency).toBeLessThanOrEqual(0.88 * 0.98);
     // a belt CVT loses the most, an electric car's single reduction the least
     for (const t of boxes) {
       expect(TRANSMISSION.cvt.efficiency).toBeLessThanOrEqual(TRANSMISSION[t].efficiency);

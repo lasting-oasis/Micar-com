@@ -246,16 +246,7 @@
     },
     {
       "key": "gearRatios",
-      "numbers": [
-        4.89,
-        3.17,
-        2.15,
-        1.56,
-        1.18,
-        0.94,
-        0.76,
-        0.61
-      ],
+      "numbers": [4.89, 3.17, 2.15, 1.56, 1.18, 0.94, 0.76, 0.61],
       "publisher": "Porsche (2020 911 Carrera S and Carrera 4S US specifications)",
       "url": "https://newsroom.porsche.com:443/dam/jcr:d5712d5c-b376-41d9-8201-09731162e143/2020_911_Carrera_S_and_911_Carrera_4S_US_specifications.pdf.PDF",
       "sourceKind": "manufacturer",
@@ -423,16 +414,30 @@
       "note": "Set because the test figures are Car and Driver's, which uses a 300-ft skidpad (as the research brief states). No skidpad result for this test appeared in any summary, so testSkidpadG is in notFound. Read from search-result summary; page not opened.",
       "check": "unconfirmed",
       "checkNote": "Second reader: no summary showed a skidpad result or pad diameter for this test, and the tester's own domain is not reachable by the search tool; 300 ft is the tester's general practice and has no testSkidpadG beside it, so it carries no information on its own."
+    },
+    {
+      "key": "engineLocation",
+      "text": "rear",
+      "publisher": "Porsche (2020 911 Carrera US specifications)",
+      "url": "https://download.newsroom.porsche.com/dam/jcr:683ce58d-5a57-4bd0-bf5f-b1bf5fe1931d/2020_911_Carrera_and_911_Carrera_Cabriolet_US_specifications.pdf",
+      "sourceKind": "manufacturer",
+      "note": "Search summary: \"The Porsche US spec sheet for the 2020 911 Carrera confirms a rear-engine layout with a twin-turbo boxer. It lists 379 hp @ 6500\". Model year 2020, same 992.1 Carrera and 379 hp engine as 2024. Read from search-result summary; page not opened."
+    },
+    {
+      "key": "tyreCategory",
+      "text": "max-performance",
+      "publisher": "Tire Rack",
+      "url": "https://www.tirerack.com/tires/tests/testDisplay.jsp?ttid=269",
+      "sourceKind": "test",
+      "note": "The tyre on file is a Pirelli P Zero (NA1). Tire Rack tests the P Zero (PZ4) in its Max Performance Summer group (a search summary of its 2019, 2021 and 2023 tests; page not opened), which is this package's max-performance category. That the NA1 is a PZ4 was not confirmed."
     }
   ],
   "notFound": [
     "weightDistFrontPct",
     "cgHeightIn",
-    "engineLocation",
     "boostPsi",
     "awdSystem",
     "differential",
-    "tyreCategory",
     "frontalAreaSqFt",
     "liftCoefficientFront",
     "liftCoefficientRear",
@@ -451,36 +456,22 @@
   "conflicts": [
     {
       "key": "curbWeightLb",
-      "values": [
-        3354,
-        3318,
-        3351,
-        3311
-      ],
+      "values": [3354, 3318, 3351, 3311],
       "note": "Kept 3,354 lb: Porsche's 2020 US sheet for the base Carrera (as summarized), matched by Cars.com and Edmunds for the 2024 Carrera Coupe. 3,318 lb (Auto123, 2024 Carrera), 3,351 lb (Encycarpedia) and 3,311 lb (the Yahoo buyer's guide) are reference listings from the card research. 3,342 lb is Porsche's 992.2 Carrera (2025) figure and 3,254 / 3,338 lb belong to the Carrera T. Read from search-result summary; page not opened."
     },
     {
       "key": "trackRearIn",
-      "values": [
-        61.2,
-        61.3
-      ],
+      "values": [61.2, 61.3],
       "note": "Kept 61.2 in (1,557 mm) from Stuttcars' 2020 Carrera technical specifications; Auto123's 2024 Carrera coupe listing shows 61.3 in. The 0.1 in gap is likely rounding of the same figure; neither is a maker page. Read from search-result summary; page not opened."
     },
     {
       "key": "turningCircleFt",
-      "values": [
-        36.7,
-        36.8
-      ],
+      "values": [36.7, 36.8],
       "note": "Kept 36.7 ft from CarExpert (stated with its 11,200 mm metric equivalent); Auto123 gives 36.8 ft. Both are reference listings for the 2024 Carrera. Read from search-result summary; page not opened."
     },
     {
       "key": "torqueRpmLow",
-      "values": [
-        1900,
-        1950
-      ],
+      "values": [1900, 1950],
       "note": "Kept 1,900 rpm, which the summary attributed to Porsche's 2020 US sheet; the same summary said a 2021 spec sheet gives 1,950-5,000 rpm. Both reached me through a republisher, not a Porsche page. Read from search-result summary; page not opened."
     },
     {
@@ -501,71 +492,42 @@
     },
     {
       "key": "test0to60Sec",
-      "values": [
-        3.2,
-        3.0,
-        3.5,
-        4.0
-      ],
+      "values": [3.2, 3.0, 3.5, 4.0],
       "note": "Kept Car and Driver's 3.2 s for a 2020 base RWD PDK Carrera. A Rennlist forum thread reposts Car and Driver figures of 3.0 s to 60 and 140 ft 70-0 without naming the trim. Edmunds' 3.5 s (11.7 s at 117.2 mph, 102 ft 60-0, 1.07 g on a 200-ft pad) is the 2025 992.2 Carrera, a different car (388 hp). 4.0 s (3.8 s with Sport Chrono) is Porsche's claim, not a test. Read from search-result summary; page not opened. Second reader: the Rennlist thread that surfaced in this run is titled 'C&D 991.2 Base Carrera PDK test results' (the previous generation; it quotes 135 ft 70-0 and 1.06 g), so forum reposts of Car and Driver figures must not be read as the 992 test. Edmunds wrote that its 2025 Carrera's 3.5 s was '0.1 seconds quicker than the 2020 Carrera Coupe we tested', i.e. Edmunds also tested the 992.1 car and found it slower than 3.5 s; that figure was not printed in the summary and is not recorded."
     },
     {
       "key": "testSkidpadG",
-      "values": [
-        1.08
-      ],
+      "values": [1.08],
       "note": "Not recorded. The card research saw a Rennlist forum post quoting a Car and Driver base Carrera test dated 12/1/2020 at 1.08 g and 139 ft 70-0; this run saw a Rennlist repost with 140 ft 70-0. Forum reposts disagree with each other and were not read from the publisher, so testSkidpadG and testBraking70to0Ft stay in notFound. Read from search-result summary; page not opened. Second reader: two searches found no skidpad or braking figure for the 2020 base Carrera test; the only forum figures that surfaced (135 ft 70-0, 1.06 g) are from a thread titled 'C&D 991.2 Base Carrera PDK test results', the previous generation. Test-figure pass (2026-11-24): Stuttcars' 992.2 Carrera Coupe page (https://www.stuttcars.com/porsche-911-carrera-coupe-9922/) was summarized as saying Car and Driver's comparison 'was against an early 992.1 test car, with skidpad 1.09 g vs. 1.08 g', without naming the 992.1 car's trim. That is a second result agreeing on 1.08 g, but it is still not tied to the base Carrera, so testSkidpadG stays in notFound. Read from search-result summary; page not opened."
     },
     {
       "key": "finalDriveRatio",
-      "values": [
-        3.39,
-        3.56
-      ],
+      "values": [3.39, 3.56],
       "note": "Recorded at 3.39 by the second reader. A new summary tied 'a 3.39 rear axle ratio and 0.92 rear constant transaxle ratio' to Porsche's 2020 Carrera / Carrera Cabriolet US sheet and the same 3.39 / 0.92 to the Carrera S / 4S sheet; the first run had seen the line without a model name and on Stuttcars for the 2025 (992.2) Carrera S, and had left the key in notFound. 3.56 is the manual gearbox (Stuttcars, Carrera 4S Cabriolet), not the PDK. Open point: whether the 0.92 constant ratio multiplies into the overall reduction. Read from search-result summary; page not opened."
     },
     {
       "key": "weightDistFrontPct",
-      "values": [
-        38,
-        36.4
-      ],
+      "values": [38, 36.4],
       "note": "Not recorded. 38% front / 62% rear is a 911UK forum reading of a video of what looked like a Carrera S; 36.4% front is Edmunds' test weight of a Carrera S (3,428 lb). Neither is this configuration. Read from search-result summary; page not opened. Second reader: a search for the base Carrera's front/rear weight split and test weight returned none."
     },
     {
       "key": "groundClearanceIn",
-      "values": [
-        4.8,
-        4.7,
-        4.5
-      ],
+      "values": [4.8, 4.7, 4.5],
       "note": "Kept 4.8 in (121 mm, CarExpert 2024 Carrera) at low confidence. The card research saw about 4.7 in on an unattributed listing for the base coupe with steel suspension, 4.5 in for the Carrera T, and the 121 mm figure attributed in one summary to the Carrera T; Cars.com shows N/A for the Carrera Coupe. Read from search-result summary; page not opened."
     },
     {
       "key": "horsepower",
-      "values": [
-        379,
-        388,
-        394
-      ],
+      "values": [379, 388, 394],
       "note": "Kept 379 hp. 388 hp (Porsche US) and 394 PS figures belong to the 992.2 Carrera, sold in the US as model year 2025; several European sites label that car '2024'. Read from search-result summary; page not opened."
     },
     {
       "key": "topSpeedMph",
-      "values": [
-        182,
-        183,
-        180,
-        193,
-        194
-      ],
+      "values": [182, 183, 180, 193, 194],
       "note": "Kept 182 mph (Porsche's claimed top track speed for the 379 hp car). 183 mph (294 km/h) is the 992.2 Carrera. Read from search-result summary; page not opened. Second reader: a new summary again gave 182 mph (official) for the base Carrera. 180 mph is the Carrera 4 page. 193 mph is the Yahoo buyer's guide with no trim stated (the same guide that carried a 3,311 lb weight). 194 mph is a Motor1 headline, 'Base Porsche 911 Still Plenty Fast In Autobahn Top Speed Run, Hits 194 MPH', a road run with no model year or instrumentation shown in the result, so it is neither Porsche's claim nor a usable testTopSpeedMph."
     },
     {
       "key": "testWeightDistFrontPct",
-      "values": [
-        36.4
-      ],
+      "values": [36.4],
       "note": "Not recorded: a second tester, and Car and Driver's set stays in the fields. The technical data for auto motor und sport's 'Kosten und Realverbrauch' test of a Porsche 911 (992) Carrera (https://www.auto-motor-und-sport.de/test/kosten-realverbrauch-porsche-911-992-carrera/technische-daten/) was summarized as 'Leergewicht 1595 kg', 'Leergewicht Testwagen 1527 kg' (test-car weight, in kg as published, not converted, so not entered under testWeightLb) and 'Gewichtsverteilung 36,4 / 63,6 %', read as front / rear. It is a European-market 992 Carrera. Neither the model year nor the transmission was stated, and the summary itself said it could not tell whether the figures belong to the PDK car. It also did not explain why the test car weighs less than the listed Leergewicht. The same 36.4% front figure is recorded for Edmunds' Carrera S test weight under weightDistFrontPct. Read from search-result summary; page not opened."
     }
   ],

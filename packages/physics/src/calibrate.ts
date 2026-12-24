@@ -37,17 +37,28 @@ function copySheet(sheet: PhysicsSheet): PhysicsSheet {
   return { ...sheet, tests: { ...sheet.tests }, calibration: { ...sheet.calibration } };
 }
 
+/** Whether a tester's note says the top speed was held by the car's governor. */
+function saysGoverned(note: string): boolean {
+  return /\bgovern(or|ed)\b/i.test(note) && !/\b(not|never|no)\s+govern|ungoverned/i.test(note);
+}
+
 /**
  * The sheet as its tests were run: where the tests carry the scale weight of the car that ran them (tests.testWeightLb,
  * and its front share when given), that is the curb weight; the resolver adds the driver, who was in the car for the
  * runs. A check compares like with like: on a curb weight from the listings, or the class blank where none is on file,
  * the bench car is not the car that was timed (the Raptor and the Tacoma ran at the pickup blank's 5,071 lb against
- * test trucks of 5,947 and 4,794 lb). A sheet without a test weight comes back as it is.
+ * test trucks of 5,947 and 4,794 lb). A governor is a setting of the car in the same way: where the tester says the top
+ * speed was the governor's and the sheet has none, the car is run with it (the check then asks whether it has the power
+ * to reach it, as the plan's "a governed car, its limiter" does). A sheet with neither comes back as it is.
  */
 export function asTested(sheet: PhysicsSheet): PhysicsSheet {
   const w = sheet.tests.testWeightLb;
-  if (figure(w) === null) return sheet;
+  const top = sheet.tests.topSpeedMph;
+  const governor = top !== null && figure(top) !== null && figure(sheet.topSpeedMph) === null && saysGoverned(top.source.note ?? '');
+  if (figure(w) === null && !governor) return sheet;
   const out = copySheet(sheet);
+  if (governor) { out.topSpeedMph = top; out.topSpeedGoverned = { value: true, source: top.source }; }
+  if (figure(w) === null) return out;
   out.curbWeightLb = w;
   const front = sheet.tests.testWeightDistFrontPct;
   if (figure(front) !== null) out.weightDistFrontPct = front;
