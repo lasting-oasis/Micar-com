@@ -41,5 +41,6 @@ describe('what is said over whatever is open', () => {
     expect(noticeMs(20, true, true)).toBeLessThan(6000); expect(noticeMs(60, false, true)).toBe(3200); // (on the road it covers the view)
     for (const lobby of [true, false]) expect(noticeMs(60, lobby, false)).toBeNull();
   });
+  it('a race that was saved late is good news', () => { const s = src('../VanillaThreeScene.tsx'); expect(s).toMatch(/say = \(s: string, good = false\) => useGameStore\.setState\(good \? \{ goodNotice: s \} : \{ driveNotice: s \}\)/); expect(s).toMatch(/'res\.savedLate'\)[^\n]*, true\);/); });
   it('is drawn by the page, in town as on The Strip', () => { const a = src('../App.tsx'), i = a.indexOf('const RacingHud = '); expect(a.slice(i, a.indexOf('\n};', i))).toContain('<Notices />'); });
 });

@@ -551,7 +551,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const emitJoin = () => {
         had = !!get().account; asked = !!letIn; // (a page opened on the kept sign-in asks with it until it is in for the first time: then its driver may have signed out)
         sent = had || asked || (opts.mode === 'session' && !get().playerId) ? readSession() : null;
-        const mine = { page: PAGE, proto: PROTO, ...(!sent && letIn?.key ? { key: letIn.key } : {}) };
+        const mine = { page: PAGE, proto: PROTO, ...(!sent && letIn?.key ? { key: letIn.key } : {}), ...(get().playerId && !asked && !get().superseded ? { back: true } : {}) }; // `back`: by itself, and not because its driver asked ("Play here", "Continue here")
         if (sent) socket.emit('join', { mode: 'session', session: sent, ...mine });
         else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), ...mine });
         else if (opts.mode === 'session') socket.emit('join', { mode: 'guest', name: get().gameState?.players[get().playerId ?? '']?.name ?? '', ...mine }); // signed out since: a guest under the name they have

@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { signMagic } from './accounts';
-import { eventDistance, raceFloor } from './payout';
+import { OUTRUN_MIN_MS, eventDistance, raceFloor } from './payout';
 import { EVENTS } from './data';
 import { APP, next, people, startServer, type Person, type Server } from './serverKit';
 import { TRACKS, routeFor } from './strip/district';
@@ -245,6 +245,13 @@ describe.concurrent('an entry is answered, said again, and set aside for the nex
     const none = next<any>(q.s, 'update', u => !u.players[q.id].inventory.length); expect(await ask(q, 'quit_event', entry(one))).toEqual({ ok: true }); await none; expect(onDisk(server, account)).toMatchObject({ money: 0, open: null });
     q.s.emit('claim_allowance'); await sleep(200); await inCar(q); await ask(q, 'enter_event', entry(two)); expect(await ask(q, 'quit_event', entry(one))).toEqual({ ok: true }); await drive(); // the same word again, late: the next race is not touched by it
     expect(await ask(q, 'finish_event', result(two))).toMatchObject({ ok: true, saved: true }); expect(await ask(q, 'finish_event', result(one))).toEqual({ ok: false, why: 'no live entry' }); expect(onDisk(server, account)).toMatchObject({ wins: 1, runs: 1, open: null });
+  }, 60_000);
+
+  it("the prize of an outrun that went with the line is paid on the next connection, once however often it is asked for", async () => {
+    const at = newKey(), p = await r.joinAs({ mode: 'guest', name: 'Outran', page: at }), { account, session } = await r.signIn(p, 'outran@example.invalid'), key = newKey(); await inCar(p); await sleep(OUTRUN_MIN_MS + 500); p.s.close(); await sleep(300);
+    const before = onDisk(server, account).money, q = await page(session, at), card = next<any>(q.s, 'event_result'); expect(await ask(q, 'finish_outrun', { won: true, key })).toEqual({ ok: true }); const { cash } = await card; expect(cash).toBeGreaterThan(0); expect(onDisk(server, account).money).toBe(before + cash);
+    let more = 0; q.s.on('event_result', () => { more++; }); expect(await ask(q, 'finish_outrun', { won: true, key })).toEqual({ ok: true }); q.s.close(); await sleep(300); const z = await page(session, at); expect(await ask(z, 'finish_outrun', { won: true, key })).toEqual({ ok: true });
+    expect([more, onDisk(server, account).money]).toEqual([0, before + cash]); expect(await ask(z, 'finish_outrun', { won: true, key: newKey() })).toEqual({ ok: false }); // (another one, and the car is back: nothing to ask for)
   }, 60_000);
 
   it('a rental in which an outrun was begun is raced: loading the page again gives nothing back for it', async () => {

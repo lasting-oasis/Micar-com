@@ -1,12 +1,12 @@
-/* What the server has to hear of a run besides its result (outbox.ts): that it began, and that it was given up. A line that
+/* What the server has to hear of a run besides its result (outbox.ts): that it began, that it was given up, and that an outrun was won. A line that
    stands still takes such a word along and nobody is told, so each is kept until it is answered and said again on the next
    connection, in the order they were said: a race given up is closed before the next one opens. The server takes a word that
    comes twice as one (server.ts enter_event, quit_event). A server that does not answer yet hears each word once, as it would
    start a race's clock again. Pure: the socket is given. */
 
 export type Word = {
-  ev: 'enter_event' | 'quit_event' | /** a lost one only, when there was no connection: a rental goes back with it */ 'finish_outrun';
-  msg: { eventId?: string; key?: string; restart?: true; won?: false };
+  ev: 'enter_event' | 'quit_event' | /** one that was won, by a name of its own; a lost one only when there was no connection, as a rental goes back with it */ 'finish_outrun';
+  msg: { eventId?: string; key?: string; restart?: true; won?: boolean };
   /** the account it was said on; none: a guest's, who may have signed in since */ who?: string;
 };
 
@@ -26,6 +26,6 @@ export class Entries {
       const ok = (a as { ok?: unknown } | null)?.ok; if (typeof ok !== 'boolean' || !this.open.includes(w)) return;
       this.drop(w); if (!ok && w.msg.key) this.refused(w.msg.key);
     });
-    if (up) { this.heard.add(w); if (!this.answers() || w.ev === 'finish_outrun') this.drop(w); }
+    if (up) { this.heard.add(w); if (!this.answers() || (w.ev === 'finish_outrun' && !w.msg.key)) this.drop(w); }
   }
 }

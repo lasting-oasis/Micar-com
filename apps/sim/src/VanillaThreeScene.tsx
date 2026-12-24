@@ -769,14 +769,14 @@ export function VanillaThreeScene() {
         // them back and send them on the next one before the join, to a player who is not there yet.
         let runName = '', known = false, out: 'noEntry' | 'notEntered' | null = 'noEntry'; // the live run's key, new with every start; whether the server knew its car; why it is not in for the prize (null: it is)
         const toldRun = (run: HeldRun, a: RunAnswer | null) => {
-            const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string) => useGameStore.setState({ driveNotice: s });
+            const settling = noteOf(a, !!useGameStore.getState().account), say = (s: string, good = false) => useGameStore.setState(good ? { goodNotice: s } : { driveNotice: s });
             const { resultKey, reward } = useDriveUi.getState();
             if (resultKey === run.key) {
                 useDriveUi.setState({ settling });
                 if (a?.ok && a.reward && !reward) useDriveUi.setState({ reward: a.reward });
             }
             else if (settling === 'late' || settling === 'guestLost') say(t(getLang(), `res.${settling}`)); // its card is closed
-            else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')));
+            else if (a?.ok && a.saved && !a.again && Date.now() - run.at > 10_000) say(t(getLang(), 'res.savedLate').replace('{n}', (a.reward?.cash ?? 0).toLocaleString('en-US')), true);
         };
         const accountOn = (st: ReturnType<typeof useGameStore.getState>) => st.gameState?.players[st.playerId ?? '']?.accountId;
         const outbox = new Outbox(shelves(), () => { const st = useGameStore.getState(); return st.playerId && st.socket?.id === st.playerId ? accountOn(st) ?? null : undefined; }, ({ at: _at, who: _who, ...run }, answer) => {
@@ -857,10 +857,11 @@ export function VanillaThreeScene() {
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else if (!drivingPractice && !out) tell('quit_event', { eventId: ev.id, key: runName, ...(restarting ? { restart: true } : {}) }); },
             remotePose: (pid, route) => remotes.get(pid)?.pose(serverNow(), route) ?? null,
             remoteQuiet: pid => remotes.get(pid)?.quiet(serverNow()) ?? null,
-            // one won with no connection is not paid, and the driver is told; one lost is told on the next, as the rental goes back with it
+            // one won is said until the server answers, on the next connection too; one lost is told on that, as the rental goes back with it
             onOutrun: won => {
                 if (drivingPractice) return;
-                if (useGameStore.getState().socket?.connected) socketEmit('finish_outrun', { won }); else if (won) say(t(getLang(), 'res.notPaid'), true); else if (rentalId) tell('finish_outrun', { won });
+                const up = !!useGameStore.getState().socket?.connected;
+                if (won) { tell('finish_outrun', { won, key: runKey() }); if (!up) say(t(getLang(), 'res.held'), true); } else if (up) socketEmit('finish_outrun', { won }); else if (rentalId) tell('finish_outrun', { won });
             },
             // Night Tuner's near-miss cash is not ported (onNearMiss)
         });

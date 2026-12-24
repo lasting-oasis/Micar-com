@@ -36,6 +36,11 @@ describe('what the server hears of a run besides its result', () => {
   it('an outrun lost without a connection is told once on the next one', () => {
     const { L, E, took } = line(); L.up = false; E.say({ ev: 'finish_outrun', msg: { won: false } }); L.up = true; E.again(); E.again(); expect(took()).toEqual(['finish_outrun false']);
   });
+  it('an outrun that was won is said until it is answered, by a name of its own; a server that does not answer hears it once', () => {
+    const { L, E, took } = line(); E.say({ ev: 'finish_outrun', msg: { won: true, key: 'w' } }); E.again(); expect(took()).toEqual(['finish_outrun w', 'finish_outrun w']); L.acks[1]({ ok: true }); E.again(); expect(took()).toEqual([]);
+    L.up = false; E.say({ ev: 'finish_outrun', msg: { won: true, key: 'x' } }); L.up = true; E.again(); expect(took()).toEqual(['finish_outrun x']); L.acks[2]({ ok: false }); E.again(); expect(took()).toEqual([]);
+    const old = line(false); old.E.say({ ev: 'finish_outrun', msg: { won: true, key: 'y' } }); old.E.again(); expect(old.took()).toEqual(['finish_outrun y']);
+  });
   it("the page has become another account's, or a guest's: nothing is said for the driver before; a guest who signed in since is still the same one", () => {
     const { E, took } = line(); E.say(enter('a', 'ana')); took(); E.again('bo'); E.again('ana'); expect(took()).toEqual([]);
     E.say(enter('b', 'ana')); took(); E.again(undefined); E.again('ana'); expect(took()).toEqual([]);

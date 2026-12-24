@@ -49,6 +49,14 @@ describe('the page when its connection drops', () => {
     const id = S().playerId; await drop(); expect(S().superseded).toBe(false); expect(S().playerId).not.toBe(id); S().disconnect(); expect(S().superseded).toBe(false); kept.clear();
   }, 60_000);
 
+  it('by itself it does not take the account from the page its driver went on with meanwhile: that one plays on, and this one asks', async () => {
+    const session = await member('Ivy'); kept.set('micar.session', session); S().connect({ mode: 'session' }); await until(() => !!S().account); line.cut();
+    const phone = await others.joinAs({ mode: 'session', session }); let gone = ''; phone.s.on('disconnect', (why: string) => { gone = why; }); await until(() => S().superseded); await sleep(1500);
+    expect(gone).toBe(''); expect(S().superseded).toBe(true); expect(phone.s.connected).toBe(true);
+    S().playHere(); await until(() => !S().superseded && !!me() && S().socket!.connected); expect(S().account).not.toBeNull(); await until(() => gone !== ''); expect(gone).toBe('io server disconnect');
+    await drop(); expect(S().superseded).toBe(false); S().disconnect(); kept.clear(); // (nobody else has it: it comes back by itself, as ever)
+  }, 60_000);
+
   it('asks again for a sign-in that went with the connection, until it has an answer', async () => {
     S().connect({ mode: 'guest', name: 'Gil' }); await until(() => !!me()); const was = S().playerId, asked = vi.spyOn(S().socket!, 'emit'), asks = () => asked.mock.calls.filter(c => c[0] === 'link_account').length;
     line.cut(); S().linkAccount({ magic: signMagic('gil@example.invalid', Date.now(), SECRET) }); await until(() => !!S().account && me()?.guest === false); // (sent into a line that is gone; the answer and the player it changed come one after the other)
@@ -118,7 +126,7 @@ describe('the page when its connection drops', () => {
   it('is the page of whoever has signed in in the other window since, as a whole', async () => {
     await newPage(); const [session, theirs] = [await member('Bo'), await member('Mo')]; kept.set('micar.session', session); S().connect({ mode: 'session' }); await until(() => !!S().account); const bo = S().account!.id;
     S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); // (Bo waits in a room of his friends')
-    S().openGarage('some-car'); const other = await others.joinAs({ mode: 'session', session: theirs }); other.s.emit('claim_allowance', {}); await sleep(200); kept.set('micar.session', theirs); // (Bo signed out there and Mo signed in)
+    S().openGarage('some-car'); const other = await others.joinAs({ mode: 'session', session: theirs }); other.s.emit('claim_allowance', {}); await sleep(200); other.s.close(); await sleep(200); kept.set('micar.session', theirs); // (Bo signed out there and Mo signed in; that window is closed again)
     await drop(); expect(S().account!.id).not.toBe(bo); expect(S().account!.identity).toMatchObject({ email: 'mo@example.invalid' }); expect(me()).toMatchObject({ name: 'Mo', guest: false, accountId: S().account!.id, money: other.init.state.players[other.id].money + ALLOWANCE });
     expect(S().garageCarId).toBeNull(); expect(kept.get('micar.session')).toBe(theirs); await sleep(300); expect([S().race, S().raceCode]).toEqual([null, null]); // nor is she in the room he was in
     S().createRace('royal_drag', 'ronin', 4); await until(() => !!S().race); const { code } = S().race!; await drop(); await until(() => S().race?.code === code); S().disconnect(); kept.clear(); // (her own she comes back to)
