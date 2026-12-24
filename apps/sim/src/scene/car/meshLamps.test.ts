@@ -169,8 +169,8 @@ describe('lamps fitted to a model from its own shape', () => {
         const big = box(4.8, 1.9, 1.45); // 8 segments a side; the models have ~24k triangles: use a denser box
         const dense = new THREE.BoxGeometry(1.9 * S, 1.45 * S, 4.8 * S, 40, 40, 40); dense.translate(0, 1.45 * S / 2, 0);
         meshLamps(dense, big, 'suv', 1.1 * S); // (the first call also compiles the code: ~20 ms in node)
-        let ms = Infinity; // the fastest of five (other test files run alongside and share the CPU)
-        for (let k = 0; k < 5; k++) { const t = performance.now(); meshLamps(dense, big, 'suv', 1.1 * S); ms = Math.min(ms, performance.now() - t); }
+        let ms = Infinity; // the fastest of five, in time on the processor (other test files run alongside and share it)
+        for (let k = 0; k < 5; k++) { const t = process.cpuUsage(); meshLamps(dense, big, 'suv', 1.1 * S); ms = Math.min(ms, process.cpuUsage(t).user / 1000); }
         expect(dense.getIndex()!.count / 3).toBeGreaterThan(19000);
         expect(ms).toBeLessThan(40); // ~3-5 ms in node; generous for a slow CI runner
     });

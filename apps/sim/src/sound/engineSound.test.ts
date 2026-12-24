@@ -196,9 +196,9 @@ describe('EngineSound: safety and cost', () => {
     Object.assign(s, { rpm: 6000, throttle: 1, load: 1 });
     const L = new Float32Array(128), R = new Float32Array(128);
     for (let q = 0; q < 2 * SR / 128; q++) s.render(L, R); // warm the JIT
-    const t0 = performance.now();
+    const t0 = process.cpuUsage(); // (this test's own time on the processor: what else the machine is doing is nothing to it)
     for (let q = 0; q < 10 * SR / 128; q++) s.render(L, R);
-    const ms = performance.now() - t0;
+    const ms = process.cpuUsage(t0).user / 1000;
     console.log(`engine sound: 10 s of V8 audio in ${ms.toFixed(0)} ms (${(ms / 100).toFixed(2)}% of one core here)`);
     expect(ms).toBeLessThan(2000);
   });
