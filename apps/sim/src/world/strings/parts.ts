@@ -55,7 +55,7 @@ export const PART_WORDS: Readonly<Record<string, string>> = {
   'Lighter car: faster everywhere.': 'Un auto más ligero es más rápido en todo.',
 
   // the dyno's sliders
-  Aerodynamics: 'Aerodinámica', 'Brake bias': 'Reparto de frenado', 'Ride height': 'Altura', Steering: 'Dirección', 'Final drive': 'Relación final',
+  Aerodynamics: 'Aerodinámica', 'Brake bias': 'Reparto de freno', 'Ride height': 'Altura', Steering: 'Dirección', 'Final drive': 'Relación final',
   'Low end spools fast with less peak boost. High end waits, then hits harder.': 'Hacia abajo carga rápido, con menos presión. Hacia arriba tarda y luego empuja más.',
   'Trade bottle time for a bigger hit.': 'Menos segundos de botella a cambio de más empuje.',
   'Downforce adds grip at speed and costs top end.': 'La carga aerodinámica da agarre al ir rápido y quita velocidad máxima.',

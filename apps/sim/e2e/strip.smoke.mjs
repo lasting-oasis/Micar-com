@@ -214,6 +214,13 @@ try {
     await t.locator('[role=option]', { hasText: '$9,800' }).first().click(); // Engine, extreme tier: a stage 3 part
     await t.locator('[role=option]', { hasText: 'Extreme' }).filter({ hasText: 'Equipped' }).waitFor({ timeout: 30000 });
     ok(true, 'the pause menu opened the Garage, and the top engine ($9,800, stage 3) went on');
+    // a phone's only way back is the button under the list: on the page a browser's own bars leave, whichever row is chosen (two lines are said of some)
+    await t.setViewportSize({ width: 390, height: 664 });
+    const G = '[role=dialog][aria-label="Garage"]'; await t.locator(G).getByRole('button', { name: '‹ Back' }).click(); await t.locator('[role=option]', { hasText: 'Dyno' }).first().click();
+    if (!(await t.locator(G + ' h2').innerText()).startsWith('Dyno')) await t.locator('[role=option]', { hasText: 'Dyno' }).first().click();
+    const hidden = await T(G => { const all = () => [...document.querySelectorAll(G + ' [role=option]')], out = []; for (let i = 0; i < all().length; i++) { if (all()[i].getAttribute('aria-selected') !== 'true') all()[i].click(); const b = [...document.querySelectorAll(G + ' button')].find(x => x.innerText.startsWith('‹')), r = b.getBoundingClientRect(), on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (on !== b) out.push(all()[i].innerText.split('\n')[0]); } return { rows: all().length, title: document.querySelector(G + ' h2').innerText, out }; }, G);
+    ok(hidden.rows >= 5 && !hidden.out.length, `on a low phone "Back" can be pressed whichever of the ${hidden.rows} rows of "${hidden.title}" is chosen${hidden.out.length ? ': not with ' + hidden.out.join(', ') : ''}`);
+    await t.setViewportSize({ width: 390, height: 844 });
     await t.getByRole('button', { name: 'Drive' }).first().click();
     await t.waitForSelector('[role=dialog][aria-label="Garage"]', { state: 'detached' });
     ok(await T(() => window.__micar.pose().driving === true), '"Drive" left the Garage: back in the car');

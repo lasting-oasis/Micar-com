@@ -26,8 +26,7 @@ const TONE: Record<RowTone, string> = { eq: 'text-success', lock: 'text-warning'
 const TONE_SEL: Record<RowTone, string> = { eq: 'text-background', lock: 'text-[#6a0010]', owned: 'text-background/70', price: 'text-background', poor: 'text-[#6a0010]', muted: 'text-background/70' };
 /** A phone on its side that is narrower than the desk's layout asks for (an iPhone between its margins: 750 x 342): the menu and the panel side by side all the same, half the screen each. Whole class names, as Tailwind reads them from here. */
 const HALVES = {
-  menu: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)]',
-  list: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:max-h-[max(48px,calc(100dvh-276px))]',
+  menu: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:max-h-[calc(100dvh-138px)]',
   panel: '[@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:left-auto [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:w-[calc(50vw-24px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:max-h-[calc(100dvh-152px)] [@media(max-height:480px)_and_(min-width:560px)_and_(max-width:767px)]:overflow-y-auto',
 } as const;
 const SEG: Record<string, string> = { on: 'bg-market', up: 'bg-success', down: 'bg-warning', '': 'bg-white/10' };
@@ -183,24 +182,24 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
           <div className="font-cond italic font-black text-2xl md:text-3xl leading-none truncate">{spec.name} <span className="text-haze text-lg not-italic font-semibold">· {spec.drive}</span></div>
           <div className="mt-1 flex items-center gap-2 text-market text-sm" aria-label={t(lang, 'garage.style').replace('{n}', rating.toFixed(1))}>
             <span>{Array.from({ length: 10 }, (_, i) => <span key={i} className={i < Math.round(rating) ? '' : 'text-white/20'}>★</span>)}</span>
-            <span className="font-cond text-haze text-xs tracking-wider">{rating.toFixed(1)} / 10</span>
+            <span className="font-cond text-haze text-xs tracking-wider whitespace-nowrap">{rating.toFixed(1)} / 10</span>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1 pointer-events-auto">
           <div className="font-cond italic font-extrabold text-3xl md:text-4xl leading-none text-market tabular-nums">{money(me?.money ?? 0)}</div>
           <div className="font-cond italic font-extrabold text-lg leading-none text-[#79a6ff] tabular-nums" aria-label={`${octane} Octane`}>{Math.round(octane).toLocaleString('en-US')} Octane</div>
-          <div className="font-cond font-semibold text-xs tracking-[.14em] text-haze">{t(lang, 'garage.rep').replace('{n}', rep.toLocaleString('en-US')).replace('{s}', String(stage))}{stage < 5 ? t(lang, 'garage.next').replace('{n}', STAGE_REP[stage].toLocaleString('en-US')) : ''}</div>
+          <div className="font-cond font-semibold text-xs tracking-[.14em] text-haze text-right">{t(lang, 'garage.rep').replace('{n}', rep.toLocaleString('en-US')).replace('{s}', String(stage))}{stage < 5 ? t(lang, 'garage.next').replace('{n}', STAGE_REP[stage].toLocaleString('en-US')) : ''}</div>
           <button type="button" onClick={leave} className="mt-1 px-4 py-1.5 bg-market text-background font-cond font-bold italic text-base -skew-x-[10deg] hover:brightness-110">
             <span className="inline-block skew-x-[10deg]">{t(lang, 'garage.drive')}</span>
           </button>
         </div>
       </div>
 
-      {/* menu column */}
-      <div className={`absolute left-4 md:left-6 top-[112px] w-[min(400px,calc(100vw-32px))] ${HALVES.menu} grid gap-2.5`}>
+      {/* menu column: as high as the panel under it (beside it on a wide page) leaves it. The list gives way, whatever is said under it: the way back is never behind the panel */}
+      <div className={`absolute left-4 md:left-6 top-[112px] w-[min(400px,calc(100vw-32px))] ${dyno ? 'max-h-[calc(100dvh-403px)]' : 'max-h-[calc(100dvh-332px)]'} md:max-h-[calc(100vh-215px)] ${HALVES.menu} flex flex-col gap-2.5 [&>*]:shrink-0`}>
         <div className="font-cond font-bold text-xs tracking-[.2em] text-market min-h-[14px]">{g.crumb()}</div>
         <h2 className="m-0 font-cond italic font-black text-4xl md:text-5xl leading-[.9]">{g.title()}</h2>
-        <div ref={listRef} role="listbox" aria-label={t(lang, 'garage.menu')} className={`grid gap-1 ${dyno ? 'max-h-[max(84px,calc(100dvh-541px))]' : 'max-h-[calc(100dvh-470px)]'} md:max-h-[max(92px,calc(100vh-360px))] ${HALVES.list} overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5`}>
+        <div ref={listRef} role="listbox" aria-label={t(lang, 'garage.menu')} className="!shrink min-h-[48px] md:min-h-[92px] grid gap-1 overflow-y-auto overflow-x-hidden py-1 pl-2 pr-3.5">
           {rows.map((r, i) => <MenuRow key={r.id + i} r={r} sel={i === sel} dyno={kind === 'dyno'} lang={lang}
             onEnter={(e) => { if (e.pointerType === 'mouse' && g.sel() !== i) act(() => g.select(i)); }}
             onClick={(e) => onRowClick(i, e)}
@@ -208,7 +207,7 @@ export function GarageMenu({ onQuickRace }: { onQuickRace?: (eventId: string) =>
         </div>
         <div className="min-h-[20px] text-sm text-haze max-w-[46ch] ml-2 rounded-md bg-night/75 px-2 py-1 empty:bg-transparent">{g.desc()}</div>
         {g.state.stack.length > 1 && (
-          <button type="button" onClick={() => act(() => g.back())} className="justify-self-start ml-2 font-cond font-semibold text-sm text-haze hover:text-ink">‹ {t(lang, 'opt.back')}</button>
+          <button type="button" onClick={() => act(() => g.back())} className="self-start ml-2 font-cond font-semibold text-sm text-haze hover:text-ink">‹ {t(lang, 'opt.back')}</button>
         )}
       </div>
 

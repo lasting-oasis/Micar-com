@@ -47,7 +47,8 @@ function Card() {
     return () => { window.removeEventListener('keydown', kd, true); cancelAnimationFrame(raf); };
   }, [ask]);
   return createPortal(
-    <div className="fixed inset-0 z-[1050] grid place-items-center bg-night/70 p-3 font-sans" onPointerDown={e => { if (e.target === e.currentTarget) close(); }}>
+    /* (on a page the card fills, it starts under the MiCar link, which lies over everything) */
+    <div className="fixed inset-0 z-[1050] grid place-items-center bg-night/70 p-3 [@media(max-width:724px)]:pt-[60px] font-sans" onPointerDown={e => { if (e.target === e.currentTarget) close(); }}>
       <div ref={root} tabIndex={-1} data-menu={ask ? 'own' : ''} role="dialog" aria-modal="true" aria-label={t(lang, face === 'main' ? 'opt.title' : 'opt.' + face)} className={`w-[min(560px,100%)] max-h-full ${face === 'main' ? 'scroll-pt-[76px]' : 'scroll-pt-[120px]'} overflow-y-auto overscroll-contain rounded-xl border border-market/40 bg-night p-4 text-white shadow-2xl outline-none`}>
         <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-2 bg-night px-4 py-3">
           <div className="flex items-center gap-3">
