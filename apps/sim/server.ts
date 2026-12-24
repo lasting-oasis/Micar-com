@@ -1163,7 +1163,6 @@ io.on('connection', (socket) => {
       const p = guestPlayer(socket.id, typeof name === 'string' ? name.trim().slice(0, 24) : '', now);
       if (account) {
           applyRecord(p, structuredClone(account.player)); // a copy: the record changes only via persistAccount
-          ensureStrip(p); // drops what an older page saved for a race that ran out of time
           explainAll(p);
           p.accountId = account.id;
           p.guest = false;
@@ -1862,7 +1861,6 @@ io.on('connection', (socket) => {
       if (replaced) { // the guest's run (and any rental it held) is set aside for the saved one
           leaveRace(targetId); // and its place in a challenge room: the saved player was never in it
           applyRecord(player, structuredClone(account.player));
-          ensureStrip(player);
           explainAll(player);
           drivenCar.delete(targetId);
           activeEvents.delete(targetId);

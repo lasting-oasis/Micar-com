@@ -69,6 +69,7 @@ describe('a drag: false starts', () => {
     const q = drag('royal_drag', 'ronin', 2, 60, { falseStart: true });
     expect(q.res).toMatchObject({ outcome: 'failed', why: 'foul', failed: 'False start', time: null });
     expect(q.res.list.map(p => p.ft ?? null)).toEqual([null, null, null, null]);
+    expect(q.res.pos).toBe(4); expect(q.res.list[3].me).toBe(true); // not first of four without a time
   });
   it('on: a throttle that goes down on the green or after it is a clean start', () => {
     for (const press of [0, .1]) expect(drag('royal_drag', 'ronin', 2, 60, { falseStart: true, press }).res.outcome, String(press)).toBe('finished');

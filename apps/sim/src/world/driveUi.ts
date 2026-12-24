@@ -10,7 +10,7 @@ import type { CounterMode } from './counter';
 
 export type District = 'town' | 'strip';
 /** lap races add `gap` (to the winner), `best` (lap), `fastest` (the race's fastest lap) and the car's paint `color` */
-export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string; /** a computer car still out when the player finished: its time is a guess (never saved) */ est?: boolean; /** this mode's own columns (`cols`) */ cells?: string[] };
+export type ResultRow = { name: string; me: boolean; txt: string; gap?: string; best?: string; fastest?: boolean; color?: string; /** a computer car still out when the player finished: its time is a guess (never saved) */ est?: boolean; /** no result, so no place to number */ out?: boolean; /** this mode's own columns (`cols`) */ cells?: string[] };
 /** `pending`: a challenge race the others are still driving: the rows fill in, and Continue waits for the race to close */
 /** `pays`: what the race pays by the prize rule (prizes.ts), said until the server's own word on it (`reward`) arrives; `practice`: it was driven in a practice car: nothing is paid or recorded, and `pays` is what a win in a paid race pays; `split`: the run against the driver's best;
  *  `cols`: the mode's own columns before the time (a drag: reaction, elapsed); `stats`: its own readouts under the table; `note`: what the asterisk means */

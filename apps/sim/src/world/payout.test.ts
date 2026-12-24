@@ -45,11 +45,9 @@ describe('a run that runs out of time', () => {
         expect(p.money).toBe(100); expect(p.strip!.best).toEqual({}); expect(p.strip!.wins).toEqual({}); expect(p.strip!.rep).toBe(0); }
     }
   });
-  it('a time saved by an older page for a race that ran out is dropped; every time inside the cap stays', () => {
-    const over = Object.fromEntries(EVENTS.map(e => [e.id, raceCapS(eventDistance(e)) + .1])), under = Object.fromEntries(EVENTS.map(e => [e.id, raceCapS(eventDistance(e)) - 1]));
-    const p = player({ strip: { ...freshStrip(), best: { ...over } } }), q = player({ strip: { ...freshStrip(), best: { ...under } } });
-    expect(Object.keys(ensureStrip(p).strip!.best).sort()).toEqual(EVENTS.filter(e => e.type === 'drag' || e.type === 'drift').map(e => e.id).sort()); // those two never timed out: a time there is a real one
-    expect(ensureStrip(q).strip!.best).toEqual(under);
+  it('a time an older page saved for one stays in the save, and the first real finish of an old page takes its place', () => {
+    const p = player({ strip: { ...freshStrip(), best: { lagoons_sprint: 600.017 } } }), e = EVENTS.find(x => x.id === 'lagoons_sprint')!; expect(ensureStrip(p).strip!.best).toEqual({ lagoons_sprint: 600.017 });
+    applyPayout(p, e, 4, false, { time: 151.2 }); expect(p.strip!.best).toEqual({ lagoons_sprint: 151.2 });
   });
 });
 

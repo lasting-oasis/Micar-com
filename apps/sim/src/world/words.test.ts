@@ -26,7 +26,7 @@ describe('the driving layer speaks both languages', () => {
     expect(say('es', '+1,234  x3')).toBe('+1,234  x3'); expect(say('es', '3')).toBe('3'); expect(say('es', 'something new')).toBe('something new');
   });
   it("the runner's lines, the splits and the outrun's", () => {
-    const es: Record<string, string> = { GO: '¡YA!', Finish: 'Meta', 'Out of time': 'Se acabó el tiempo', 'False start': 'Salida en falso', 'Wrong way': 'Sentido contrario', 'Engine blown': 'Motor averiado',
+    const es: Record<string, string> = { GO: '¡YA!', Finish: 'Meta', 'Out of time': 'Se acabó el tiempo', 'False start': 'Salida en falso', 'Wrong way': 'Sentido contrario', 'Checkpoint missed': 'Punto de control omitido', 'Engine blown': 'Motor averiado',
       'Split 1 · 41.32 · +0.84': 'Parcial 1 · 41.32 · +0.84', 'Split 2 · 1:41.32': 'Parcial 2 · 1:41.32', '1/8 mile · 9.72': '1/8 de milla · 9.72', '1/4 mile · 14.80': '1/4 de milla · 14.80', 'Perfect shift': 'Cambio perfecto',
       'Outrun: get 300 m ahead': 'Persecución: saque 300 m de ventaja', 'Outrun won': 'Persecución ganada', 'Outrun lost': 'Persecución perdida', 'Outrun lost: off the route': 'Persecución perdida: fuera de la ruta' };
     for (const [en, x] of Object.entries(es)) { expect(say('es', en)).toBe(x); expect(say('en', en)).toBe(en); }

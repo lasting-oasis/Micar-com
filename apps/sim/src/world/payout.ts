@@ -3,9 +3,8 @@
 import { CATS, EVENTS, TUNES, TUNE_DEF, freshStrip, pruneStrip, stageOf, visualRating, type EventDef, type EventType, type PartValue, type StripRecord } from './data';
 import { OUTRUN_ID, awardFor } from './prizes';
 import { cleanBests, keepBest, readSecs, type EventBest } from './bests';
-import { raceCapS } from './raceResult';
 import { rulesStamp } from './rules';
-import { routeFor, trackLoaded } from './strip/district';
+import { routeFor } from './strip/district';
 import { driftCeiling } from './strip/drift';
 import type { Tune } from './physics';
 import type { Player } from '../types';
@@ -95,8 +94,6 @@ export function ensureStrip(p: Player): Player {
     if (Object.keys(pr.wins).length !== Object.keys(s.wins).length) s.wins = pr.wins;
     if (Object.keys(pr.best).length !== Object.keys(s.best).length) s.best = pr.best;
     if ('bests' in s) { const b = cleanBests(pr.bests); if (b) s.bests = b; else delete s.bests; }
-    // a time over a lap race's cap was never a finish: the runner used to finish a car that had only sat there
-    for (const e of EVENTS) if (s.best[e.id] > 600 && e.type !== 'drag' && e.type !== 'drift' && trackLoaded(e.track) && s.best[e.id] > raceCapS(eventDistance(e))) delete s.best[e.id];
   }
   if (typeof p.octane !== 'number' || !Number.isFinite(p.octane)) p.octane = 0;
   if (!Array.isArray(p.stamps)) p.stamps = [];

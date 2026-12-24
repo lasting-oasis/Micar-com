@@ -62,8 +62,9 @@ function need(eventId: string): TrackData {
   const id = trackOfEvent(eventId), t = cache.get(id); if (!t) throw new Error('track not loaded: ' + id); return t;
 }
 /** A checkpoint more, metres along the event's route: at the middle of Harbour's hairpin, whose inside has no wall. Straight
- *  across it was 122 m of road less, about 5 s a lap, and no checkpoint of the export's even spacing stood in between. */
-const CUT_CPS: Record<string, number[]> = { harbour_gp: [2000], harbour_x: [2000], harbour_drift: [600] };
+ *  across it was 122 m of road less, about 5 s a lap, and no checkpoint of the export's even spacing stood in between. The
+ *  drift there needs none: a way across earns nothing (drift.ts), and a slide that runs wide over the grass is still a run. */
+const CUT_CPS: Record<string, number[]> = { harbour_gp: [2000], harbour_x: [2000] };
 export function routeFor(eventId: string): Route {
   const c = routeCache.get(eventId); if (c) return c;
   const t = need(eventId), r = t.routes[eventId]; if (!r) throw new Error('no route: ' + eventId);

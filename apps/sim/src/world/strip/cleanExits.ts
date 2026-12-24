@@ -2,6 +2,9 @@
    the tarmac. Pure: no THREE, no DOM. A slide does not count against it: these cars slide at the limit in every bend. */
 import type { Bend } from './bends';
 
+/** The rules of a Street X, as a drift has its own (drift.ts): 2 has no nitrous. They are in the stamp of a run (rules.ts), so a time set with the bottle open is not compared with one without. */
+export const STREETX_RULES = 2;
+
 /** The exit runs on this far past the bend's end, metres (or to the next bend, if that comes first). */
 export const EXIT_M = 20;
 /** A touch harder than this, m/s into a wall or a car, is contact. */

@@ -3,7 +3,9 @@
    time, a drift's too: it stays where it is, and is read as the entry of the rules of its day. Pure: the server writes the
    account's, ghostStore.ts the device's, the menus read both. */
 import type { EventDef, StripRecord } from './data';
+import { raceCapS } from './raceResult';
 import { underRules } from './rules';
+import { TRACKS } from './strip/district';
 import type { Secs } from './strip/splits';
 
 /** `r`: the stamp; `t`: seconds; `p`: a drift's points; `sec`: what each third of the lap took, or earned; `car`: driven in. */
@@ -28,10 +30,12 @@ export function keepBest(rec: StripRecord, ev: EventDef, run: EventBest): boolea
   const all = rec.bests?.[ev.id] ?? [], now = withBest(all, ev, run); if (now === all) return false;
   (rec.bests ??= {})[ev.id] = now as EventBest[]; return true;
 }
+/** The first saves timed a car that had only sat there until the race ended by itself (raceResult.ts), just over the cap: such a time stays in the save and is read as none. */
+const sat = (ev: Pick<EventDef, 'id' | 'type' | 'track' | 'laps' | 'loop'>, t: number): boolean => ev.type !== 'drag' && ev.type !== 'drift' && t > raceCapS((TRACKS.find(k => k.id === ev.track)?.routeLenM?.[ev.id] ?? Infinity) * (ev.loop ? ev.laps || 1 : 1));
 /** The best under `stamp`, and those of earlier rules, the latest first. */
-export function bestsFor(rec: Pick<StripRecord, 'best' | 'bests'>, ev: Pick<EventDef, 'id' | 'type'>, stamp: string): { now: EventBest | null; earlier: EventBest[] } {
+export function bestsFor(rec: Pick<StripRecord, 'best' | 'bests'>, ev: Pick<EventDef, 'id' | 'type' | 'track' | 'laps' | 'loop'>, stamp: string): { now: EventBest | null; earlier: EventBest[] } {
   const all = (rec.bests?.[ev.id] ?? []).slice().reverse(), now = all.find(b => underRules(b.r, stamp)) ?? null, old = rec.best[ev.id];
-  return { now, earlier: [...all.filter(b => b !== now), ...(old != null ? [{ r: UNSTAMPED, t: old }] : [])] };
+  return { now, earlier: [...all.filter(b => b !== now), ...(old != null && !sat(ev, old) ? [{ r: UNSTAMPED, t: old }] : [])] };
 }
 /** Three sectors from a message: kept when they are numbers that add up to the result. */
 export function readSecs(x: unknown, total: number, points: boolean): Secs | undefined {

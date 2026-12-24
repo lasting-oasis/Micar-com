@@ -61,8 +61,9 @@ describe('gatesOf', () => {
       }
     }
   });
-  it('no circuit can be cut: where the walls leave a way straight across to a later leg, a checkpoint stands in between', () => {
-    for (const e of EVENTS) { if (e.type === 'drag') continue; const T = readTrackSync(e.track), r = routeFor(e.id), walls = zoneWalls({ kind: 'track', track: T });
+  it('no race against the clock can be cut: where the walls leave a way straight across to a later leg, a checkpoint stands in between', () => {
+    for (const e of EVENTS) { if (e.type === 'drag' || e.type === 'drift') continue; // (a drift pays for the road it slides along: a way across earns nothing)
+      const T = readTrackSync(e.track), r = routeFor(e.id), walls = zoneWalls({ kind: 'track', track: T });
       const P: number[][] = []; for (let s = 0; s < r.len; s += 5) { const p = routePoint(r, s); P.push([p.x, p.z, s]); }
       const side = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
       const blocked = (a: number[], b: number[]) => walls.some(w => w.some((c, i) => { const d = w[i + 1]; return !!d && side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0; }));

@@ -159,15 +159,18 @@ describe('Hud', () => {
   it("a sprint's arrow reads the next bend, in it only which way, and after the last one the flag", () => {
     for (const t of TRACKS) readTrackSync(t.id);
     const r = routeFor('lagoons_sprint'), B = bends(r), i = B.findIndex((b, k) => k > 0 && b.r <= 40 && b.turn > 0 && b.a - B[k - 1].s > 60), j = B.findIndex((b, k) => k > 0 && b.r > 90 && b.turn < 0 && b.a - B[k - 1].s > 60);
-    const shot = (pS: number, o: Partial<HudState> = {}, w = 1280, h = 720) => {
+    const shot = (pS: number, o: Partial<HudState> = {}, w = 1280, h = 720, wrongShown = false) => {
       const log: unknown[][] = [], { canvas, texts } = stubCanvas(w, h, 0, log);
-      const a = { type: 'sprint', state: 'race', route: r, racers: [], laps: 1, pLap: 0, pCp: r.cps.length - 1, time: 5, pS, pFt: null, lit: 0, exits: null, timing: new RaceTiming(r.len, false) } as unknown as ActiveEvent;
+      const a = { type: 'sprint', state: 'race', route: r, racers: [], laps: 1, pLap: 0, pCp: r.cps.length - 1, time: 5, pS, pFt: null, lit: 0, exits: null, cutAt: 4, splits: { at: [20.31] }, wrongShown, timing: new RaceTiming(r.len, false) } as unknown as ActiveEvent;
       new Hud(canvas).draw(state({ event: a, standings: [{ name: 'You', me: true, key: 'me', s: pS }], ...o })); return { texts, turn: log.find(c => c[0] === 'rotate')![1] as number };
     };
     const tight = shot(B[i].a - 50); expect(tight.texts).toContain('TIGHT RIGHT · 50 m'); expect(tight.turn).toBeGreaterThan(1); // clockwise on the canvas: to the right
     const fast = shot(B[j].a - 50, { lang: 'es', units: 'mph' }); expect(fast.texts).toContain('IZQUIERDA RÁPIDA · 164 ft'); expect(fast.turn).toBeLessThan(0); expect(fast.turn).toBeGreaterThan(-1);
     expect(shot((B[i].a + B[i].s) / 2).texts).toContain('TIGHT RIGHT');
-    expect(shot(r.len - 20).texts.some(t => t.startsWith('FINISH LINE · '))).toBe(true);
+    expect(shot(r.len - 20).texts.some(t => t.startsWith('FINISH LINE · '))).toBe(true); expect(shot(B[i].a - 50, {}, 1280, 720, true).texts.some(t => t.startsWith('FINISH LINE · '))).toBe(true); // gone wrong: to the gate it needs
+    // a second past a cut, with a best to compare with: the difference joins the bend, and on a phone takes the distance's place
+    expect(shot(B[i].a - 50, { best: [20.5] }).texts).toContain('TIGHT RIGHT · 50 m · −0.19'); expect(shot((B[i].a + B[i].s) / 2, { best: [20.5] }).texts).toContain('TIGHT RIGHT · −0.19');
+    expect(shot(B[i].a - 50, { best: [20.5], small: true, touch: true, sticks: true, topInset: 92 }, 844, 326).texts).toContain('−0.19');
     const phone = shot(B[i].a - 50, { small: true, touch: true, sticks: true, topInset: 92 }, 844, 326); expect(phone.texts).toContain('50 m'); expect(phone.texts.some(t => t.includes('RIGHT'))).toBe(false); expect(phone.turn).toBeCloseTo(tight.turn, 9);
   });
 

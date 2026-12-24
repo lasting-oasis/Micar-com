@@ -70,15 +70,15 @@ describe('gates in a race', () => {
     expect(a.pCp).toBe(2); expect(log.sounds.filter(s => s === 'cp')).toHaveLength(1);
   });
   it('a lap driven the wrong way round counts nothing', () => {
-    const { r, a } = racing(ev('harbour_gp')), L = a.route.len; let s = a.pS;
+    const { r, a, log } = racing(ev('harbour_gp')), L = a.route.len; let s = a.pS;
     for (; s > -L - 40; s -= 5) { const p = routePoint(a.route, s); put(r, p.x, p.z, -40); r.update(1 / 8); }
-    expect(a).toMatchObject({ state: 'race', pLap: 0, pCp: 1 }); expect(a.timing!.laps('me')).toBe(0);
+    expect(a).toMatchObject({ state: 'race', pLap: 0, pCp: 1 }); expect(a.timing!.laps('me')).toBe(0); expect(log.banners).toContain('Wrong way'); expect(log.banners).not.toContain('Checkpoint missed');
   });
   it('a road beside the route does not pass its checkpoint: progress waits there and the driver is told', () => {
     const { r, a, log } = racing(synthetic());
     drive(r, t => [t > 2 ? 25 : 12.5 * t, 50 * t], 60, 10, 50);                                            // 25 m to the side at 400 m
     expect(a.pCp).toBe(1); expect(a.pS).toBeLessThan(400); expect(a.pS).toBeGreaterThan(399.9);
-    expect(log.banners).toContain('Wrong way');
+    expect(log.banners).toContain('Checkpoint missed'); expect(log.banners).not.toContain('Wrong way');
     expect(a.timing!.sectors('me')[0].time).toBeNull();                                                    // sector 1 ends at 400 m too
   });
   it('a figure eight: over a gate from the other leg is nothing, on its own leg it counts', () => {
@@ -152,6 +152,7 @@ describe('out of time', () => {
       const res = r.results()!;
       expect(res, e.id).toMatchObject({ outcome: 'timedOut', why: null, time: null }); expect(res.failed).toBeTruthy(); expect(n).toBe(1);
       expect(res.list.some(p => p.estimated)).toBe(false); expect(res.list.find(p => p.me)!.ft ?? null).toBeNull();
+      expect(res.list[res.list.length - 1].me, e.id).toBe(true); expect(res.pos).toBe(res.list.length);                              // behind everyone, whoever is home
       expect(log.sounds).not.toContain('finish'); expect(log.banners).not.toContain('Finish');
     }
   });

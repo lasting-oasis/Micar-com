@@ -221,7 +221,7 @@ export class Hud {
     const cue = s.best && a && !a.net && a.state === 'race' ? splitCue(a.splits.at, s.best, a.time - a.cutAt, a.type === 'drift') : null; // for 2.5 s after each checkpoint and sector: ahead of the best run, or behind it
     if (a && a.state === 'race' && a.type !== 'drag') {
       const n = a.route.cps.length, k = a.pCp % n, p = cpPoint(a.route, k); tx = p.x; tz = p.z; has = true;
-      turn = a.type === 'sprint' ? bendCue(a.route, a.pS) : null; // a sprint is one unknown road: the arrow reads the next bend, and after the last one the flag
+      turn = a.type === 'sprint' && !a.wrongShown ? bendCue(a.route, a.pS) : null; // a sprint is one unknown road: the arrow reads the next bend, and after the last one the flag (to a car gone wrong, the way back to its gate)
       label = turn ? txt.bend[turn.word][turn.right ? 1 : 0] : k === 0 || (!a.route.loop && k === n - 1) ? txt.finishLine : txt.checkpoint; if (turn) toGo = turn.d;
     }
     else if (!a && outrun && outrun.state === 'run') { // along the agreed road, whatever way the player is off it
@@ -233,7 +233,7 @@ export class Hud {
       const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;
       const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn || row != null ? .8 : 1;
       // in the bend there is no distance left to say; on a phone the arrow rides in the race timer's first row, with just the distance beside it, and outside a lap race has a row of its own
-      const far = cue ? cue.txt : turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units), text = lay?.cueIn || cue || !label ? far : far ? label + ' · ' + far : label;
+      const togo = turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units), far = cue ? cue.txt : togo, text = lay?.cueIn || !label || (cue && !turn) ? far : [label, togo, cue?.txt].filter(Boolean).join(' · '); // (a sprint keeps its bend beside the difference)
       hx.font = Fo.sub; const ax = lay ? lay.arrow.x : row != null ? HW / 2 - (hx.measureText(text).width + 17) / 2 : HW / 2;
       hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore();
       hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK;

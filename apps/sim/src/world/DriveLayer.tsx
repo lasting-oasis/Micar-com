@@ -273,7 +273,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                     <tbody>
                       {results.rows.map((r, i) => (
                         <tr key={i} className={r.me ? 'bg-market text-night font-extrabold' : `${r.est ? 'text-white/50' : 'text-white/85'} border-t border-line`}>
-                          <td className="pl-1 py-1">{i + 1}</td>
+                          <td className="pl-1 py-1">{r.out ? '–' : i + 1}</td>
                           <td className="py-1"><span className="inline-block w-1 h-4 mr-2 align-[-2px]" style={{ background: r.me ? '#0e1217' : r.color ?? '#9aa3ad' }} />{r.name}</td>
                           {r.cells?.map((c, k) => <td key={k} className="text-right py-1">{c}</td>)}
                           <td className={`text-right py-1 ${laps ? '' : 'pr-1'}`}>{i === 0 || !r.gap ? r.txt : r.gap + (r.txt.endsWith('*') ? '*' : '')}</td>
@@ -285,7 +285,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                 ) : (
                   <ol className="space-y-1 mb-3">
                     {results.rows.map((r, i) => (
-                      <li key={i} className={`flex justify-between font-cond text-lg ${r.me ? 'text-market font-extrabold' : 'text-white/80'}`}><span>{i + 1}. {r.name}</span><span className="tabular-nums">{r.txt}</span></li>
+                      <li key={i} className={`flex justify-between font-cond text-lg ${r.me ? 'text-market font-extrabold' : 'text-white/80'}`}><span>{r.out ? '–' : i + 1 + '.'} {r.name}</span><span className="tabular-nums">{r.txt}</span></li>
                     ))}
                   </ol>
                 )}

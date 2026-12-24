@@ -319,8 +319,8 @@ export class EventRunner {
     if (a.pS > a.pMax) a.pMax = a.pS;
     a.timing?.step('me', a.pS, a.time); if (end == null && a.splits.step(a.pS, this.worth())) a.cutAt = a.time;
     this.callSplit();
-    a.wrong = (a.pMax - a.pS > 14 || raw - next > 14) ? a.wrong + dt : 0; // going back, or past a gate it went round
-    if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner('Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
+    const missed = raw - next > 14; a.wrong = missed || a.pMax - a.pS > 14 ? a.wrong + dt : 0; // past a gate it went round, or going back
+    if (a.wrong > .6 && !a.wrongShown) { a.wrongShown = true; fx.banner(missed ? 'Checkpoint missed' : 'Wrong way', true, true); } else if (a.wrong <= 0 && a.wrongShown) { a.wrongShown = false; fx.banner(''); }
     // racers
     for (const R of a.racers) {
       if (R.done) continue;
@@ -401,7 +401,7 @@ export class EventRunner {
     if (a.type === 'drag') list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, rt: a.drag.slip.rt }, ...a.drag.ai.map(o => ({ name: o.name, ft: o.ft, s: o.s, estimated: o.estimated, rt: o.rt })), ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s }))];
     else if (a.type === 'drift') list = [{ name: 'You', me: true, score: Math.round(a.drift.score + a.drift.cur * a.drift.mult) }, ...a.racers.map(r => ({ name: r.name, score: Math.round(r.score) }))];
     else list = [{ name: 'You', me: true, ft: a.pFt, s: a.pS, key: 'me' }, ...a.racers.map(r => ({ name: r.name, ft: r.ft, s: r.s, estimated: r.estimated, key: r.key, color: r.color }))];
-    const sorted = sortStandings(list, a.type);
+    const sorted = sortStandings(list, a.type); if (a.outcome && a.outcome !== 'finished') sorted.push(...sorted.splice(sorted.findIndex(p => p.me), 1)); // a run without a finish is behind everyone
     return a.timing ? withTiming(sorted, a.timing, a.time) : sorted;
   }
   /* showResults without the DOM and the payout: freezes the standings once and reports them */

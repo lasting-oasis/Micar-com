@@ -7,7 +7,7 @@ import { TRACK_NAMES } from './data';
 import { actLabel, type Act, type Binds } from './bindings';
 
 const SAID: Readonly<Record<string, string>> = {
-  GO: 'msg.go', 'Wrong way': 'msg.wrongWay', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
+  GO: 'msg.go', 'Wrong way': 'msg.wrongWay', 'Checkpoint missed': 'msg.missedCp', Finish: 'msg.finish', 'Crash: drift lost': 'msg.driftLost', 'Engine blown': 'msg.blown', Crashed: 'msg.crashed', 'Crashed into traffic': 'msg.crashedTraffic',
   'False start': 'msg.falseStart', 'Perfect shift': 'msg.perfect', 'Outrun won': 'msg.outrunWon', 'Outrun lost': 'msg.outrunLost', 'Outrun lost: off the route': 'msg.outrunOff', 'Could not load the circuit': 'msg.noCircuit', 'Loading the circuit…': 'msg.loading',
   'Drift mode': 'msg.driftMode', 'Grip mode': 'msg.gripMode', 'Drive onto the gate ring to leave the Strip': 'msg.leaveStrip',
   'Back to the paddock': 'msg.paddock', 'BACK TO TOWN': 'msg.town', 'THE STRIP': 'msg.strip', GARAGE: 'msg.garage', 'Clear GPS': 'msg.clearGps', 'Out of time': 'msg.outOfTime',

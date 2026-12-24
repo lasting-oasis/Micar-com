@@ -62,11 +62,12 @@ export function shownResults(r: EventResults, lang: Lang, { units = 'mph', paid,
     ...(split ? { split } : {}),
     ...(drag ? { cols: [t(lang, 'res.reaction'), t(lang, 'res.elapsed')] } : {}), ...(own.length ? { stats: own } : {}), ...(r.list.some(p => p.estimated) ? { note: t(lang, 'res.estimated') } : {}),
     rows: r.list.map((p, i) => {
-      const txt = r.type === 'drift' ? (p.score ?? 0).toLocaleString('en-US') : p.ft != null ? fmtT(p.ft) + (p.estimated ? '*' : '') : r.why === 'foul' && !p.me ? '--' : t(lang, 'strip.ch.dnf'); // after a false start nobody ran
+      const out = p.me ? r.outcome !== 'finished' : r.type !== 'drift' && p.ft == null; // no result, no place
+      const txt = r.type === 'drift' && !out ? (p.score ?? 0).toLocaleString('en-US') : p.ft != null ? fmtT(p.ft) + (p.estimated ? '*' : '') : r.why === 'foul' && !p.me ? '--' : t(lang, 'strip.ch.dnf'); // after a false start nobody ran
       const name = p.me ? t(lang, 'res.you') : p.name, me = !!p.me;
-      const est = p.estimated ? { est: true } : {};
+      const est = { ...(p.estimated ? { est: true } : {}), ...(out ? { out } : {}) };
       if (drag) return { name, me, txt, ...est, cells: [thou(p.rt), p.ft != null && p.rt != null ? thou(p.ft - p.rt) + (p.estimated ? '*' : '') : '--'] };
-      if (!laps) return { name, me, txt };
+      if (!laps) return { name, me, txt, ...est };
       const gap = i > 0 && p.gap != null && Number.isFinite(p.gap) && p.gap > 0 ? '+' + p.gap.toFixed(2) : '';
       return { name, me, txt, ...est, gap, ...(r.ev.loop ? { best: p.best != null ? fmtT(p.best) : '--', fastest: fastest != null && p.best === fastest } : {}), color: p.color }; // a sprint has no lap
     }),
