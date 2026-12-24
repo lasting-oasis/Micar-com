@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
 import { useGameStore } from './store';
 import { useDriveUi } from './world/driveUi';
+import { FUEL_LOW, messageFoot } from './world/hudLayout';
+import { getOptions } from './world/options';
 import { Wallet, LogIn, Activity, Clock, TrendingUp, TrendingDown, DollarSign, Users, FileText, Wrench, ChevronLeft, ChevronRight, BookOpen, HelpCircle, Car, Menu, Gamepad2, Map as MapIcon, X, LineChart, ShieldCheck, MessageSquare, Send, Fuel, Gauge } from 'lucide-react';
 import { useLang, t } from './i18n';
 import { MECHANIC_LIB, BODY_LIB } from './constants';
@@ -1843,7 +1845,8 @@ const TouchDPad = () => (
 
 // Fuel HUD: the gas gauge while driving (the speed and gear are on the driving HUD canvas,
 // world/hud.ts), and short notices (a refused refuel).
-const RacingHud = (_props: { isMobile?: boolean }) => {
+const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
+  const lang = useLang();
   const drivingCarId = useGameStore(s => s.drivingCarId);
   const drivingFuel = useGameStore(s => s.drivingFuel);
   const drivingSpeed = useGameStore(s => s.drivingSpeed);
@@ -1866,11 +1869,20 @@ const RacingHud = (_props: { isMobile?: boolean }) => {
   const drivingSpec = drivingCar ? getCarSpec(drivingCar) : null;
   const fuelColor = fuel > 50 ? '#22c55e' : fuel > 20 ? '#eab308' : '#ef4444';
   const stranded = drivingCarId && fuel <= 2;
+  // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
+  const racing = useDriveUi(s => s.evType !== null), quiet = !!isMobile && inStrip && racing;
+  const gears = useDriveUi(s => s.gears), hasNos = useDriveUi(s => s.hasNos);
 
   return (
     <>
       {/* Fuel gauge while driving */}
-      {drivingCarId && drivingFuel !== null && (
+      {quiet && drivingCarId && drivingFuel !== null && fuel <= FUEL_LOW && (
+        <div role="status" data-fuel-low aria-label={t(lang, 'fuel.left').replace('{n}', String(Math.round(fuel)))} className="fixed z-[930] pointer-events-none flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-black/70 border border-[#ef4444]/60" style={{ left: 'calc(84px + env(safe-area-inset-left, 0px))', top: 'calc(19px + env(safe-area-inset-top, 0px))' }}>
+          <Fuel size={14} style={{ color: '#ef4444' }} /><span className="text-xs font-mono font-bold tabular-nums text-[#ff8a96]">{Math.round(fuel)}%</span>
+        </div>
+      )}
+      {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] min-h-[42px] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot({ W: window.innerWidth, H: window.innerHeight }, { sticks: getOptions().controls === 'sticks', gears, nos: hasNos, drift: true }) }}>{t(lang, 'fuel.deliver')}</button>}
+      {drivingCarId && drivingFuel !== null && !quiet && (
         <div className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? 'top-[76px]' : 'top-[76px] md:top-auto md:bottom-8'}`}>
           {carOpen ? (
             <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label="Hide car details" className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">

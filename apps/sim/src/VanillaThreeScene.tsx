@@ -1011,7 +1011,7 @@ export function VanillaThreeScene() {
             const st = useGameStore.getState();
             st.setDrivingCarId(null); st.setDrivingFuel(null);
             hud?.clear();
-            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, gears: false, mapOpen: false, netRace: false, staging: false, goal: null, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
+            useDriveUi.setState({ driving: false, practice: false, prompt: '', nos: false, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, netRace: false, staging: false, goal: null, racesOpen: false, racesBlocked: false }); promptShown = ''; nosShown = false;
         };
 
         // ---- the rental lobby: a Strip visitor's "on foot" (Strip loaded, the camera on the bay, the counter open)
@@ -1103,7 +1103,7 @@ export function VanillaThreeScene() {
             S.update(delta, true);
             stripExit.pulse(performance.now());
             const ui = useDriveUi.getState(), counter = !paused && !resultsShown;
-            if (ui.paused !== paused || ui.counter !== counter || ui.eventLive) useDriveUi.setState({ paused, counter, eventLive: false });
+            if (ui.paused !== paused || ui.counter !== counter || ui.eventLive) useDriveUi.setState({ paused, counter, eventLive: false, evType: null });
         };
 
         // ---- the per-frame step
@@ -1274,11 +1274,11 @@ export function VanillaThreeScene() {
             if (prompt !== promptShown) { promptShown = prompt; useDriveUi.setState({ prompt }); }
             if (V.nosOn !== nosShown) { nosShown = V.nosOn; useDriveUi.setState({ nos: nosShown }); }
             const ui = useDriveUi.getState(), act = inStrip ? strip!.runner.active : null, live = !!act && act.state !== 'done', goal = act?.state === 'count' ? act.type : null; // over the line there is nothing left to restart or quit
-            const gearsOn = manualNow(), mapOn = inStrip && strip!.mapOpen;
+            const evType = act && !act.results ? act.type : null, gearsOn = manualNow(), mapOn = inStrip && strip!.mapOpen, hasNos = V.P.nos.cap > 0 && evType !== 'streetx'; // a Street X is run without nitrous
             // a challenge: no restart in the pause menu; and on its grid before the count, the layer says who is ready
             const netRace = !!act?.net, staging = !!act?.net && act.state === 'count' && !countBegun(act);
             const pausing = paused !== ui.paused, dcar = pausing && paused && act ? drivenCar() : undefined; // the session card is taken as the race pauses
-            if (pausing || live !== ui.eventLive || gearsOn !== ui.gears || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging || goal !== ui.goal) useDriveUi.setState({ paused, eventLive: live, goal, gears: gearsOn, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
+            if (pausing || live !== ui.eventLive || goal !== ui.goal || evType !== ui.evType || gearsOn !== ui.gears || hasNos !== ui.hasNos || mapOn !== ui.mapOpen || netRace !== ui.netRace || staging !== ui.staging) useDriveUi.setState({ paused, eventLive: live, goal, evType, gears: gearsOn, hasNos, mapOpen: mapOn, netRace, staging, ...(pausing ? { session: paused && act ? pauseCard(act, strip!.runner.standings(), dcar ? dcar.make + ' ' + dcar.model : '') : null } : {}) });
 
             // ---- fuel gauge 5x/s, the tank and the car's spot to the server
             fuelUiAccum += delta; fuelNetAccum += delta; carSyncAccum += delta;
@@ -2118,7 +2118,7 @@ export function VanillaThreeScene() {
             im.detach();
             audio.dispose();
             hud?.clear();
-            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false });
+            useDriveUi.setState({ driving: false, district: 'town', prompt: '', results: null, paused: false, eventLive: false, evType: null, gears: false, mapOpen: false, nos: false, lobby: false, counter: false, account: false, returned: null, racesOpen: false, racesBlocked: false });
             lightPool.dispose();
             uiTex.dispose();
             gate.dispose();

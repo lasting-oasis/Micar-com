@@ -12,7 +12,8 @@ import { splitCue } from './strip/splits';
 import { t, type Lang } from '../i18n';
 import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
-import { HUD_TXT, LINE, PANEL, drawRaceHud, drawRouteMap, drawTree, panel, raceLayout, raceView, tree } from './raceHud';
+import { HUD_TXT, drawDash, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
+import { cueY, dashBox, infoX, mirrored, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
 import { bendCue, type BendCue } from './strip/bends';
 
 export type HudMarker = { ev: EventDef; x: number; z: number };
@@ -42,6 +43,8 @@ export type HudState = {
    *  steering stick (and its gear buttons) when the screen is too narrow for that */
   sticks?: boolean;
   gears?: boolean;
+  /** the left-handed layout: the wheel on the right, the pedals on the left */
+  leftHanded?: boolean;
   /** px the checkpoint / GPS arrow drops to clear App's car panel (DriveLayer measures it; default 0) */
   topInset?: number;
   /** the car panel's left and right edges (page px; the canvas spans the page's width) */
@@ -93,7 +96,7 @@ const fontsFor = (small: boolean): Fonts => {
   };
 };
 const FONTS: Record<'s' | 'l', Fonts> = { s: fontsFor(true), l: fontsFor(false) };
-const F_OUT = `700 12px ${UF}`, F_DRAG_T = `700 10px ${UF}`, F_DRAG_BIG = `italic 900 44px ${DF}`, F_DRAG_SUB = `700 11px ${UF}`, F_DRAG_MSG = `italic 800 14px ${DF}`;
+const F_OUT = `700 12px ${UF}`, F_DRAG_T = `700 10px ${UF}`, F_DRAG_BIG = `italic 900 44px ${DF}`, F_DRAG_BIG_S = `italic 900 28px ${DF}`, F_DRAG_SUB = `700 11px ${UF}`, F_DRAG_MSG = `italic 800 14px ${DF}`;
 /** how far the arrow turns for a sprint's next bend (radians): the tighter, the further round */
 const CUE_TURN: Record<BendCue['word'], number> = { tight: 1.9, bend: 1.35, fast: .7 };
 /** the minimap draws road segments with an end within this many metres of the player */
@@ -141,13 +144,15 @@ export class Hud {
   draw(s: HudState): void {
     const hx = this.hx; if (!hx) return;
     const { HW, HH } = this; hx.setTransform(this.HD, 0, 0, this.HD, 0, 0); hx.clearRect(0, 0, HW, HH);
-    const PV = s.PV, small = s.small, strip = s.district === 'strip', a = strip ? s.event : null, outrun = strip ? s.outrun : null, units = s.units;
+    const PV = s.PV, P0 = PV.P, small = s.small, strip = s.district === 'strip', a = strip ? s.event : null, outrun = strip ? s.outrun : null, units = s.units;
     const insB = this.insB, insT = this.insT, Fo = FONTS[small ? 's' : 'l'];
     const kmh = kmhOf(PV), rv = raceView(s);
     /* gauge cluster (a lap race draws its own dash) */
-    const between = !!s.sticks && HW >= 560;
-    const R = small ? 56 : 100, cx = between ? HW / 2 : small && s.touch ? R + 16 : HW - R - (small ? 20 : 40), cy = HH - R - (between ? 22 : small ? (s.sticks ? (s.gears ? 248 : 184) : s.touch ? 108 : 22) : 34) - insB, P = PV.P, red = P.redline, maxR = Math.ceil((red + 800) / 1000) * 1000;
-    if (!(a && a.type === 'drag') && !rv) {
+    const phone = small && !!s.touch; // a phone has the dash in every mode, not the dial
+    const page: Page = { W: HW, H: HH + this.offT, top: this.offT, insT, insB }, ctl: Touch = { sticks: !!s.sticks, gears: !!s.gears, nos: P0.nos.cap > 0 && a?.type !== 'streetx', drift: a?.type !== 'drag', left: s.leftHanded }, hand = <T extends Box>(b: T): T => s.leftHanded ? { ...b, x: HW - b.x - b.w } : b; // the left-handed layout is the mirror image
+    const R = small ? 56 : 100, cx = HW - R - (small ? 20 : 40), cy = HH - R - (small ? 22 : 34) - insB, P = PV.P, red = P.redline, maxR = Math.ceil((red + 800) / 1000) * 1000;
+    if (phone && !rv && a?.type !== 'drag') { const d = hand(dashBox(page, ctl)); hx.save(); drawDash(hx, s, { ...d, y: d.y - this.offT }, HUD_TXT[s.lang ?? 'en'], true); hx.restore(); }
+    else if (!(a && a.type === 'drag') && !rv) {
       hx.save(); hx.translate(cx, cy);
       hx.fillStyle = PANEL; hx.beginPath(); hx.arc(0, 0, R + 14, 0, Math.PI * 2); hx.fill(); hx.strokeStyle = LINE; hx.lineWidth = 1; hx.stroke(); // the panels' look
       const a0 = Math.PI * .75, a1 = Math.PI * 2.25, ang = (v: number) => a0 + (a1 - a0) * v / maxR;
@@ -172,30 +177,34 @@ export class Hud {
     }
     if (!strip) return;
     /* a lap race: the tower, the lap timer, the lights, the dash and the car card; otherwise top-left cash / event info */
-    const lx = small ? 16 : 34, ty = (small ? 14 : 24) + insT;
+    const flush = phone && s.leftHanded, ix = phone && a ? infoX(page, ctl) : 16, lx = flush ? HW - ix : small ? ix : 34, ty = (small ? 14 : 24) + insT;
     // a lap race lays its HUD out around the car panel (measured in page pixels, so less the canvas's own offset) and the
-    // touch controls: the sticks are 140 px with NOS / DRIFT (56) or the gear taps (48) above them; the old buttons are 68 px
-    const ctlL = !s.touch ? 0 : s.sticks ? 164 + (s.gears ? 60 : 0) : 92, ctlR = !s.touch ? 0 : s.sticks ? 232 : s.gears ? 248 : 170;
-    const lay = rv ? raceLayout({ W: HW, H: HH, insT, insB, inset: Math.max(0, (s.topInset ?? 0) + 8 - this.offT), small, rows: rv.rows.length, laps: !!rv.laps, cx: s.touch ? cx : HW / 2, cy: s.touch ? cy : HH - (small ? 60 : 80) - insB, leftTop: HH - insB - ctlL, rightTop: HH - insB - ctlR, colL: s.touch ? 168 : 0, colR: s.touch ? 168 : 0, panelL: s.topPanelR ? s.topPanelL : undefined, panelR: s.topPanelR || undefined }) : null;
+    // touch controls (hudLayout.ts: how far up each side they reach, and where the dash goes between or over them)
+    const panelB = s.topInset ? s.topInset + 8 : 0;
+    const flip = (l: RaceLayout) => s.leftHanded && phone ? mirrored(l, HW) : l;
+    const lay = !rv ? null : flip(raceLayout(phone
+      ? phoneRaceIn(page, ctl, { rows: rv.rows.length, laps: rv.laps, lapDone: rv.lapDone, panel: panelB ? { bottom: panelB, left: s.topPanelL ?? 0, right: s.topPanelR ?? 0 } : null })
+      : { W: HW, H: HH, insT, insB, inset: Math.max(0, (s.topInset ?? 0) + 8 - this.offT), small, rows: rv.rows.length, laps: rv.laps, lapDone: rv.lapDone, cx: HW / 2, cy: HH - (small ? 60 : 80) - insB, leftTop: HH, rightTop: HH, colL: 0, colR: 0, panelL: s.topPanelR ? s.topPanelL : undefined, panelR: s.topPanelR || undefined }));
     if (rv && lay) drawRaceHud(hx, rv, s, lay);
-    else { hx.textAlign = 'left'; hx.textBaseline = 'top'; hx.font = Fo.cash; hx.fillStyle = GOLD; hx.fillText(moneyStr(s.money), lx, ty); }
+    else { hx.textAlign = flush ? 'right' : 'left'; hx.textBaseline = 'top'; hx.font = Fo.cash; hx.fillStyle = GOLD; if (!(phone && a)) hx.fillText(moneyStr(s.money), lx, ty); } // on a phone an event has the corner to itself
     if (!rv && a && (a.state === 'race' || a.state === 'done')) {
       const st = s.standings; let me = -1; for (let i = 0; i < st.length; i++) if (st[i].me) { me = i; break; }
-      const pos = me + 1, y = ty + (small ? 30 : 38), n = Math.max(1, st.length);
+      const pos = me + 1, y = ty + (phone ? 0 : small ? 30 : 38), n = Math.max(1, st.length);
       hx.font = Fo.big; hx.fillStyle = '#fff';
       if (a.type === 'drift') {
         const D = a.drift; hx.fillText(Math.round(D.score).toLocaleString('en-US'), lx, y);
         hx.font = Fo.sub; hx.fillStyle = DIM; hx.fillText('DRIFT SCORE · POS ' + pos + '/' + n + ' · LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps, lx, y + (small ? 38 : 50));
-        if (D.cur > 0) { hx.font = Fo.driftCur; hx.fillStyle = BLUE; hx.textAlign = 'center'; hx.fillText(Math.round(D.cur).toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : ''), HW / 2, ty + (small ? 64 : 78)); }
+        if (D.cur > 0) { hx.font = Fo.driftCur; hx.fillStyle = BLUE; hx.textAlign = 'center'; hx.fillText(Math.round(D.cur).toLocaleString('en-US') + (D.mult > 1 ? '  x' + D.mult : ''), HW / 2, phone ? cueY(page, true, 0) + 17 - this.offT : ty + (small ? 64 : 78)); }
       } else {
         hx.fillText(pos + '/' + n, lx, y);
-        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? 'LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; const rt = a.type === 'drag' ? a.drag.slip.rt : null, W = HUD_TXT[s.lang ?? 'en']; hx.fillText(rt != null ? W.reaction + ' ' + rt.toFixed(3) + ' · ' + W.elapsed + ' ' + fmtT((a.pFt ?? a.time) - rt) : lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50)); // a drag: how late the car left, and how long it has run since
+        hx.font = Fo.sub; hx.fillStyle = DIM; const lapTxt = a.route.loop && a.type !== 'drag' ? 'LAP ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps + ' · ' : ''; const rt = a.type === 'drag' ? a.drag.slip.rt : null, W = HUD_TXT[s.lang ?? 'en'], et = rt != null ? fmtT((a.pFt ?? a.time) - rt) : ''; hx.fillText(rt != null ? (phone ? et : W.reaction + ' ' + rt.toFixed(3) + ' · ' + W.elapsed + ' ' + et) : lapTxt + fmtT(a.time), lx, y + (small ? 38 : 50)); // a drag: how late the car left (on a phone the rev strip says it), and how long it has run since
         if (a.type !== 'drag' && st.length > 1 && me >= 0) { const lead = st[0].me ? st[1] : st[0]; const gap = (st[me].s ?? 0) - (lead.s ?? 0); hx.fillText((gap >= 0 ? '+' : '') + Math.round(gap) + ' m to ' + (gap >= 0 ? '2nd' : 'leader'), lx, y + (small ? 54 : 70)); }
       }
       hx.textAlign = 'left';
     }
+    const barY = Math.max(ty + (small ? 4 : 10), (s.topInset ?? 0) + 14 - this.offT); // under the car panel
     if (outrun) {
-      const g = clamp(outrun.gap / 300, -1, 1); const w = small ? 200 : 300, x = HW / 2 - w / 2, y = ty + (small ? 4 : 10);
+      const g = clamp(outrun.gap / 300, -1, 1); const w = small ? 200 : 300, x = HW / 2 - w / 2, y = barY;
       panel(hx, x - 8, y - 6, w + 16, 34); hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(x, y + 10, w, 8);
       hx.fillStyle = g >= 0 ? '#8cff5a' : '#ff4d5e'; hx.fillRect(x + w / 2, y + 10, g * w / 2, 8);
       hx.fillStyle = '#fff'; hx.font = F_OUT; hx.textAlign = 'center'; hx.fillText('OUTRUN ' + outrun.A.name.toUpperCase() + '  ' + (outrun.gap >= 0 ? '+' : '') + distStr(outrun.gap, units), HW / 2, y - 4); hx.textAlign = 'left';
@@ -214,30 +223,35 @@ export class Hud {
     }
     else if (!a && s.gps) { tx = s.gps.target[0]; tz = s.gps.target[1]; label = s.gps.label; has = true; }
     if (has) {
-      const inset = s.topInset ?? 0, ax = lay ? lay.arrow.x : HW / 2, ay = lay ? lay.arrow.y : ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : ty + (small ? 34 : 46) + inset;
-      const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn ? .8 : 1;
+      const inset = s.topInset ?? 0, row = phone && !lay ? cueY(page, !!a, outrun ? barY + 30 + this.offT : inset ? inset + 8 : 0) - this.offT : null, ay = lay ? lay.arrow.y : row ?? ty + (small ? 14 : 22) + inset, ly = lay ? lay.arrow.ly : row != null ? row + 4 : ty + (small ? 34 : 46) + inset;
+      const dx = tx - PV.x, dz = tz - PV.z, dist = Math.hypot(dx, dz), an = turn ? (turn.right ? -1 : 1) * CUE_TURN[turn.word] : Math.atan2(dx, dz) - PV.h, k = lay?.cueIn || row != null ? .8 : 1;
+      // in the bend there is no distance left to say; on a phone the arrow rides in the race timer's first row, with just the distance beside it, and outside a lap race has a row of its own
+      const far = cue ? cue.txt : turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units), text = lay?.cueIn || cue || !label ? far : far ? label + ' · ' + far : label;
+      hx.font = Fo.sub; const ax = lay ? lay.arrow.x : row != null ? HW / 2 - (hx.measureText(text).width + 17) / 2 : HW / 2;
       hx.save(); hx.translate(ax, ay); hx.rotate(-an); hx.scale(k, k); hx.fillStyle = ACCENT; hx.beginPath(); hx.moveTo(0, -16); hx.lineTo(11, 10); hx.lineTo(0, 4); hx.lineTo(-11, 10); hx.closePath(); hx.fill(); hx.restore();
-      hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK; const far = cue ? cue.txt : turn && turn.d < 1 ? '' : distStr(toGo ?? dist, units); // in the bend there is no distance left to say
-      // on a phone the arrow rides in the race timer's first row, with just the distance beside it
-      if (lay?.cueIn) { hx.textAlign = 'left'; hx.fillText(far, ax + 16, ly); }
-      else { hx.textAlign = 'center'; hx.fillText(cue || !label ? far : far ? label + ' · ' + far : label, ax, ly); }
+      hx.font = Fo.sub; hx.fillStyle = cue ? (cue.good ? '#8cff5a' : '#ff4d5e') : INK;
+      if (lay?.cueIn || row != null) { hx.textAlign = 'left'; hx.textBaseline = 'alphabetic'; hx.fillText(text, ax + (row != null ? 17 : 16), ly); }
+      else { hx.textAlign = 'center'; hx.fillText(text, ax, ly); }
       hx.textAlign = 'left';
     }
     /* drag: the start tree under the car panel, and the tach */
-    const lamps = a && tree(a); if (lamps) drawTree(hx, lamps, HW / 2, Math.max(ty, (s.topInset ?? 0) + 8 - this.offT + (small ? 6 : 10)), small);
+    const lamps = a && tree(a); if (lamps && !phone) drawTree(hx, lamps, HW / 2, Math.max(ty, (s.topInset ?? 0) + 8 - this.offT + (small ? 6 : 10)), small);
     if (a && a.type === 'drag') {
-      const narrow = small && s.touch, w = narrow ? Math.min(HW - 40, 270, HW - 100) : Math.min(HW - 40, 560), x = narrow ? 20 : HW / 2 - w / 2, y = HH - (small ? (s.touch ? 300 : 70) : 90) - insB;
-      panel(hx, x - 14, y - 54, w + 28, 96);
+      const tb = phone ? tachBox(page) : null, w = tb ? tb.w - 28 : Math.min(HW - 40, 560), x = HW / 2 - w / 2, y = tb ? tb.y + 28 - this.offT : HH - (small ? 70 : 90) - insB;
+      panel(hx, x - 14, tb ? y - 28 : y - 54, w + 28, tb ? tb.h : 96); hx.textBaseline = 'alphabetic';
       const X = (r: number) => x + clamp(r / maxR, 0, 1) * w;
       hx.fillStyle = 'rgba(255,255,255,.1)'; hx.fillRect(x, y, w, 22);
       hx.fillStyle = 'rgba(140,255,90,.35)'; hx.fillRect(X(red * .9), y, X(red + 150) - X(red * .9), 22);
       hx.fillStyle = 'rgba(255,60,80,.45)'; hx.fillRect(X(red + 150), y, X(maxR) - X(red + 150), 22);
       const frac = PV.rpm / maxR; const grd = hx.createLinearGradient(x, 0, x + w, 0); grd.addColorStop(0, BLUE); grd.addColorStop(.7, ACCENT); grd.addColorStop(1, '#ff3b5c'); hx.fillStyle = grd; hx.fillRect(x, y + 4, w * clamp(frac, 0, 1), 14);
       hx.font = F_DRAG_T; hx.textAlign = 'center';
-      for (let r = 0; r <= maxR; r += 1000) { hx.fillStyle = INK; hx.fillRect(X(r), y - 6, 1.5, 34); hx.fillText(String(r / 1000), X(r), y + 40); }
-      hx.fillStyle = justRefused(s) ? RED : '#fff'; hx.font = F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), x, y - 14);
-      hx.fillStyle = '#fff'; hx.textAlign = 'right'; hx.fillText(String(spdNum(kmh, units)), x + w, y - 14); hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM', x + w, y - 2);
-      hx.textAlign = 'center'; hx.fillStyle = PV.perfectT > 0 ? '#8cff5a' : DIM; hx.font = F_DRAG_MSG; hx.fillText(PV.perfectT > 0 ? 'PERFECT SHIFT' : 'SHIFT IN THE GREEN · ← → CHANGE LANE', HW / 2, y - 20);
+      for (let r = 0; r <= maxR; r += 1000) { hx.fillStyle = INK; hx.fillRect(X(r), tb ? y : y - 6, 1.5, tb ? 24 : 34); hx.fillText(String(r / 1000), X(r), y + (tb ? 36 : 40)); }
+      const up = tb ? 6 : 14; hx.fillStyle = justRefused(s) ? RED : '#fff'; hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.textAlign = 'left'; hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), x, y - up);
+      hx.textAlign = 'right'; const u = tb ? spdUnit(units) : spdUnit(units) + ' · ' + Math.round(PV.rpm) + ' RPM'; hx.font = F_DRAG_SUB; hx.fillStyle = DIM; hx.fillText(u, x + w, y - (tb ? up : 2));
+      hx.font = tb ? F_DRAG_BIG_S : F_DRAG_BIG; hx.fillStyle = '#fff'; hx.fillText(String(spdNum(kmh, units)), tb ? x + w - 30 : x + w, y - up);
+      hx.textAlign = 'center'; hx.fillStyle = PV.perfectT > 0 ? '#8cff5a' : DIM; hx.font = F_DRAG_MSG; const rt = a.drag.slip.rt;
+      if (tb && lamps && rt == null) drawLamps(hx, lamps, HW / 2, y - 14, 8, 24); // a phone's tree, until the car leaves; then how late it left
+      else hx.fillText(PV.perfectT > 0 ? 'PERFECT SHIFT' : tb && rt != null && a.time - rt < 3 ? HUD_TXT[s.lang ?? 'en'].reaction + ' ' + rt.toFixed(3) : 'SHIFT IN THE GREEN · ← → CHANGE LANE', HW / 2, tb ? y - 9 : y - 20);
       if (P.nos.cap > 0) { hx.fillStyle = 'rgba(255,210,63,.2)'; hx.fillRect(x, y + 30, w, 4); hx.fillStyle = nosColour(PV); hx.fillRect(x, y + 30, w * PV.nos / P.nos.cap, 4); }
       hx.textAlign = 'left';
     }
@@ -248,8 +262,10 @@ export class Hud {
     // drag, drift and free roam keep the radar, which turns with the car
     if (lay && !lay.map) return;
     if (rv && lay?.map && a) { drawRouteMap(hx, a, PV, lay.map, small); return; }
-    const mr0 = small ? 56 : 84, mr = lay?.map ? lay.map.r : mr0;
-    const mx = lay?.map ? lay.map.cx : (between ? 176 : 0) + mr + (small ? 16 : 34), my = lay?.map ? lay.map.cy : small ? mr + 16 + insT + (a || outrun ? 74 : 50) : HH - mr - 34 - insB;
+    if (phone && a?.type === 'drag') return; // one straight line: nothing a radar would show
+    const rd = phone && !lay ? radar(page, ctl, !!(a || outrun)) : null; if (phone && !lay && !rd) return;
+    const mr0 = small ? 56 : 84, mr = lay?.map ? lay.map.r : rd ? rd.r : mr0;
+    const mx = lay?.map ? lay.map.cx : rd ? (s.leftHanded ? HW - rd.cx : rd.cx) : mr + (small ? 16 : 34), my = lay?.map ? lay.map.cy : rd ? rd.cy - this.offT : small ? mr + 16 + insT + (a || outrun ? 74 : 50) : HH - mr - 34 - insB;
     hx.save(); hx.translate(mx, my); hx.beginPath(); hx.arc(0, 0, mr, 0, 7); hx.fillStyle = PANEL; hx.fill(); hx.clip();
     const sc = (small ? .3 : .4) * mr / mr0; hx.rotate(Math.PI + PV.h); hx.scale(sc, sc); hx.translate(-PV.x, -PV.z);
     hx.strokeStyle = 'rgba(150,170,200,.45)'; for (const rd of s.roads) { hx.lineWidth = rd.width * .8; hx.beginPath(); nearPolyline(hx, rd.pts, !!rd.loop, PV.x, PV.z, MINIMAP_ROAD_M); hx.stroke(); }

@@ -17,6 +17,7 @@ import { TEST_CARS } from './tester';
 import { useLang, t } from '../i18n';
 import { say } from './words';
 import { TouchSticks } from './TouchSticks';
+import { goalFoot, messageFoot } from './hudLayout';
 import { getOptions } from './options';
 import { ChallengeButton, ChallengeSetup, QuickCountdown, StagingLine, WaitingRoom } from '../strip/Challenge';
 import { QuickRace } from '../strip/QuickRace';
@@ -27,8 +28,8 @@ const tap = (t: DriveTap) => useDriveUi.setState({ tap: t });
 // nitrous, the hand brake, the gears (manual or a drag), and in the Strip pause, reset and the map
 const phoneLayout = () => typeof window !== 'undefined' && (window.innerWidth <= 1024 || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || 'ontouchstart' in window || navigator.maxTouchPoints > 0);
 
-const Btn = ({ k, label, hidden }: { k: string; label: string; hidden?: boolean }) => (
-  <button data-k={k} aria-label={label} className="w-[68px] h-[68px] rounded-full border-2 border-market/60 bg-night/70 text-market font-cond font-extrabold italic text-xs uppercase select-none touch-none [&.on]:bg-market [&.on]:text-night pointer-events-auto" style={{ display: hidden ? 'none' : undefined }}>{label}</button>
+const Btn = ({ k, label, hidden, className = '' }: { k: string; label: string; hidden?: boolean; className?: string }) => (
+  <button data-k={k} aria-label={label} className={className + ' w-[68px] h-[68px] rounded-full border-2 border-market/60 bg-night/70 text-market font-cond font-extrabold italic text-xs uppercase select-none touch-none [&.on]:bg-market [&.on]:text-night pointer-events-auto'} style={{ display: hidden ? 'none' : undefined }}>{label}</button>
 );
 /** a small square tap button (48 px): pause, reset, map, races, set GPS */
 const TapBtn = ({ t, label, aria, hidden }: { t: DriveTap; label: React.ReactNode; aria: string; hidden?: boolean }) => (
@@ -152,6 +153,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   const nos = useDriveUi(s => s.nos);
   const goal = useDriveUi(s => s.goal);
   const gears = useDriveUi(s => s.gears);
+  const hasNos = useDriveUi(s => s.hasNos);
+  const canDrift = useDriveUi(s => s.evType !== 'drag');
   const mapOpen = useDriveUi(s => s.mapOpen);
   const lobby = useDriveUi(s => s.lobby);
   const counter = useDriveUi(s => s.counter);
@@ -184,7 +187,10 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
   }, [driving]);
   const [touch, setTouch] = useState(phoneLayout);
   const sticks = getOptions().controls === 'sticks';
-  useEffect(() => { const f = () => setTouch(phoneLayout()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  const [page, setPage] = useState(() => ({ W: window.innerWidth, H: window.innerHeight }));
+  // on a phone the messages (the Enter prompt, or a banner in its place) sit over the dash and the thumbs' controls, off the road ahead
+  const held = { sticks, gears, nos: hasNos, drift: canDrift }, foot = touch && driving ? { top: 'auto', bottom: messageFoot(page, held, canDrift) } : undefined, goalAt = foot && goal ? goalFoot(page, held, goal === 'drag' || goal === 'drift' ? goal : 'lap') : undefined; // null: no room for it
+  useEffect(() => { const f = () => { setTouch(phoneLayout()); setPage({ W: window.innerWidth, H: window.innerHeight }); }; window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   // a banner that does not hold fades after 1.6 s
   const [shownBanner, setShownBanner] = useState(banner);
   useEffect(() => {
@@ -206,25 +212,25 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
           {/* starts under the top bar (the MiCar link, the menu buttons) */}
           <canvas ref={canvasRef} className="absolute left-0 right-0 bottom-0 top-16 w-full h-[calc(100%-4rem)]" />
           <div className="absolute inset-0 transition-opacity duration-300" style={{ opacity: nos ? .9 : 0, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(121,166,255,.35) 100%)' }} />
-          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && driving && !paused && !results ? 1 : 0 }}>{HELP[district]}</div>
+          <div className="absolute left-1/2 top-[76px] -translate-x-1/2 max-w-[calc(100vw-32px)] truncate whitespace-nowrap px-4 py-2 bg-night/75 border border-market/30 font-sans font-semibold text-[13px] text-haze transition-opacity duration-700" style={{ opacity: helpOn && !touch && driving && !paused && !results ? 1 : 0 }}>{HELP[district]}</div>
           <StagingLine />
           {shownBanner && words && (
-            <div className="absolute left-1/2 top-[28%] -translate-x-1/2 -translate-y-1/2 w-[min(92vw,720px)] text-center">
-              <div className={`inline-block max-w-full px-6 py-1.5 rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner.bad ? 'border-l-[#ff5a6a]' : 'border-l-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)] ${shownBanner.txt.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'} ${shownBanner.bad ? 'text-[#ff5a6a]' : 'text-market'}`}>{words}</div>
+            <div className={`absolute left-1/2 -translate-x-1/2 text-center ${foot ? 'w-[min(calc(100vw-24px),460px)]' : 'top-[28%] -translate-y-1/2 w-[min(92vw,720px)]'}`} style={foot}>
+              <div data-banner className={`inline-block max-w-full ${foot ? '!text-2xl px-4 py-0.5' : 'px-6 py-1.5'} rounded-lg bg-night/80 border border-line border-l-4 ${shownBanner.bad ? 'border-l-[#ff5a6a]' : 'border-l-market'} font-cond italic font-black uppercase tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,.8)] ${shownBanner.txt.length < 4 ? 'text-8xl' : words.length > 22 ? 'text-2xl md:text-4xl' : 'text-4xl md:text-5xl'} ${shownBanner.bad ? 'text-[#ff5a6a]' : 'text-market'}`}>{words}</div>
             </div>
           )}
         </div>, document.body)}
       {createPortal(
         <div ref={rootRef} className="fixed inset-0 z-[995] pointer-events-none overflow-hidden font-sans" style={{ display: show ? undefined : 'none' }}>
-          {prompt && !results && (
-            <button onClick={() => tap('enter')} className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 px-5 py-2 rounded-lg bg-night/85 border border-market/60 text-market font-cond font-extrabold italic uppercase tracking-wider text-lg shadow-lg">
+          {prompt && !results && !(foot && shownBanner?.txt) && (
+            <button data-prompt style={foot} onClick={() => tap('enter')} className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 max-w-[calc(100vw-24px)] truncate px-5 ${foot ? 'py-1.5' : 'py-2'} rounded-lg bg-night/85 border border-market/60 text-market font-cond font-extrabold italic uppercase tracking-wider text-lg shadow-lg`}>
               {prompt}
             </button>
           )}
 
-          {/* on the grid: what this kind of race asks for, where the Enter prompt goes (there is none during an event); an upright phone has its buttons there */}
-          {goal && !prompt && !results && !paused && (
-            <div role="status" data-goal className="absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 w-max max-w-[calc(100vw-32px)] text-center px-4 py-1.5 rounded-lg bg-night/85 border border-line font-cond font-bold text-white text-base md:text-lg" style={touch && window.innerHeight > window.innerWidth ? { bottom: 300 } : undefined}>{t(lang, 'races.goal.' + goal)}</div>
+          {/* on the grid: what this kind of race asks for, where the Enter prompt goes (there is none during an event); on a phone clear of the road and the dash, or not at all */}
+          {goal && !prompt && !results && !paused && goalAt !== null && (
+            <div role="status" data-goal className={`absolute left-1/2 -translate-x-1/2 bottom-44 md:bottom-36 w-max rounded-lg bg-night/85 border border-line font-cond font-bold text-white text-center ${goalAt ? 'h-8 max-w-[min(calc(100vw-24px),460px)] px-3 truncate leading-[30px] text-[15px]' : 'max-w-[calc(100vw-32px)] px-4 py-1.5 text-base md:text-lg'}`} style={goalAt ? { bottom: goalAt } : undefined}>{t(lang, 'races.goal.' + goal)}</div>
           )}
 
           {reward && !results && !lobby && (
@@ -361,16 +367,16 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
 
           {/* always mounted (InputMap wires the [data-k] buttons once, on getting in): shown and hidden by style */}
           {/* the stick layout (the default) or the old buttons, chosen in the Garage's options */}
-          {touch && driving && !results && sticks && <TouchSticks gears={gears} />}
-          <div className="fixed left-4 bottom-6 flex gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !sticks ? 'flex' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+          {touch && driving && !results && !paused && !mapOpen && sticks && <TouchSticks gears={gears} nos={hasNos} drift={canDrift} />}
+          <div className="fixed left-4 bottom-6 flex gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'flex' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
             <Btn k="left" label="◀" />
             <Btn k="right" label="▶" />
           </div>
-          <div className="fixed right-4 bottom-6 grid grid-cols-2 gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !sticks ? 'grid' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+          <div className="fixed right-4 bottom-6 grid grid-cols-2 gap-2.5 touch-none select-none" style={{ display: touch && driving && !results && !paused && !mapOpen && !sticks ? 'grid' : 'none', paddingBottom: 'env(safe-area-inset-bottom)' }}>
             <Btn k="dn" label="▼ Gear" hidden={!gears} />
             <Btn k="up" label="▲ Gear" hidden={!gears} />
-            <Btn k="nos" label="NOS" />
-            <Btn k="hb" label="E-brk" />
+            <Btn k="nos" label="NOS" hidden={!hasNos} />
+            <Btn k="hb" label="E-brk" hidden={!canDrift} className="col-start-2" />
             <Btn k="brk" label="Brake" />
             <Btn k="thr" label="Gas" />
           </div>

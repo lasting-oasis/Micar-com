@@ -15,12 +15,12 @@ import { countBegun } from './strip/events';
 import type { ActiveEvent } from './strip/events';
 import type { BendCue } from './strip/bends';
 
-export type HudTxt = { lap: string; leader: string; last: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string;
+export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string;
   checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
 export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
-  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS',
+  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS',
     checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
-  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS',
+  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS',
     checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
 export type TowerRow = { pos: number; name: string; color: string; me: boolean; gap: string };
@@ -29,6 +29,8 @@ export type RaceView = {
   sectors: { fill: number; mark: SectorMark }[]; lit: number | null; counting: boolean; laps: boolean;
   /** the mode's own count, at the right of the title (a Street X: clean exits of those done) */
   note: string;
+  /** a lap is done: LAST and BEST have something to show */
+  lapDone: boolean;
 };
 
 export const NIGHT = '#0e1217', PANEL = 'rgba(14,18,23,.9)', LINE = '#262d37';
@@ -59,7 +61,7 @@ export function raceView(s: HudState): RaceView | null {
   const sectors = secs.map((x, i) => ({ mark: x.mark, fill: x.time != null ? 1 : counting ? 0 : clamp((into - i * secLen) / secLen, 0, 1) }));
   return {
     title: loop ? t.lap + ' ' + Math.min(a.laps, a.pLap + 1) + '/' + a.laps : t.sprint, rows, lapTime,
-    last: fmtT(T?.last('me')), best: fmtT(T?.best('me')), sectors, lit: a.lit, counting, laps: loop, note: a.exits ? t.exits + ' ' + a.exits.clean + '/' + a.exits.done : '',
+    last: fmtT(T?.last('me')), best: fmtT(T?.best('me')), sectors, lit: a.lit, counting, laps: loop, lapDone: loop && T?.last('me') != null, note: a.exits ? t.exits + ' ' + a.exits.clean + '/' + a.exits.done : '',
   };
 }
 
@@ -77,8 +79,9 @@ export type Box = { x: number; y: number; w: number; h: number };
  *  showing); (cx, cy) is where the dash centres (the gauge cluster's place); leftTop / rightTop are where the touch
  *  controls begin at each bottom corner (H when there are none). */
 /** colL / colR: the touch controls' column widths (0 without them); panelL / panelR: the car panel's left and right
- *  edges (it sits at the top centre, down to `inset`). */
-export type RaceLayoutIn = { W: number; H: number; insT: number; insB: number; inset: number; small: boolean; rows: number; laps: boolean; cx: number; cy: number; leftTop: number; rightTop: number; colL?: number; colR?: number; panelL?: number; panelR?: number };
+ *  edges (it sits at the top centre, down to `inset`). lapDone false: no lap is done yet, so the timer has no LAST /
+ *  BEST rows (left out: it has them). roadTop: where the road ahead begins, which a tower beside the controls ends over. */
+export type RaceLayoutIn = { W: number; H: number; insT: number; insB: number; inset: number; small: boolean; rows: number; laps: boolean; lapDone?: boolean; cx: number; cy: number; leftTop: number; rightTop: number; colL?: number; colR?: number; panelL?: number; panelR?: number; roadTop?: number };
 /** Where each part goes. tower is null when not even one row fits; rowsShown: how many of its rows (the top ones and
  *  the player: towerRows); compact: the timer without its LAST / BEST rows. arrow is the checkpoint arrow's centre, ly
  *  its label's baseline; cueIn: the arrow rides in the timer's first row with just the distance (a phone); map is null
@@ -106,7 +109,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   const below = Math.max(top, o.inset + gap); // the first free line under the car panel
   const dw = small ? 210 : 300, dh = small ? 70 : 92;
   const dash = { x: clamp(o.cx - dw / 2, 8, Math.max(8, W - dw - 8)), y: clamp(o.cy - dh / 2, 8, Math.max(8, H - dh - 8 - o.insB)), w: dw, h: dh };
-  const lw = small ? 176 : 230, lh = o.laps ? (small ? 76 : 100) : (small ? 50 : 66);
+  const lw = small ? 176 : 230, lh1 = small ? 50 : 66, lh = o.laps && o.lapDone !== false ? (small ? 64 : 100) : lh1;
   const rr = small ? 10 : 15, gw = (small ? 28 : 42) * 4 + rr * 2 + 24, gh = rr * 2 + 20, hh = small ? 24 : 32, rows = Math.max(1, o.rows);
   if (!small) {
     const ay = below + 22;
@@ -141,7 +144,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   let f = fit(pad, ty, o.leftTop);
   // a short landscape screen whose left controls reach the top: the tower stands right of them instead
   if (wide && f.n < 2 && colL > 0) {
-    const tx = colL + gap, t2 = panelL < tx + tw + gap && panelR > tx ? below : top, g = fit(tx, t2, H - 8 - o.insB);
+    const tx = colL + gap, t2 = panelL < tx + tw + gap && panelR > tx ? below : top, g = fit(tx, t2, Math.min(H - 8 - o.insB, (o.roadTop ?? H) + gap));
     if (g.n > f.n) f = g;
   }
   const { rowH } = f, rowsShown = f.n;
@@ -154,7 +157,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   };
   const ty2 = stack && tower ? tower.y + tower.h + gap : below;
   let timer = beside(ty2, tl, lh), compact = false;
-  if (o.laps && hitBox(timer, grow(d, gap))) { timer = beside(ty2, tl, small ? 50 : 66); compact = true; }
+  if (o.laps && hitBox(timer, grow(d, gap))) { timer = beside(ty2, tl, lh1); compact = true; }
   const lights = beside(ty2, Math.max(gw, 0), gh);
   const arrow = { x: timer.x + 22, y: timer.y + 18, ly: timer.y + 21 };
   if (wide) {
@@ -163,7 +166,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
     while (r >= 28 && [timer, lights, { x: panelL, y: 0, w: panelR - panelL, h: o.inset }].some(b => hitBox(mapBox(r), grow(b, gap / 2)))) r -= 4;
     return { tower, rowH, rowsShown, nameCh, timer, compact, lights, dash: d, card: null, arrow, cueIn: true, map: r >= 28 ? { cx: W - pad - r, cy: top + r, r } : null };
   }
-  const r = 56, my = timer.y + timer.h + gap + 2 + r;
+  const r = 56, my = timer.y + (o.laps && !compact ? 64 : timer.h) + gap + 2 + r; // under the full timer, so the first lap done moves nothing
   return {
     tower, rowH, rowsShown, nameCh, timer, compact, lights: { x: timer.x + (tl - gw) / 2, y: timer.y, w: gw, h: gh }, dash: d, card: null,
     arrow, cueIn: true, map: my + r <= o.rightTop - gap ? { cx: W - pad - r, cy: my, r } : null,
@@ -171,22 +174,55 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
 }
 
 /** A drag's start tree: an amber for each second of the count, then the green (two seconds of it), or the red for a throttle that was down before it. */
-export function tree(a: ActiveEvent): { amber: number; go: 'off' | 'green' | 'red' } | null {
+export function tree(a: ActiveEvent): Tree | null {
   if (a.type !== 'drag') return null;
   if (a.state === 'count') return { amber: countBegun(a) ? clamp(4 - Math.ceil(a.t - .6), 0, 3) : 0, go: 'off' };
   return a.why === 'foul' ? { amber: 0, go: 'red' } : a.state === 'race' && a.time < 2 ? { amber: 0, go: 'green' } : null;
 }
 const AMBER = '#ffb020';
-/** The tree, its top centre at (x, y). */
-export function drawTree(hx: CanvasRenderingContext2D, T: { amber: number; go: 'off' | 'green' | 'red' }, x: number, y: number, small: boolean): void {
-  const r = small ? 9 : 13, step = small ? 26 : 38, w = step * 3 + r * 2 + 24, x0 = x - w / 2;
-  hx.save(); panel(hx, x0, y, w, r * 2 + 16);
+type Tree = { amber: number; go: 'off' | 'green' | 'red' };
+/** Its four lamps in a row, their middle at (x, y): on a phone they are in the rev strip, where the hint goes later. */
+export function drawLamps(hx: CanvasRenderingContext2D, T: Tree, x: number, y: number, r: number, step: number): void {
+  hx.save();
   for (let i = 0; i < 4; i++) {
     const c = i < 3 ? (T.amber > i ? AMBER : '') : T.go === 'green' ? GREEN : T.go === 'red' ? LAMP : '';
     hx.fillStyle = c || 'rgba(255,255,255,.1)'; hx.shadowColor = c || LAMP; hx.shadowBlur = c ? 14 : 0;
-    hx.beginPath(); hx.arc(x0 + 12 + r + i * step, y + 8 + r, r, 0, Math.PI * 2); hx.fill();
+    hx.beginPath(); hx.arc(x + (i - 1.5) * step, y, r, 0, Math.PI * 2); hx.fill();
   }
   hx.restore();
+}
+/** The tree, its top centre at (x, y). */
+export function drawTree(hx: CanvasRenderingContext2D, T: Tree, x: number, y: number, small: boolean): void {
+  const r = small ? 9 : 13, step = small ? 26 : 38, w = step * 3 + r * 2 + 24;
+  panel(hx, x - w / 2, y, w, r * 2 + 16); drawLamps(hx, T, x, y + 8 + r, r, step);
+}
+
+/** The nitrous and boost bars, when the car has them (a Street X is run without nitrous). */
+function drawBars(hx: CanvasRenderingContext2D, s: HudState, t: HudTxt, x: number, y: number, w: number, gapY: number): void {
+  const PV = s.PV, P = PV.P; hx.textBaseline = 'alphabetic'; hx.textAlign = 'left'; hx.font = `700 ${s.small ? 9 : 10}px ${UF}`;
+  if (P.nos.cap > 0 && s.event?.type !== 'streetx') { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
+  if (P.turbo) { hx.fillStyle = HAZE; hx.fillText(t.boost, x, y + gapY); bar(hx, x, y + gapY + 4, w, 5, PV.boost, BLUE); }
+}
+
+/** The dash (rev lights, gear, speed) in its box; `withBars`: nitrous and boost on it (a phone). A lap race draws it on
+ *  every screen, a phone on its side in every mode. */
+export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t: HudTxt, withBars: boolean): void {
+  const small = s.small, PV = s.PV, P = PV.P, { x: dx, y: dy, w: dw, h: dh } = box;
+  panel(hx, dx, dy, dw, dh);
+  const frac = P.redline > 0 ? PV.rpm / P.redline : 0, litN = Math.round(clamp((frac - .45) / .5, 0, 1) * 10);
+  const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0);
+  const flash = s.manual && PV.rpm > P.redline * .9 && PV.gear < P.gears.length && Math.sin(now / 60) > 0;
+  const rr = small ? 4 : 5, sp = (dw - 40) / 9;
+  for (let i = 0; i < 10; i++) {
+    hx.fillStyle = flash ? RED : i < litN ? (i < 4 ? GREEN : i < 7 ? ACCENT : RED) : 'rgba(255,255,255,.1)';
+    hx.beginPath(); hx.arc(dx + 20 + i * sp, dy + (small ? 11 : 14), rr, 0, Math.PI * 2); hx.fill();
+  }
+  hx.textBaseline = 'alphabetic';
+  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
+  hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), dx + dw / 2, dy + dh - (small ? 12 : 16));
+  hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
+  hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
+  if (withBars) drawBars(hx, s, t, dx + 12, dy + dh - 34, 62, 18);
 }
 
 export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudState, L: RaceLayout): void {
@@ -226,40 +262,21 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
     hx.fillStyle = INK; hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 34}px ${DF}`; hx.fillText(v.lapTime, x0 + lw - 10, y0 + (small ? 16 : 22));
     const bw = (lw - 28) / 3, by = y0 + (small ? 32 : 44);
     v.sectors.forEach((sec, i) => bar(hx, x0 + 10 + i * (bw + 4), by, bw, 5, sec.fill, sec.fill >= 1 ? DONE_COL[sec.mark] : ACCENT));
-    if (v.laps && !L.compact) {
-      const r1 = by + (small ? 17 : 23), r2 = r1 + (small ? 16 : 20);
-      hx.font = `700 ${small ? 10 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.textAlign = 'left'; hx.fillText(t.last, x0 + 10, r1); hx.fillText(t.best, x0 + 10, r2);
-      hx.font = `italic 800 ${small ? 13 : 16}px ${DF}`; hx.textAlign = 'right'; hx.fillStyle = INK; hx.fillText(v.last, x0 + lw - 10, r1); hx.fillStyle = BLUE; hx.fillText(v.best, x0 + lw - 10, r2);
+    if (v.lapDone && !L.compact) {
+      // a phone has both on one row, so the timer stays over the horizon
+      const r1 = by + (small ? 18 : 23), r2 = small ? r1 : r1 + 20, mid = x0 + lw / 2, lbl = small ? mid + 4 : x0 + 10, val = small ? mid - 4 : x0 + lw - 10;
+      hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.textAlign = 'left'; hx.fillText(small ? t.lastS : t.last, x0 + (small ? 8 : 10), r1); hx.fillText(t.best, lbl, r2);
+      hx.font = `italic 800 ${small ? 13 : 16}px ${DF}`; hx.textAlign = 'right'; hx.fillStyle = INK; hx.fillText(v.last, val, r1); hx.fillStyle = BLUE; hx.fillText(v.best, x0 + lw - (small ? 8 : 10), r2);
     }
   }
 
   /* the dash, and the car card (on a phone the card's bars join the dash) */
-  const PV = s.PV, P = PV.P, { x: dx, y: dy, w: dw, h: dh } = L.dash;
-  panel(hx, dx, dy, dw, dh);
-  const frac = P.redline > 0 ? PV.rpm / P.redline : 0, litN = Math.round(clamp((frac - .45) / .5, 0, 1) * 10);
-  const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0);
-  const flash = s.manual && PV.rpm > P.redline * .9 && PV.gear < P.gears.length && Math.sin(now / 60) > 0;
-  const rr = small ? 4 : 5, sp = (dw - 40) / 9;
-  for (let i = 0; i < 10; i++) {
-    hx.fillStyle = flash ? RED : i < litN ? (i < 4 ? GREEN : i < 7 ? ACCENT : RED) : 'rgba(255,255,255,.1)';
-    hx.beginPath(); hx.arc(dx + 20 + i * sp, dy + (small ? 11 : 14), rr, 0, Math.PI * 2); hx.fill();
-  }
-  hx.textBaseline = 'alphabetic';
-  hx.textAlign = 'center'; hx.font = `italic 900 ${small ? 34 : 46}px ${DF}`; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? ACCENT : PV.shift > 0 ? HAZE : INK;
-  hx.fillText(PV.gear === -1 ? 'R' : String(PV.gear), dx + dw / 2, dy + dh - (small ? 12 : 16));
-  hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
-  hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
-  const bars = (x: number, y: number, w: number, gapY: number) => {
-    hx.textAlign = 'left'; hx.font = `700 ${small ? 9 : 10}px ${UF}`;
-    if (P.nos.cap > 0 && s.event?.type !== 'streetx') { hx.fillStyle = HAZE; hx.fillText(t.nitrous, x, y); bar(hx, x, y + 4, w, 5, PV.nos / P.nos.cap, nosColour(PV)); }
-    if (P.turbo) { hx.fillStyle = HAZE; hx.fillText(t.boost, x, y + gapY); bar(hx, x, y + gapY + 4, w, 5, PV.boost, BLUE); }
-  };
-  if (!L.card) bars(dx + 12, dy + dh - 34, 62, 18);
-  else {
+  drawDash(hx, s, L.dash, t, !L.card);
+  if (L.card) {
     const { x: cx0, y: cy0, w: cw, h: ch } = L.card;
     panel(hx, cx0, cy0, cw, ch);
     hx.textAlign = 'left'; hx.font = `italic 800 18px ${DF}`; hx.fillStyle = INK; hx.fillText((s.carName ?? '').toUpperCase().slice(0, 22), cx0 + 12, cy0 + 24);
-    bars(cx0 + 12, cy0 + 42, cw - 24, 22);
+    drawBars(hx, s, t, cx0 + 12, cy0 + 42, cw - 24, 22);
   }
   hx.restore();
 }

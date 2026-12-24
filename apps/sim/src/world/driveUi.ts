@@ -46,6 +46,10 @@ type DriveUi = {
   goal: EventType | null;
   /** the gear buttons show: manual transmission, or a drag */
   gears: boolean;
+  /** the car has a nitrous bottle: its button and gauge show */
+  hasNos: boolean;
+  /** the live event's type (null: none), for the controls that make no sense in it (no Drift button in a drag) */
+  evType: EventType | null;
   /** the Strip's full-screen map is open (the phone's buttons change) */
   mapOpen: boolean;
   /** px from the top the HUD's arrow clears: the bottom of App's car panel (DriveLayer measures it) */
@@ -92,7 +96,7 @@ type DriveUi = {
 };
 
 export const useDriveUi = create<DriveUi>(set => ({
-  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
+  district: 'town', driving: false, session: null, prompt: '', banner: null, results: null, reward: null, paused: false, eventLive: false, goal: null, gears: false, hasNos: false, evType: null, mapOpen: false, topInset: 0, topPanelL: 0, topPanelR: 0, help: 0, nos: false, tap: null, quick: null, driveCar: null, lobby: false, counter: false, counterMode: null, practice: false, account: false, returned: null, challenge: false, quickRace: false, netRace: false, staging: false, racesOpen: false, racesBlocked: false, lastEvent: null,
   set: p => set(p),
 }));
 

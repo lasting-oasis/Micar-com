@@ -16,7 +16,7 @@ import type { ActiveEvent } from './strip/events';
 /** `log`, when given, records every call (name and arguments) and every property set ('set:' + name, value), in order */
 function stubCanvas(w = 1280, h = 720, top = 0, log?: unknown[][]) {
   const texts: string[] = [], ys: number[] = [], moves: [number, number][] = [];
-  const ctx = new Proxy({ fillText: (t: string, _x?: number, y?: number) => { texts.push(t); ys.push(y ?? 0); }, translate: (x: number, y: number) => { moves.push([x, y]); log?.push(['translate', x, y]); }, createLinearGradient: () => ({ addColorStop() {} }) } as Record<string, unknown>, {
+  const ctx = new Proxy({ fillText: (t: string, _x?: number, y?: number) => { texts.push(t); ys.push(y ?? 0); }, translate: (x: number, y: number) => { moves.push([x, y]); log?.push(['translate', x, y]); }, createLinearGradient: () => ({ addColorStop() {} }), measureText: (t: string) => ({ width: t.length * 6 }) } as Record<string, unknown>, {
     get: (o, k: string) => k in o ? o[k] : (...a: unknown[]) => { log?.push([k, ...a]); }, set: (o, k: string, v) => { o[k] = v; log?.push(['set:' + k, v]); return true; },
   });
   const canvas = { clientWidth: w, clientHeight: h, width: 0, height: 0, getContext: () => ctx, getBoundingClientRect: () => ({ top }) } as unknown as HTMLCanvasElement;
@@ -93,7 +93,8 @@ describe('Hud', () => {
     // 844x390: the HUD canvas starts 64 px down the page; the car panel ends 100 px down the page (topInset 92)
     const { canvas, texts, ys, moves } = stubCanvas(844, 326, 64), hud = new Hud(canvas);
     const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true);
-    const a = { type: 'circuit', state: 'race', route: r, racers: [], laps: 3, pLap: 1, pCp: 1, time: 50, pS: r.len * 1.5, pFt: null, lit: 0, timing: new RaceTiming(r.len, true) } as unknown as ActiveEvent;
+    const timing = new RaceTiming(r.len, true); timing.step('me', 0, 0); timing.step('me', r.len, 40); // one lap done: LAST and BEST show
+    const a = { type: 'circuit', state: 'race', route: r, racers: [], laps: 3, pLap: 1, pCp: 1, time: 50, pS: r.len * 1.5, pFt: null, lit: 0, timing } as unknown as ActiveEvent;
     hud.draw(state({ small: true, touch: true, sticks: true, topInset: 92, event: a, standings: [{ name: 'Rico', key: 'r0', color: '#f00', s: 2000 }, { name: 'You', me: true, key: 'me', s: 1900, gap: 1.8 }] }));
     const y = (re: RegExp) => ys[texts.findIndex(t => re.test(t))], cue = /^(CHECKPOINT|FINISH LINE) · /;
     expect(y(/^LAST$/)).toBeLessThan(326 * .4); // the chase camera puts the car's roof about 38% down the canvas
@@ -101,6 +102,17 @@ describe('Hud', () => {
     expect(y(/^\d[\d,.]* (ft|mi|m|km)$/)).toBeLessThan(326 * .3);
     expect(texts.some(t => cue.test(t))).toBe(false);
     expect(moves.some(([x, my]) => x > 844 - 100 && my < 60)).toBe(true); // the map, clear of NOS / DRIFT (94 px down)
+  });
+
+  it('before the first lap is done the lap timer has no LAST or BEST row and no blank time, on a phone or a desktop', () => {
+    const r = buildRoute([[0, 0], [0, 400], [300, 400], [300, 0]], true);
+    for (const [w, h, top, o] of [[844, 326, 64, { small: true, touch: true, sticks: true }], [390, 780, 64, { small: true, touch: true, sticks: true }], [1280, 656, 64, {}]] as const) for (const lang of ['en', 'es'] as const) {
+      const timing = new RaceTiming(r.len, true), draw = () => { const { canvas, texts } = stubCanvas(w, h, top); new Hud(canvas).draw(state({ ...o, lang, event: { type: 'circuit', state: 'race', route: r, racers: [], laps: 3, pLap: 1, pCp: 1, time: 50, pS: r.len * .5, pFt: null, lit: 0, timing } as unknown as ActiveEvent, standings: [{ name: 'You', me: true, key: 'me', s: 1900 }] })); return texts; };
+      timing.step('me', 0, 0);
+      expect(draw().some(t => /^(LAST|BEST|ÚLTIMA|ÚLT\.|MEJOR|--)$/.test(t)), `${w}x${h} ${lang}`).toBe(false);
+      timing.step('me', r.len, 40);
+      const after = draw(); expect(after).toContain(lang === 'es' ? 'MEJOR' : 'BEST'); expect(after).not.toContain('--');
+    }
   });
 
   it('a lap race draws its whole route north up in the map box: the start line, each racer in its colour, the player in yellow on top', () => {
@@ -165,6 +177,10 @@ describe('Hud', () => {
     expect(draw({})).toContain('REACTION 0.217 · ELAPSED 4.32'); expect(draw({}, { lang: 'es' })).toContain('REACCIÓN 0.217 · EN PISTA 4.32');
     expect(draw({ state: 'done', pFt: 14.988, time: 15.2 })).toContain('REACTION 0.217 · ELAPSED 14.77'); // the clock stops at the line
     expect(draw({ drag: { lane: 1, ai: [], slip: newSlip(r.len) } })).toContain('4.54'); // still on the line: only the race clock
+    // a phone has no room for both beside the place: the rev strip says the reaction for its first 3 s, and shows the tree until the car leaves
+    const phone = { small: true, touch: true, sticks: true, gears: true }, early = draw({ time: 2.9 }, phone), later = draw({ time: 3.4 }, phone), line = draw({ time: 1, drag: { lane: 1, ai: [], slip: newSlip(r.len) } }, phone);
+    expect(early).toContain('REACTION 0.217'); expect(early).toContain('2.68'); expect(later.some(x => x.includes('REACTION'))).toBe(false); expect(later).toContain('3.18');
+    expect(line).toContain('1.00'); expect(line.some(x => x.includes('REACTION') || x.includes('GREEN'))).toBe(false);
   });
 
   it('a Street X counts its clean exits and has no nitrous bar', () => {
