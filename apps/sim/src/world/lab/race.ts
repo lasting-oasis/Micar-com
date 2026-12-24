@@ -10,7 +10,7 @@ import { makeAI, setWallZone } from '../strip/ai';
 import { zoneGround, zoneRoads, zoneWalls, type Zone } from '../strip/zone';
 import { StripSim } from '../strip/sim';
 import type { EventResults } from '../strip/events';
-import { routeVersion } from '../strip/routes';
+import { routeVersion, type Route } from '../strip/routes';
 import { Pilot, type PilotOpts } from './pilot';
 import { Recorder, headerOf } from './trace';
 
@@ -83,6 +83,6 @@ export class LabWorld {
     this.rec = new Recorder(headerOf({ test, car: D.V.P.spec, perf: (o.cfg ?? STOCK_CFG).perf, tune: o.tune ?? TUNE_DEF, drift: !!o.drift, stage: o.stage ?? 1, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: o.seed ?? 1, ...(a ? { grid: a.slot, round: a.round, ...(a.falseStart ? { falseStart: true } : {}) } : {}) }), D.V, seconds);
     this.rec.at(this.zone.kind === 'track' ? this.zone.track.id : null); this.rec.hold(a?.state === 'count'); return D.trace = this.rec;
   }
-  /** The test driver at the wheel, on the event's route. */
-  pilot(o: PilotOpts = {}): Pilot { const p = new Pilot(this.S.runner.active!.route, this.D.V, o); this.hands = w => p.drive(w.D.V); return p; }
+  /** The test driver at the wheel, on the event's route or on a line of its own. */
+  pilot({ route, ...o }: PilotOpts & { route?: Route } = {}): Pilot { const p = new Pilot(route ?? this.S.runner.active!.route, this.D.V, o); this.hands = w => p.drive(w.D.V); return p; }
 }
