@@ -4,6 +4,7 @@ import { useLang, t } from '../i18n';
 import { useGoogleSignIn, useEmailLink } from './useSignIn';
 import { KEY_FIELD_MAX, NAME_MAX, clipTyped, splitTesterName } from '../world/tester';
 import { raceCode, withRace } from '../route';
+import { RACE_MAX } from '../world/race';
 import { say } from '../world/words';
 import { carLabel, raceLabel } from './challengeCopy';
 
@@ -14,7 +15,7 @@ const NAME_KEY = 'micar.name';
 const readName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
 const writeName = (v: string) => { try { localStorage.setItem(NAME_KEY, v); } catch { /* storage blocked */ } };
 /** What a challenge link's room said of itself: still being asked, could not be asked, gone, or the invitation. */
-type Invite = null | 'asking' | 'unknown' | 'gone' | { host: string; eventId: string; car: string; full: boolean };
+type Invite = null | 'asking' | 'unknown' | 'gone' | { host: string; eventId: string; car: string; count: number; max: number };
 const BTN = 'w-full min-h-[48px] px-4 rounded-lg font-cond font-black italic uppercase tracking-wider text-base transition-all focus:outline-none focus:ring-4 focus:ring-market/30 disabled:opacity-60';
 
 export function StripEntry() {
@@ -67,7 +68,7 @@ export function StripEntry() {
         }
         const j = r.ok ? await r.json() : null;
         setInvite(j && j.ok === true && typeof j.eventId === 'string' && typeof j.car === 'string'
-          ? { host: typeof j.host === 'string' ? j.host : '', eventId: j.eventId, car: j.car, full: Number(j.count) >= Number(j.max) }
+          ? { host: typeof j.host === 'string' ? j.host : '', eventId: j.eventId, car: j.car, count: Number(j.count), max: Number(j.max) }
           : 'unknown');
       }).catch(() => setInvite('unknown')); // could not ask: joining will find out
     }
@@ -118,7 +119,8 @@ export function StripEntry() {
               {invite !== 'unknown' && invite.host ? t(lang, 'strip.ch.invited').replace('{host}', () => invite.host) : t(lang, 'strip.ch.invitedPlain')}
             </p>
             {invite !== 'unknown' && <p className="font-cond text-lg text-ink">{[say(lang, raceLabel(invite.eventId)), carLabel(invite.car)].filter(Boolean).join(' · ')}</p>}
-            {invite !== 'unknown' && invite.full && <p className="mt-1 text-sm text-red-300">{t(lang, 'strip.ch.full')}</p>}
+            {invite !== 'unknown' && invite.max > RACE_MAX && <p className="font-sans text-sm text-ink/80">{t(lang, 'strip.ch.inOf').replace('{n}', String(invite.count)).replace('{max}', String(invite.max))}</p>}
+            {invite !== 'unknown' && invite.count >= invite.max && <p className="mt-1 text-sm text-red-300">{t(lang, 'strip.ch.full')}</p>}
           </div>
         )}
         {invite === 'gone' && <p role="status" className="font-cond text-lg text-red-300">{t(lang, 'strip.ch.gone')}</p>}

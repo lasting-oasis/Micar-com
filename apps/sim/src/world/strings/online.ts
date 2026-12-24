@@ -2,6 +2,12 @@ import type { Entry } from './entry';
 
 /** Racing other people: grid sizes, the waiting room, results that count. */
 export const ONLINE_STRINGS: Record<string, Entry> = {
+  // how many race: the host's pick, the waiting room, the card a link opens (strip/challengeCopy.ts)
+  'strip.ch.grid': { en: 'Grid', es: 'Parrilla' },
+  'strip.ch.gridCars': { en: '{n} cars', es: '{n} autos' },
+  'strip.ch.dragFour': { en: 'A drag race has four lanes.', es: 'Una carrera de aceleración tiene cuatro carriles.' },
+  'strip.ch.racers': { en: 'Racers {n} / {max}', es: 'Pilotos {n} / {max}' },
+  'strip.ch.inOf': { en: '{n} of {max} are in', es: 'Hay {n} de {max}' },
   // a finished run on its way to the server's disk (outbox.ts)
   'res.held': { en: 'No connection. Your result is kept on this device and will be sent again.', es: 'Sin conexión. Su resultado queda guardado en este dispositivo y se enviará de nuevo.' },
   'res.saving': { en: 'Saving your result…', es: 'Guardando su resultado…' },

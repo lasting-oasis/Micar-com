@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, raceHandlers } from './store';
+import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, NO_CAPS, raceHandlers } from './store';
 import type { RoomView } from './world/race';
 import { remotes } from './world/raceNet';
 import type { GameState } from './types';
@@ -86,6 +86,20 @@ describe('accountChanged', () => {
     expect(accountChanged({ id: 'a' }, null)).toBe(true);
     expect(accountChanged({ id: 'a' }, { id: 'a' })).toBe(false);
     expect(accountChanged({ id: 'a' }, { id: 'b' })).toBe(true);
+  });
+});
+
+describe('how big a grid the server allows', () => {
+  const answer = (caps: unknown) => vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => caps }));
+  beforeEach(() => { vi.stubGlobal('window', { location: { port: '', hostname: 'localhost' } }); });
+  afterEach(() => { vi.unstubAllGlobals(); useGameStore.setState({ caps: NO_CAPS }); });
+  it('is four until the server says more, and four when it says nothing that is a number', async () => {
+    expect(NO_CAPS.raceMax).toBe(4);
+    for (const [said, kept] of [[16, 16], [8, 8], [undefined, 4], ['16', 4], [null, 4]] as const) { answer({ google: false, magic: false, raceMax: said }); await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax, String(said)).toBe(kept); }
+  });
+  it('stays as it was when the server cannot be asked', async () => {
+    useGameStore.setState({ caps: { ...NO_CAPS, raceMax: 12 } }); vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax).toBe(12);
   });
 });
 
@@ -181,11 +195,12 @@ describe('a challenge room', () => {
     expect(s.probes()).toBe(5); // someone joined: nothing to measure
     h.race_pose(['x', 10, 1, 2, .5, 30, 100, 7]);
     expect(remotes.size).toBe(1);
-    h.race_room(view({ phase: 'loading', raceNo: 1 })); vi.advanceTimersByTime(5000);
+    const racing = (state: 'loading' | 'racing') => ['h', 'p1', 'x'].map(id => member(id, state));
+    h.race_room(view({ phase: 'loading', raceNo: 1, members: racing('loading') })); vi.advanceTimersByTime(5000);
     expect(s.probes()).toBe(10);
     expect(remotes.size).toBe(0);
     h.race_pose(['x', 10, 1, 2, .5, 30, 100, 7]);
-    h.race_room(view({ phase: 'racing', raceNo: 1, goAt: 9000 })); vi.advanceTimersByTime(5000);
+    h.race_room(view({ phase: 'racing', raceNo: 1, goAt: 9000, members: racing('racing') })); vi.advanceTimersByTime(5000);
     expect(s.probes()).toBe(10);
     expect(remotes.size).toBe(1); // the same race: its poses stay
   });
@@ -193,8 +208,9 @@ describe('a challenge room', () => {
     const s = stub();
     useGameStore.setState({ socket: s as never, raceDenied: 'pick' });
     const st = useGameStore.getState();
-    st.createRace('royal_drag', 'ronin'); st.joinRace('K7M2QX'); st.setRace('harbour_gp', 'civet'); st.startRace();
-    expect(s.sent()).toEqual([['race_create', { eventId: 'royal_drag', car: 'ronin' }], ['race_join', { code: 'K7M2QX' }], ['race_set', { eventId: 'harbour_gp', car: 'civet' }], ['race_start']]);
+    st.createRace('royal_drag', 'ronin', 4); st.joinRace('K7M2QX'); st.setRace('harbour_gp', 'civet', 16); st.startRace();
+    // the size always: without one the server gives its ceiling, and the owner may raise that (race.ts roomSizeFor)
+    expect(s.sent()).toEqual([['race_create', { eventId: 'royal_drag', car: 'ronin', size: 4 }], ['race_join', { code: 'K7M2QX' }], ['race_set', { eventId: 'harbour_gp', car: 'civet', size: 16 }], ['race_start']]);
     expect(useGameStore.getState()).toMatchObject({ raceCode: 'K7M2QX', raceDenied: null });
   });
   it('quickRace sends the circuit the server reads, and clears a refusal', () => {

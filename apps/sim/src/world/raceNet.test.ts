@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clockOffset, dropRemotes, offsetFrom, remotes, serverNow, syncClock, takePose } from './raceNet';
+import { clockOffset, dropRemotes, offsetFrom, raceRoster, remotes, serverNow, setRoster, syncClock, takePose } from './raceNet';
 
 describe('the clock the racers share', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
@@ -63,7 +63,25 @@ describe('the other racers', () => {
   });
   it('no more cars are kept than a room can hold', () => {
     for (let i = 0; i < 20; i++) takePose(['p' + i, 10, 1, 2, .5, 30, 100, 7], 20);
-    expect(remotes.size).toBe(3); // a room is four people: three others
+    expect(remotes.size).toBe(15); // before a room has named its racers: as many others as the biggest room has
+  });
+  it('once the room has named the racers there is a car for each of the others, and for nobody else', () => {
+    for (const n of [4, 8, 12, 16]) {
+      dropRemotes();
+      const members = Array.from({ length: n }, (_, i) => ({ id: 'm' + i, name: 'N' + i, slot: i, state: 'racing' as const, time: null, score: 0, why: null }));
+      setRoster(raceRoster({ phase: 'racing', members: [...members, { ...members[0], id: 'late', state: 'waiting' as const }] }, 'm0')!);
+      for (const id of ['m0', 'late', 'stranger', ...members.map(m => m.id)]) takePose([id, 10, 1, 2, .5, 30, 100, 7], 20);
+      expect([...remotes.keys()], `a grid of ${n}`).toEqual(members.slice(1).map(m => m.id));
+    }
+  });
+  it('a racer who has gone takes their car with them, and one who is home keeps it', () => {
+    const m = (id: string, state: 'racing' | 'finished' | 'dnf' | 'waiting') => ({ id, name: id, slot: 0, state, time: null, score: 0, why: null });
+    setRoster(raceRoster({ phase: 'racing', members: [m('me', 'racing'), m('a', 'racing'), m('b', 'racing'), m('c', 'racing')] }, 'me')!);
+    for (const id of ['a', 'b', 'c']) takePose([id, 10, 1, 2, .5, 30, 100, 7], 20);
+    setRoster(raceRoster({ phase: 'racing', members: [m('me', 'racing'), m('a', 'finished'), m('c', 'dnf')] }, 'me')!);
+    expect([...remotes.keys()]).toEqual(['a', 'c']);
+    takePose(['b', 11, 1, 2, .5, 30, 100, 7], 20); expect(remotes.has('b')).toBe(false); // a pose of theirs still on its way
+    expect(raceRoster({ phase: 'open', members: [m('me', 'waiting'), m('a', 'waiting')] }, 'me')).toBeNull(); // the race is over: its cars stay as they are behind the result
   });
   it('dropRemotes forgets them all', () => {
     takePose(['p2', 10, 1, 2, .5, 30, 100, 7], 20);

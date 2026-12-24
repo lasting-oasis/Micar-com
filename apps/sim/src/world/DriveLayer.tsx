@@ -329,6 +329,8 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                   : !reward && stillOwed(settling) && !!results.pays && <div className="font-cond text-lg mb-3 text-white/60">{t(lang, 'res.checking').replace('{cash}', money(results.pays))}</div>}
                 {settling && <div role="status" className="text-sm mb-3 text-haze">{t(lang, `res.${settling}`)}</div>}
                 {returned !== null && <div className="font-cond text-lg mb-3 text-white/80">{t(lang, 'res.returned').replace('{money}', money(returned))}</div>}
+                {/* a long classification scrolls; what goes on from it stays at the card's foot */}
+                <div className={results.rows.length > 8 ? 'sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-3 [@media(max-height:480px)]:-bottom-4 [@media(max-height:480px)]:-mx-4 [@media(max-height:480px)]:-mb-4 [@media(max-height:480px)]:px-4 [@media(max-height:480px)]:pb-4 bg-night border-t border-line' : ''}>
                 <QuickCountdown className="mb-3" />{/* only in a quick room counting down: the card is that room's race (no solo event while in a room) */}
                 {results.pending
                   ? <div role="status" className="w-full min-h-[44px] rounded-lg border border-market/40 py-2 text-center font-cond font-extrabold uppercase italic text-market">{t(lang, 'strip.ch.waitOthers')}</div>
@@ -338,6 +340,7 @@ export const DriveLayer = forwardRef<HTMLDivElement, { canvasRef: React.RefObjec
                       <button data-first onClick={() => tap('continue')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg bg-market py-2 font-cond font-extrabold uppercase italic text-night">{t(lang, 'res.continue')}{okKey}</button>
                       {results.practice && practice && <button onClick={() => tap('counter')} className="flex-1 min-w-[124px] min-h-[44px] rounded-lg border border-market/60 px-2 py-2 font-cond font-extrabold uppercase italic text-market">{t(lang, 'practice.counter')}</button>}
                     </div>}
+                </div>
               </div>
             </div>
           )}

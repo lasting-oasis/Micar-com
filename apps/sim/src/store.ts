@@ -11,8 +11,8 @@ import { isRental } from './world/rental';
 import type { Tab } from './bay/slots';
 import { isWorkOrder, type Door, type OrderLine, type WorkOrder } from './bay/order';
 import { routeFromLocation, withRace } from './route';
-import type { DenyWhy, RoomView } from './world/race';
-import { dropRemotes, syncClock, takePose, takePoses } from './world/raceNet';
+import { RACE_MAX, type DenyWhy, type RoomView } from './world/race';
+import { dropRemotes, raceRoster, setRoster, syncClock, takePose, takePoses } from './world/raceNet';
 import { keepOnly, mergePositions } from './world/netPositions';
 import { heard } from './world/strings/server';
 import { applyPatch, type StatePatch } from './world/stateSync';
@@ -23,8 +23,9 @@ export type ConnectOpts =
   | { mode: 'session'; session: string }
   | { mode: 'dealer'; name: string; lotScale: 'Small' | 'Medium' | 'Large'; careerFocus?: 'dealership' | 'standalone'; shopSpecialty?: 'mechanic' | 'body' | 'dual' };
 export type AccountView = { id: string; identity: Identity; allowanceToday: boolean };
-export type Caps = { google: boolean; googleClientId: string | null; magic: boolean };
-export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false };
+/** `raceMax`: the biggest grid a host may pick (world/race.ts roomMaxFrom): four until the server says more. */
+export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number };
+export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX };
 /** Whether an init is for another account than the one the store had (by id; no account on both sides is the same). */
 export const accountChanged = (before?: { id?: string } | null, after?: { id?: string } | null): boolean => (before?.id ?? null) !== (after?.id ?? null);
 export type LinkPayload = { google?: string; magic?: string; confirmReplace?: boolean; target?: 'requester' | 'here' };
@@ -202,11 +203,11 @@ interface StoreState {
   raceLeft: string | null;
   /** 'missed': a race went without this page (it was still loading at the start) */
   raceNote: 'missed' | null;
-  createRace: (eventId: string, car: string) => void;
+  createRace: (eventId: string, car: string, size: number) => void;
   /** into the quick room filling on a circuit (Part 2), or a new one: the server picks the race and the car */
   quickRace: (track: string) => void;
   joinRace: (code: string) => void;
-  setRace: (eventId: string, car: string) => void;
+  setRace: (eventId: string, car: string, size: number) => void;
   startRace: () => void;
   leaveRace: () => void;
 }
@@ -281,6 +282,7 @@ export function raceHandlers(socket: { emit(ev: string, ...args: unknown[]): unk
       // the green light is named on the server's clock: measure ours against it on coming in, and again at each start
       if (!prev || (view.phase === 'loading' && prev.phase !== 'loading')) syncClock(socket);
       if (!prev || prev.raceNo !== view.raceNo) dropRemotes(); // another race: the other racers' old poses mean nothing
+      const roster = raceRoster(view, me); if (roster) setRoster(roster); // one car for each racer still in it, and no other
       useGameStore.setState({ race: view, raceCode: view.code, raceDenied: null, raceNote });
       showRace(view.code);
     },
@@ -295,7 +297,8 @@ export function raceHandlers(socket: { emit(ev: string, ...args: unknown[]): unk
     race_poses(msg: unknown): void {
       const st = useGameStore.getState(), room = st.race;
       if (!room || room.goAt == null) return;
-      takePoses(msg, room.goAt, slot => { const m = room.members.find(x => x.slot === slot); return m && m.id !== st.playerId ? m.id : undefined; });
+      // (one waiting for the next race has no place in this one: a newcomer's slot is 0, the same as pole's)
+      takePoses(msg, room.goAt, slot => { const m = room.members.find(x => x.slot === slot && x.state !== 'waiting'); return m && m.id !== st.playerId ? m.id : undefined; });
     },
     onInit(): void {
       const code = useGameStore.getState().raceCode;
@@ -323,7 +326,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadCaps: async () => {
     try {
       const r = await fetch(`${apiBase()}/api/caps`);
-      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic } }); }
+      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax } }); }
     } catch { /* offline or no endpoint: guest only */ }
   },
   account: null,
@@ -436,11 +439,12 @@ export const useGameStore = create<StoreState>((set, get) => ({
   raceLeft: null,
   raceDenied: null,
   raceNote: null,
-  createRace: (eventId, car) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_create', { eventId, car }); },
+  // a page always names the grid it wants, so a host's ceiling that is raised makes nobody's room bigger by itself
+  createRace: (eventId, car, size) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_create', { eventId, car, size }); },
   quickRace: (track) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_quick', { track }); },
   // before the player is in (a link just opened) this only remembers the room: the 'init' that follows joins it
   joinRace: (code) => { set({ raceCode: code, raceDenied: null, raceLeft: null }); const s = get(); if (s.socket && s.playerId) s.socket.emit('race_join', { code }); },
-  setRace: (eventId, car) => { set({ raceDenied: null }); get().socket?.emit('race_set', { eventId, car }); },
+  setRace: (eventId, car, size) => { set({ raceDenied: null }); get().socket?.emit('race_set', { eventId, car, size }); },
   startRace: () => { set({ raceDenied: null }); get().socket?.emit('race_start'); },
   leaveRace: () => { set({ raceLeft: get().race?.code ?? get().raceCode }); get().socket?.emit('race_leave'); forgetRace(); },
   strip: null,

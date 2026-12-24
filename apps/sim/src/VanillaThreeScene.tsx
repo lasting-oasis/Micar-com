@@ -817,6 +817,7 @@ export function VanillaThreeScene() {
             // a restart keeps a rental for the entry that follows (the server returns it on a plain quit)
             onEventQuit: ev => { if (challenge) raceEmit('race_quit'); else emitRun('quit_event', restarting ? { eventId: ev.id, restart: true } : { eventId: ev.id }); },
             remotePose: (pid, route) => remotes.get(pid)?.pose(serverNow(), route) ?? null,
+            remoteQuiet: pid => remotes.get(pid)?.quiet(serverNow()) ?? null,
             onOutrun: won => emitRun('finish_outrun', { won }),
             // Night Tuner's near-miss cash is not ported (onNearMiss)
         });
@@ -1317,6 +1318,7 @@ export function VanillaThreeScene() {
                     const h = hudState, T = inStrip ? strip! : null, a = T ? T.runner.active : null;
                     h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
                     h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
+                    h.labels = a?.net ? T!.labels(driveCam, hud.view) : NONE;
                     h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
@@ -1400,6 +1402,8 @@ export function VanillaThreeScene() {
             },
             /** the challenge room this page is in: its code and phase, how many are in it, and this player's state there */
             race: () => { const st = useGameStore.getState(), r = st.race; return r ? { code: r.code, phase: r.phase, members: r.members.length, me: r.members.find(m => m.id === st.playerId)?.state ?? null } : null; },
+            /** how the other racers' cars were drawn last, a look each, and the names over them (the smoke) */
+            field: () => ({ looks: district === 'strip' ? strip?.fieldLooks() ?? [] : [], labels: (hudState.labels ?? []).map(l => l.num + (l.name ? ' ' + l.name : '')) }),
             /** a challenge's other racers: the room's others, and those this page places from their poses (raceNet's remotes, as placePeople reads them) */
             remotes: () => {
                 const st = useGameStore.getState(), a = district === 'strip' ? strip?.runner.active : null;
@@ -2129,6 +2133,7 @@ export function VanillaThreeScene() {
             }
             // distant cars as their far versions, contact shadows under moved cars, headlight beam
             updateCars(viewCam.position, quality === 'high', drivenMesh);
+            if (district === 'strip') strip?.drawField(viewCam.position, quality === 'high');
             if (drivenMesh && kit) syncKitLod(drivenMesh);
             // (from 1.5 s and 30 frames after the first frame, so joining itself is not slowed down)
             if (!carPrecompileAt) carPrecompileAt = now + 1500;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import type { DenyWhy, RoomView } from '../world/race';
-import { CH_KEYS, cardOf, carLabel, denyKey, newsOf, quickRows, raceLabel, rowsOf, shareUrl, startsInSeconds, waitingText } from './challengeCopy';
+import { CH_KEYS, cardOf, carLabel, denyKey, newsOf, quickRows, raceLabel, rowsOf, shareUrl, sizeToAsk, sizesFor, startsInSeconds, waitingText } from './challengeCopy';
 
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 
@@ -30,6 +30,17 @@ describe('quick race: its words and its countdown', () => {
   it('"{n} waiting" says how many, in either language', () => {
     expect(waitingText('en', 3)).toBe('3 waiting');
     expect(waitingText('es', 0)).toBe('0 esperando');
+  });
+});
+
+describe('how many race', () => {
+  it('a host is offered the grids up to the server\'s ceiling, and no picker when that is four or the race is a drag', () => {
+    expect(sizesFor(4, false)).toEqual([]); expect(sizesFor(16, false)).toEqual([4, 8, 12, 16]); expect(sizesFor(10, false)).toEqual([4, 8]);
+    expect(sizesFor(16, true)).toEqual([]);
+  });
+  it('asks for what was picked while the race can have it, else four, and never for fewer than are in', () => {
+    expect(sizeToAsk(4, 16, false)).toBe(4); expect(sizeToAsk(12, 16, false)).toBe(12); expect(sizeToAsk(12, 16, true)).toBe(4); expect(sizeToAsk(12, 8, false)).toBe(4); expect(sizeToAsk(4, 4, false)).toBe(4);
+    expect(sizeToAsk(4, 16, false, 6)).toBe(8); expect(sizeToAsk(8, 16, false, 6)).toBe(8); expect(sizeToAsk(10, 10, false, 3)).toBe(4); // (a quick room's ten is no grid a host picks)
   });
 });
 

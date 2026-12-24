@@ -7,10 +7,10 @@ import { useLang, t } from '../i18n';
 import { useDriveUi } from '../world/driveUi';
 import { EVENTS, TRACK_NAMES, stageOf } from '../world/data';
 import { RENTAL_FLEET } from '../world/rental';
-import { RACE_MIN } from '../world/race';
+import { RACE_MAX, RACE_MIN } from '../world/race';
 import { serverNow } from '../world/raceNet';
 import { say } from '../world/words';
-import { carLabel, denyKey, raceLabel, rowsOf, shareUrl, startsInSeconds } from './challengeCopy';
+import { carLabel, denyKey, raceLabel, rowsOf, shareUrl, sizeToAsk, sizesFor, startsInSeconds } from './challengeCopy';
 
 // the rental counter's card and rows (DriveLayer.tsx), so the lobby's three cards sit in the same place on any screen;
 // on a phone these are tall, so they stop short of the right edge, where the lobby's pause button sits
@@ -24,6 +24,8 @@ export const SOLID = `${ROW} bg-market text-night font-extrabold text-center dis
 export const GHOST = `${ROW} border border-market/60 text-market font-extrabold text-center enabled:hover:bg-market enabled:hover:text-night disabled:opacity-45 disabled:cursor-not-allowed`;
 export const PICK = `${ROW} text-left border border-market/60 aria-pressed:bg-market aria-pressed:text-night hover:border-market`;
 export const ALERT = 'font-sans text-[13px] text-[#ff8a96]';
+/** a card's foot: what goes on from it, in reach however long the lists above it are */
+const FOOT = 'sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-3 bg-night border-t border-market/20';
 /** a line with a name in it: the name goes in as it is (a name may hold a "$", which replace() would read as a pattern) */
 const fill = (text: string, hole: string, value: string) => text.replace(hole, () => value);
 
@@ -55,6 +57,9 @@ export function ChallengeSetup() {
   const races = useMemo(() => { const stage = stageOf(rep); return EVENTS.filter(e => e.stage <= stage); }, [rep]);
   const [eventId, setEventId] = useState(room?.eventId ?? races[0]?.id ?? '');
   const [car, setCar] = useState<string>(room?.car ?? 'ronin');
+  const raceMax = useGameStore(s => s.caps.raceMax), inRoom = room?.members.length ?? 0;
+  const [picked, setPicked] = useState(room?.max ?? RACE_MAX); // the grid starts on four, whatever the ceiling is
+  const drag = EVENTS.find(e => e.id === eventId)?.type === 'drag', sizes = sizesFor(raceMax, drag), size = sizeToAsk(picked, raceMax, drag, inRoom);
   const [asked, setAsked] = useState(false); // Get the link was pressed: wait for the room, or for a refusal
   const close = () => useDriveUi.setState({ challenge: false });
   useEffect(() => { if (denied) setAsked(false); }, [denied]);
@@ -63,10 +68,10 @@ export function ChallengeSetup() {
 
   const submit = () => {
     const st = useGameStore.getState();
-    if (editing) { st.setRace(eventId, car); close(); return; } // a refusal, if any, shows in the waiting room
+    if (editing) { st.setRace(eventId, car, size); close(); return; } // a refusal, if any, shows in the waiting room
     if (asked) return;
     setAsked(true);
-    st.createRace(eventId, car);
+    st.createRace(eventId, car, size);
   };
 
   return (
@@ -90,8 +95,20 @@ export function ChallengeSetup() {
           </button>
         ))}
       </div>
-      {/* the two lists are long: the way on stays in reach at the foot of the card */}
-      <div className="sticky -bottom-5 -mx-5 -mb-5 px-5 pb-5 pt-3 bg-night border-t border-market/20">
+      {(sizes.length > 0 || (drag && raceMax > RACE_MAX)) && (
+        <div className="mb-3" data-grid>
+          <div className={`${LABEL} mb-1.5`}>{t(lang, 'strip.ch.grid')}</div>
+          {drag ? <p className="font-sans text-[13px] text-white/80">{t(lang, 'strip.ch.dragFour')}</p> : (
+            <div className="grid grid-cols-4 gap-1.5">
+              {sizes.map(n => { const words = fill(t(lang, 'strip.ch.gridCars'), '{n}', String(n)); return (
+                <button key={n} type="button" aria-pressed={size === n} aria-label={words} title={words} disabled={n < inRoom} onClick={() => setPicked(n)}
+                  className={`${PICK} !px-0 text-center font-extrabold text-xl leading-tight disabled:opacity-45 disabled:cursor-not-allowed`}>{n}</button>
+              ); })}
+            </div>
+          )}
+        </div>
+      )}
+      <div className={FOOT}>
         {denied && <p role="alert" className={`${ALERT} mb-2`}>{t(lang, denyKey(denied))}</p>}
         <div className="flex gap-2">
           <button type="button" data-back onClick={close} className={GHOST}>{t(lang, 'strip.ch.back')}</button>
@@ -137,6 +154,7 @@ export function WaitingRoom() {
   }, [restUntil]);
   if (!room) return null;
 
+  const big = room.max > RACE_MAX; // more than four: the list says how many are in, and what goes on from here stays at the card's foot
   const url = shareUrl(window.location.origin, room.code);
   const host = room.members.find(m => m.id === room.hostId), iHost = room.hostId === me;
   // the wait after a quick room's race or call-off holds: no Start until it ends, when the room starts by itself (the owner's call)
@@ -158,6 +176,27 @@ export function WaitingRoom() {
     return rowsOf([m], me, drift, words)[0].txt;
   };
 
+  /** the countdown, what is going on, and the host's buttons */
+  const news = (
+    <div className="flex flex-col gap-2" aria-live="polite">
+      <QuickCountdown />
+      {room.phase === 'loading' && <p className="font-cond text-lg text-white/90">{fill(fill(t(lang, 'strip.ch.loading'), '{n}', String(racers.filter(m => m.state !== 'loading').length)), '{of}', String(racers.length))}</p>}
+      {room.phase === 'racing' && <p className="font-cond text-lg text-white/90">{t(lang, 'strip.ch.inProgress')}</p>}
+      {note === 'missed' && <p role="status" className={ALERT}>{t(lang, 'strip.ch.missed')}</p>}
+      {room.note === 'called-off' && room.phase === 'open' && <p role="status" className={ALERT}>{t(lang, room.quick ? 'strip.ch.calledOffQuick' : 'strip.ch.calledOff')}</p>}
+      {denied && <p role="alert" className={ALERT}>{t(lang, denyKey(denied))}</p>}
+      {room.phase === 'open' && iHost && !resting && (
+        <>
+          <button type="button" disabled={room.members.length < RACE_MIN} onClick={() => useGameStore.getState().startRace()} className={`${SOLID} text-lg`}>{t(lang, 'strip.ch.start')}</button>
+          {room.members.length < RACE_MIN && <p className="font-sans text-[13px] text-haze">{t(lang, 'strip.ch.needTwo')}</p>}
+          {!room.quick && <button type="button" onClick={() => { useGameStore.setState({ raceDenied: null }); useDriveUi.setState({ challenge: true }); }} className={GHOST}>{t(lang, 'strip.ch.change')}</button>}
+        </>
+      )}
+      {room.phase === 'open' && !iHost && !room.quick && <p className="font-cond text-lg text-white/90">{fill(t(lang, 'strip.ch.waitingHost'), '{host}', host?.name ?? '')}</p>}
+    </div>
+  );
+  const leave = <button type="button" onClick={() => useGameStore.getState().leaveRace()} className={GHOST}>{t(lang, 'strip.ch.leave')}</button>;
+
   return (
     <div className={CARD} data-menu role="dialog" aria-label={t(lang, 'strip.ch.room')}>
       <div className={`${TITLE} mb-2`}>{t(lang, 'strip.ch.room')}</div>
@@ -175,10 +214,12 @@ export function WaitingRoom() {
         </span>
       </label>
 
-      <ul className="flex flex-col gap-1 mb-3">
+      {big && <div className={`${LABEL} mb-1.5`} data-racers>{fill(fill(t(lang, 'strip.ch.racers'), '{n}', String(room.members.length)), '{max}', String(room.max))}</div>}
+      <ul className={`flex flex-col mb-3 ${big ? 'gap-0.5' : 'gap-1'}`}>
         {room.members.map(m => (
           <li key={m.id} className={`flex items-baseline justify-between gap-3 font-cond text-lg ${m.id === me ? 'text-market font-extrabold' : 'text-white/90'}`}>
             <span className="min-w-0 truncate">
+              {room.phase !== 'open' && m.state !== 'waiting' && <span className="inline-block w-7 tabular-nums text-haze">{m.slot + 1}</span>}{/* their place on the grid, the number over their car */}
               {m.name}
               {m.id === room.hostId && <span className="ml-2 text-xs uppercase tracking-widest text-haze">{t(lang, 'strip.ch.host')}</span>}
               {m.id === me && <span className="ml-2 text-xs uppercase tracking-widest text-haze">{t(lang, 'strip.ch.you')}</span>}
@@ -188,25 +229,9 @@ export function WaitingRoom() {
         ))}
       </ul>
 
-      <div className="flex flex-col gap-2" aria-live="polite">
-        <QuickCountdown />
-        {room.phase === 'loading' && <p className="font-cond text-lg text-white/90">{fill(fill(t(lang, 'strip.ch.loading'), '{n}', String(racers.filter(m => m.state !== 'loading').length)), '{of}', String(racers.length))}</p>}
-        {room.phase === 'racing' && <p className="font-cond text-lg text-white/90">{t(lang, 'strip.ch.inProgress')}</p>}
-        {note === 'missed' && <p role="status" className={ALERT}>{t(lang, 'strip.ch.missed')}</p>}
-        {room.note === 'called-off' && room.phase === 'open' && <p role="status" className={ALERT}>{t(lang, room.quick ? 'strip.ch.calledOffQuick' : 'strip.ch.calledOff')}</p>}
-        {denied && <p role="alert" className={ALERT}>{t(lang, denyKey(denied))}</p>}
-        {room.phase === 'open' && iHost && !resting && (
-          <>
-            <button type="button" disabled={room.members.length < RACE_MIN} onClick={() => useGameStore.getState().startRace()} className={`${SOLID} text-lg`}>{t(lang, 'strip.ch.start')}</button>
-            {room.members.length < RACE_MIN && <p className="font-sans text-[13px] text-haze">{t(lang, 'strip.ch.needTwo')}</p>}
-            {!room.quick && <button type="button" onClick={() => { useGameStore.setState({ raceDenied: null }); useDriveUi.setState({ challenge: true }); }} className={GHOST}>{t(lang, 'strip.ch.change')}</button>}
-          </>
-        )}
-        {room.phase === 'open' && !iHost && !room.quick && <p className="font-cond text-lg text-white/90">{fill(t(lang, 'strip.ch.waitingHost'), '{host}', host?.name ?? '')}</p>}
-      </div>
-
+      {!big && news}
       {room.last && room.phase === 'open' && (
-        <div className="mt-3">
+        <div className={big ? 'mb-3' : 'mt-3'}>
           <div className={`${LABEL} mb-1`}>{t(lang, 'strip.ch.last')} · {say(lang, raceLabel(room.last.eventId))}</div>
           <ol className="space-y-0.5">
             {rowsOf(room.last.rows, me, EVENTS.find(e => e.id === room.last!.eventId)?.type === 'drift', words).map((r, i) => (
@@ -216,7 +241,7 @@ export function WaitingRoom() {
         </div>
       )}
 
-      <button type="button" onClick={() => useGameStore.getState().leaveRace()} className={`${GHOST} mt-3`}>{t(lang, 'strip.ch.leave')}</button>
+      {big ? <div className={`${FOOT} flex flex-col gap-2`}>{news}{leave}</div> : <div className="mt-3">{leave}</div>}
     </div>
   );
 }

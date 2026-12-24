@@ -54,6 +54,12 @@ describe('Hud', () => {
     expect(canvas.width).toBeGreaterThan(0);
   });
 
+  it("the other racers' names go on first, under every panel, and only in the Strip", () => {
+    const { canvas, texts } = stubCanvas(), hud = new Hud(canvas), labels = [{ x: 640, y: 200, scale: 1, alpha: 1, num: '7', name: 'Ana', color: '#2a9df4' }];
+    hud.draw(state({ labels })); expect(texts.slice(0, 2)).toEqual(['7', 'Ana']);
+    texts.length = 0; hud.draw(state({ labels, district: 'town' as HudState['district'] })); expect(texts).not.toContain('Ana');
+    expect(new Hud(stubCanvas(844, 326, 64).canvas).view).toEqual({ w: 844, h: 326, top: 64 }); // what the scene needs to put a name over its car
+  });
   /** the fill colour each text was drawn in, and every colour used */
   const inks = (o: Partial<HudState>) => {
     const log: unknown[][] = [], colours: unknown[] = [], text = new Map<string, unknown>(); let fill: unknown = '';

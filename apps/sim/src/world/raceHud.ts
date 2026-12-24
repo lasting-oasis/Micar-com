@@ -14,14 +14,15 @@ import { SECTORS, type SectorMark } from './strip/timing';
 import { countBegun } from './strip/events';
 import type { ActiveEvent } from './strip/events';
 import type { BendCue } from './strip/bends';
+import { outOfTouch } from './strip/fieldRules';
 
-export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string;
+export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string; /** a person whose browser has gone quiet, where their gap stands */ offline: string;
   checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** outside a lap race: the dial, a drift, a sprint, a chase, a drag */ shift: string; driftScore: string; pos: string; to2nd: string; toLeader: string; outrun: string; perfect: string; green: string; laneKeys: string; laneTouch: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
 export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
-  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS',
+  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS', offline: 'OFFLINE',
     checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED',
     shift: 'SHIFT', driftScore: 'DRIFT SCORE', pos: 'POS', to2nd: 'to 2nd', toLeader: 'to leader', outrun: 'OUTRUN', perfect: 'PERFECT SHIFT', green: 'SHIFT IN THE GREEN', laneKeys: '← → CHANGE LANE', laneTouch: 'WHEEL: LANES', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
-  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS',
+  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'TÚ', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
     checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA',
     shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → CAMBIA DE CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
@@ -62,7 +63,7 @@ export function raceView(s: HudState): RaceView | null {
   const t = HUD_TXT[s.lang ?? 'en'], T = a.timing, loop = a.route.loop, L = a.route.len, st = s.standings, lead = st[0];
   const rows = st.map((p, i): TowerRow => {
     const down = loop && i > 0 && lead && p.ft == null && lead.s != null && p.s != null ? Math.floor((lead.s - p.s) / L) : 0;
-    return { pos: i + 1, name: p.me ? t.you : p.name, color: p.color ?? HAZE, me: !!p.me, gap: i === 0 ? t.leader : gapText(p.gap, down, t) };
+    return { pos: i + 1, name: p.me ? t.you : p.name, color: p.color ?? HAZE, me: !!p.me, gap: p.lost ? t.offline : i === 0 ? t.leader : gapText(p.gap, down, t) };
   });
   const counting = a.state === 'count';
   const lapTime = counting ? '' : a.state === 'done' ? fmtT(a.pFt) : fmtT(T ? T.lapTime('me', a.time) : a.time);
@@ -98,13 +99,19 @@ export type RaceLayoutIn = { W: number; H: number; insT: number; insB: number; i
  *  when it has no room. */
 export type RaceLayout = { tower: Box | null; rowH: number; rowsShown: number; nameCh: number; timer: Box; compact: boolean; lights: Box; dash: Box; card: Box | null; arrow: { x: number; y: number; ly: number }; cueIn: boolean; map: { cx: number; cy: number; r: number } | null };
 
+/** the most rows a phone's tower shows: the leader, and three each side of the player */
+const SMALL_ROWS = 8;
 const hitBox = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const grow = (b: Box, d: number): Box => ({ x: b.x - d, y: b.y - d, w: b.w + 2 * d, h: b.h + 2 * d });
-/** The tower's rows when only n fit: the top ones, the last of them given up to the player if the player is further back. */
+/** The tower's rows when only n fit. Five or more: the leader, then those about the player, as many behind as ahead (one more
+ *  ahead when that cannot be). Fewer: the top ones, the last of them given up to the player if the player is further back. */
 export function towerRows<T extends { me?: boolean }>(rows: T[], n: number): T[] {
   if (rows.length <= n) return rows;
-  const top = rows.slice(0, n), me = rows.findIndex(r => r.me);
-  return me < n || me < 0 ? top : [...rows.slice(0, n - 1), rows[me]];
+  const top = rows.slice(0, n), me = rows.findIndex(r => r.me), k = n - 1;
+  if (me < 0 || (n < 5 && me < n)) return top;
+  if (n < 5) return [...rows.slice(0, k), rows[me]];
+  const from = clamp(me - Math.ceil((k - 1) / 2), 1, rows.length - k);
+  return [rows[0], ...rows.slice(from, from + k)];
 }
 
 /**
@@ -122,9 +129,10 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   const lw = small ? 176 : 230, lh1 = small ? 50 : 66, lh = o.laps && o.lapDone !== false ? (small ? 64 : 100) : lh1;
   const rr = small ? 10 : 15, gw = (small ? 28 : 42) * 4 + rr * 2 + 24, gh = rr * 2 + 20, hh = small ? 24 : 32, rows = Math.max(1, o.rows);
   if (!small) {
-    const ay = below + 22;
+    // as many rows as clear the map under them (sixteen from a window about 740 px high)
+    const ay = below + 22, shown = Math.min(rows, Math.max(4, Math.floor((H - 168 - pad - o.insB - gap - top - hh - 4) / 26)));
     return {
-      tower: { x: pad, y: top, w: 270, h: hh + 26 * rows + 4 }, rowH: 26, rowsShown: rows, nameCh: 14,
+      tower: { x: pad, y: top, w: 270, h: hh + 26 * shown + 4 }, rowH: 26, rowsShown: shown, nameCh: 14,
       timer: { x: W - pad - lw, y: top, w: lw, h: lh }, compact: false, lights: { x: W / 2 - gw / 2, y: below, w: gw, h: gh }, dash,
       card: { x: W - pad - 220, y: H - 34 - o.insB - 80, w: 220, h: 80 },
       arrow: { x: W / 2, y: ay, ly: ay + 24 }, cueIn: false, map: { cx: 84 + pad, cy: H - 84 - pad - o.insB, r: 84 },
@@ -148,7 +156,7 @@ export function raceLayout(o: RaceLayoutIn): RaceLayout {
   const fit = (tx: number, ty: number, under: number) => {
     let floor = under;
     if (d.x < tx + tw && d.x + d.w > tx && d.y > ty) floor = Math.min(floor, d.y);
-    const room = floor - gap - ty - hh - 4, n = clamp(Math.floor(room / 14), 0, rows);
+    const room = floor - gap - ty - hh - 4, n = clamp(Math.floor(room / 14), 0, Math.min(rows, SMALL_ROWS));
     return { tx, ty, n, rowH: n ? clamp(Math.floor(room / n), 14, 20) : 14 };
   };
   let f = fit(pad, ty, o.leftTop);
@@ -329,7 +337,8 @@ export function drawRouteMap(hx: CanvasRenderingContext2D, a: ActiveEvent, PV: {
     hx.fillStyle = c; hx.beginPath(); hx.arc(clamp(X(x), -lim, lim), clamp(Y(z), -lim, lim), r, 0, 7); hx.fill();
     hx.strokeStyle = MAP_EDGE; hx.lineWidth = 1.5; hx.stroke();
   };
-  for (const R of a.racers) if (!R.parked) dot(R.x, R.z, small ? 3 : 3.5, R.color ?? MAP_DOT);
+  for (const R of a.racers) if (!R.parked) { hx.globalAlpha = outOfTouch(R.quiet, R.done) ? .35 : 1; dot(R.x, R.z, small ? 3 : 3.5, R.color ?? MAP_DOT); }
+  hx.globalAlpha = 1;
   // the player: the radar's yellow arrow, pointing the way the car faces (a dot could be a rival in the same
   // yellow: a challenge's first slot races in it), kept wholly inside the box
   const k = small ? .8 : 1, edge = m.r - 10 * k, px = clamp(X(PV.x), -edge, edge), py = clamp(Y(PV.z), -edge, edge);

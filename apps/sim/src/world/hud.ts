@@ -15,6 +15,7 @@ import type { ActiveEvent, Outrun, Standing } from './strip/events';
 import { HUD_TXT, drawDash, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
 import { cueY, dashBox, infoX, mirrored, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
 import { bendCue, type BendCue } from './strip/bends';
+import { drawLabels, type Label } from './raceLabels';
 
 export type HudMarker = { ev: EventDef; x: number; z: number };
 export type HudGps = { label: string; target: Pt; path: Pt[] };
@@ -24,6 +25,8 @@ export type HudState = {
   event: ActiveEvent | null;
   /** the active event's standings, leader first (EventRunner's sorted list); [] when none */
   standings: Standing[];
+  /** the names over the other racers' cars in a race of people (raceLabels.ts), under everything else on the screen */
+  labels?: readonly Label[];
   outrun: Outrun | null;
   /** the best solo run's value at each cut (ghostStore.ts), for the difference shown as the player passes one */
   best?: readonly number[] | null;
@@ -145,11 +148,14 @@ export class Hud {
     try { this.offT = this.canvas.getBoundingClientRect?.().top || 0; } catch { this.offT = 0; }
   }
 
+  /** The canvas as a camera's picture falls on it: its size, and how far down the page its top is (px). */
+  get view(): { w: number; h: number; top: number } { return { w: this.HW, h: this.HH, top: this.offT }; }
   clear(): void { const hx = this.hx; if (!hx) return; hx.setTransform(this.HD, 0, 0, this.HD, 0, 0); hx.clearRect(0, 0, this.HW, this.HH); }
 
   draw(s: HudState): void {
     const hx = this.hx; if (!hx) return;
     const { HW, HH } = this; hx.setTransform(this.HD, 0, 0, this.HD, 0, 0); hx.clearRect(0, 0, HW, HH);
+    if (s.labels?.length && s.district === 'strip') { hx.save(); drawLabels(hx, s.labels, s.small); hx.restore(); }
     const PV = s.PV, P0 = PV.P, small = s.small, strip = s.district === 'strip', a = strip ? s.event : null, outrun = strip ? s.outrun : null, units = s.units;
     const insB = this.insB, insT = this.insT, Fo = FONTS[small ? 's' : 'l'];
     const kmh = kmhOf(PV), rv = raceView(s);

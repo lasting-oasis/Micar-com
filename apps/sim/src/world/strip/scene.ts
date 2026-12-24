@@ -20,17 +20,20 @@ import { WORLD_PER_M } from '../units';
 import { rnd } from '../random';
 import { buildRentalLot } from '../../scene/world/rentalLot';
 import { RENTAL_BAY, RENTAL_CAM, RENTAL_KIOSK } from '../rental';
-import { buildHub, mountTrack, sessionTrackLib, nameSprite, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
+import { buildHub, mountTrack, sessionTrackLib, radialTexture, routeRibbon, laneRibbon, gateMeshes, disposeGate, ACCENT, CHROME, GRASS, OVERCAST, SKY, TUBE_BLUE, type Hub, type Loader, type Mounted, type ParkOpts, type SceneMarker, type Weather } from './park';
 import { gantryLamps, setLamps, type TrackLib } from './trackMaterials';
 import { usesLights } from './lights';
 import { HUB, SPAWN, loadTrack, routeFor, trackLoaded, trackOfEvent, type TrackData, type TrackId } from './district';
 import { zoneBounds, zoneRoads, zoneWalls, type Zone } from './zone';
 import { nearestRoadPoint, routePoint, snapToRoad, type Pt, type RoadData, type Route } from './routes';
+import { RacerField } from './field';
+import type { Look } from './fieldRules';
+import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
 import { hubPoint, shortestPath } from './roadGraph';
 import { makeAI, parkAI, setWallZone, setWander, type AI } from './ai';
 import { GHOST_DT, decodeGhost, ghostAt, type Ghost, type GhostPose } from './ghost';
-import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun } from './events';
+import { DRAG_LANES, nearEvent, nearRival, openRoad, outrunRoute, playerAccel, playerTopMs, startOutrun, type ActiveEvent, type EventFx, type EventResults, type EventRunner, type NetField, type Outrun, type Racer } from './events';
 import { StripSim } from './sim';
 
 const W = WORLD_PER_M;
@@ -84,6 +87,8 @@ export type StripSceneOpts = {
   onPlayerFinish?(a: ActiveEvent): void;
   /** a challenge race: where another racer's car is now (world/raceNet.ts keeps their poses); null before the first arrives */
   remotePose?: (pid: string, route: Route) => Sample | null;
+  /** ... and how long ago its newest pose was made (ms); null before the first */
+  remoteQuiet?: (pid: string) => number | null;
   /** an outrun was decided (once per outrun) */
   onOutrun?(won: boolean, rival: AI): void;
   /** a near miss with traffic above 22 m/s (Night Tuner paid $50) */
@@ -100,18 +105,13 @@ export type StripSceneOpts = {
 };
 
 export type BestRun = { slot?: number; g?: string; style?: string };
+/** a car with one of these looks has its driver's name over it: a see-through one is out of touch, and the tower says so */
+const NAMED: ReadonlySet<Look> = new Set(['near', 'far']), NO_LABELS: readonly Label[] = [], labelAt = new THREE.Vector3();
 type CarRec = { style: BodyStyle; wheelR: number };
 const recOf = (g: THREE.Object3D) => g.userData.strip as CarRec;
 type ModelNodes = { pivots: THREE.Object3D[]; wheels: THREE.Object3D[] };
 
 
-/** How large a racer's name tag is drawn (metres) for how far its car is from the camera: a third of a car's length when
- *  the car is alongside, then growing with the distance, so that it holds about one size on the screen, up to a car's
- *  length (far off the name can still be read; close up it does not fill the view). `y` is how high its middle floats. */
-export function tagSize(dist: number): { w: number; h: number; y: number } {
-  const w = clamp(dist * .19, 1.5, 5), h = w / 4;
-  return { w, h, y: 1.875 + h / 2 };
-}
 /** The driver's ghost: one mesh of a car's far shape (some 330 to 410 triangles), see-through, unlit, casting nothing. */
 const GHOST_TINT = '#bfe6ff', GHOST_ALPHA = .38, GHOST_NEAR = 3, GHOST_FULL = 9, GHOST_FAR = 300; // metres: not drawn over the player's own car, and not at all past GHOST_FAR
 function ghostMesh(style: BodyStyle): THREE.Mesh {
@@ -168,7 +168,7 @@ export class StripScene {
       sfx: n => opts.onSfx(n),
       // a person in a challenge drives the car the room lends, stock, under their name; the computer's racers are kitted coupes
       spawnRacerMesh: (cfg, who) => who
-        ? this.spawnCar((STYLES as string[]).includes(who.style) ? who.style as BodyStyle : 'coupe', cfg.color, undefined, who.name, who.meshId)
+        ? this.spawnPerson((STYLES as string[]).includes(who.style) ? who.style as BodyStyle : 'coupe', cfg.color, who.meshId ?? null)
         : this.spawnCar(pick(RACER_STYLES), cfg.color, cfg),
       disposeMesh: m => this.disposeCar(m as THREE.Group),
       placeCp: (p, t) => this.placeCp(p, t),
@@ -211,19 +211,11 @@ export class StripScene {
   }
 
   // ------------------------------------------------------------------------------ cars
-  /** A lofted car in the Strip; with `cfg`, Night Tuner's kit on it (its neon light left out: the light count stays fixed);
-   *  with `label`, that name on a tag over it (another person in a challenge). */
-  private spawnCar(style: BodyStyle, color: string, cfg?: VisualCfg, label?: string, meshId?: string | null): THREE.Group {
-    const g = buildCarModel(style, color, 100, 100, meshId).group;
+  /** A lofted car in the Strip; with `cfg`, Night Tuner's kit on it (its neon light left out: the light count stays fixed). */
+  private spawnCar(style: BodyStyle, color: string, cfg?: VisualCfg): THREE.Group {
+    const g = buildCarModel(style, color, 100, 100).group;
     g.userData.strip = { style, wheelR: anchorsFor(style).wheelR } satisfies CarRec;
     setCarLights(g, 'on');
-    const tag = label ? nameSprite(label) : null; // null without a DOM (tests)
-    if (tag) {
-      // sized for the camera that draws it (the countdown's fly-over, the chase views), a frame behind
-      const fit = (dist: number) => { const sz = tagSize(dist); tag.scale.set(sz.w * W, sz.h * W, 1); tag.position.set(0, sz.y * W, 0); };
-      tag.onBeforeRender = (_r, _s, cam) => { const c = cam.matrixWorld.elements, at = g.matrixWorld.elements; fit(Math.hypot(c[12] - at[12], c[13] - at[13], c[14] - at[14]) / W); };
-      fit(Infinity); g.add(tag); g.userData.tag = tag;
-    }
     if (cfg) {
       const kit: PartsKit = attachParts(g, cfg, style, (cfg as Partial<CarCfg>).perf?.brakes ?? 0);
       if (kit.neonLight) { kit.neonLight.removeFromParent(); kit.neonLight.dispose(); kit.neonLight = null; }
@@ -233,13 +225,41 @@ export class StripScene {
     this.scene.add(g);
     return g;
   }
+  /** Another person's car in a challenge: a place in the field (one car, one draw a part: field.ts). Their name is on the HUD (labels). */
+  private field: RacerField | null = null;
+  private spawnPerson(style: BodyStyle, color: string, meshId: string | null): THREE.Group {
+    this.field ??= new RacerField(this.scene, style, meshId);
+    const g = this.field.take(color);
+    g.userData.strip = { style, wheelR: this.field.car.wheelR() } satisfies CarRec;
+    g.position.set(-1e4, 0, -1e4); g.visible = false;
+    this.scene.add(g);
+    return g;
+  }
+  /** The other people's cars into this frame, for the camera that draws it (called where the page calls updateCars). */
+  drawField(cam: THREE.Vector3, high: boolean): void { this.field?.draw(cam, high); }
+  /** how each of them was drawn last (the smoke) */
+  fieldLooks(): Look[] { return (this.runner.active?.racers ?? []).filter(R => R.remote).map(R => this.field?.look(R.m as THREE.Group) ?? 'none'); }
+  /** Their names over their cars, for the HUD's canvas: `w` x `h` px, its top `top` px down the page the 3D view fills.
+   *  None over a car that has gone quiet or is not drawn. */
+  labels(cam: THREE.PerspectiveCamera, { w, h, top }: { w: number; h: number; top: number }): readonly Label[] {
+    const a = this.runner.active, field = this.field; if (!a?.net || !field) return NO_LABELS;
+    cam.updateMatrixWorld(); // the chase has just moved it: the renderer does this only when it draws
+    const cars = a.racers.filter(R => R.remote && NAMED.has(field.look(R.m as THREE.Group))).map(R => ({ x: R.x, z: R.z, num: R.num ?? 0, name: R.name, color: R.color ?? ACCENT, parked: R.parked }));
+    return labelsFor(cars, (x, y, z) => {
+      const depth = -labelAt.set(x * W, y * W, z * W).applyMatrix4(cam.matrixWorldInverse).z / W; if (depth < .5) return null;
+      labelAt.applyMatrix4(cam.projectionMatrix); return { x: (labelAt.x + 1) / 2 * w, y: (1 - labelAt.y) / 2 * (h + top) - top, depth };
+    }, w, h);
+  }
   private disposeCar(g: THREE.Group | undefined): void {
     if (!g) return;
+    if (g.userData.seat && this.field) {
+      this.field.free(g);
+      if (!this.field.size) { this.field.dispose(); this.field = null; }
+      return;
+    }
     const kit = g.userData.ntParts as PartsKit | undefined;
     if (kit) disposeParts(kit);
     this.kitted.delete(g);
-    const tag = g.userData.tag as THREE.Sprite | undefined;
-    if (tag) { tag.removeFromParent(); tag.material.map?.dispose(); tag.material.dispose(); g.userData.tag = undefined; }
     disposeCarModel(g);
   }
   private spawnTraffic(count: number): void {
@@ -274,6 +294,7 @@ export class StripScene {
     m.visible = !A.parked;
     if (A.parked) return;
     m.position.set(A.x * W, 0, A.z * W); m.rotation.y = A.h + (A.slip ?? 0) + Math.PI; // a drifting car hangs its tail out and steers against it
+    if (m.userData.seat) { const R = A as Racer; this.field?.drive(m, dt > 0 ? A.v * W * dt : 0, A.steer, R.quiet ?? null); return; }
     this.roll(m, A.v, dt, A.steer - (A.slip ?? 0));
   }
   private placeCp(p: { x: number; z: number } | null, t?: { tx: number; tz: number }): void {
@@ -543,6 +564,7 @@ export class StripScene {
     for (const R of a.racers) {
       if (!R.remote || !R.pid || R.parked) continue;
       const p = where(R.pid, a.route);
+      R.quiet = this.opts.remoteQuiet?.(R.pid) ?? undefined;
       if (!p) continue; // no pose yet: on its grid place
       R.x = p.x; R.z = p.z; R.h = p.h; R.v = p.v;
       if (!R.done) { R.s = p.s; R.score = p.sc; }

@@ -4,6 +4,7 @@ import { DRAG_LANES, EventRunner, countBegun, countProgress, sortStandings, type
 import { HOLD_MAX_S, soloCountLen } from './lights';
 import { makeAI, setWander, type AI } from './ai';
 import { cpPoint, routePoint } from './routes';
+import { gridPlace } from './grid';
 import { routeFor, TRACKS } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { pointOnRoad } from './roadGraph';
@@ -176,11 +177,6 @@ describe('a challenge: the other cars are people', () => {
     return r;
   }
   const people = (r: EventRunner) => r.active!.racers as Racer[];
-  /** where a car stands against the start line: metres along the route's direction, and to its right */
-  function gridPlace(r: EventRunner, at: { x: number; z: number }) {
-    const p0 = routePoint(r.active!.route, 0);
-    return { along: (at.x - p0.x) * p0.tx + (at.z - p0.z) * p0.tz, right: (at.x - p0.x) * -p0.tz + (at.z - p0.z) * p0.tx };
-  }
 
   it('a challenge spawns only the people', () => {
     const r = runner(circuit), fx = r.fx as StubFx; r.start(circuit, { net: field({ meshId: 'nissan-370z' }) });
@@ -202,11 +198,33 @@ describe('a challenge: the other cars are people', () => {
 
   it('everyone stands on the place the room gave', () => {
     const r = runner(circuit); r.start(circuit, { net: field({ slot: 2 }) });
-    const me = gridPlace(r, r.PV), [ana, bo] = people(r).map(p => gridPlace(r, p));
-    expect(me.along).toBeCloseTo(-8, 4); expect(me.right).toBeCloseTo(-3, 4);  // the third place: back row, left
-    expect(ana.along).toBeCloseTo(0, 4); expect(ana.right).toBeCloseTo(-3, 4); // the first
-    expect(bo.along).toBeCloseTo(0, 4); expect(bo.right).toBeCloseTo(3, 4);    // the second
-    for (let i = 0; i < 20; i++) { const again = runner(circuit); again.start(circuit, { net: field({ slot: 2 }) }); expect(gridPlace(again, again.PV).along).toBeCloseTo(-8, 4); } // never a random place
+    const [ana, bo] = people(r), on = (at: { x: number; z: number; h: number }, slot: number) => { const g = gridPlace(circuit.id, slot); expect(at.x).toBeCloseTo(g.x, 6); expect(at.z).toBeCloseTo(g.z, 6); expect(at.h).toBeCloseTo(g.h, 6); };
+    on(r.PV, 2); on(ana, 0); on(bo, 1); // the third place, the first, the second (grid.test.ts: where they are)
+    expect([r.active!.pS, ana.s, bo.s]).toEqual([-8, 0, 0]); expect([ana.num, bo.num]).toEqual([1, 2]);
+    const from = routePoint(r.active!.route, 0), me = { along: (r.PV.x - from.x) * from.tx + (r.PV.z - from.z) * from.tz, right: (r.PV.x - from.x) * -from.tz + (r.PV.z - from.z) * from.tx };
+    expect(me.along).toBeCloseTo(-8, 0); expect(me.right).toBeCloseTo(-3, 0); // back row, left
+    for (let i = 0; i < 20; i++) { const again = runner(circuit); again.start(circuit, { net: field({ slot: 2 }) }); on(again.PV, 2); } // never a random place
+  });
+  it('every size of room stands on as many places, and the back row is not told it is going the wrong way', () => {
+    for (const n of [4, 8, 12, 16]) {
+      const others = Array.from({ length: n - 1 }, (_, i) => ({ id: 'p' + i, name: 'N' + i, slot: i, color: '#fff', style: 'coupe' as const }));
+      const r = runner(circuit), fx = r.fx as StubFx; clock = 0; go = 5000; r.start(circuit, { net: field({ slot: n - 1, others }) });
+      expect(people(r)).toHaveLength(n - 1);
+      expect(new Set([r.PV, ...people(r)].map(c => c.x.toFixed(2) + ',' + c.z.toFixed(2))).size, `a grid of ${n}`).toBe(n);
+      expect(r.active!.pS).toBe(-8 * ((n - 1) >> 1));
+      tickClock(r, 13); // eight seconds past the green, still standing on the last place
+      expect(r.active!.state).toBe('race'); expect(fx.banners).not.toContain('Wrong way');
+    }
+  });
+  it('the back of the grid crosses the line without a lap, and its laps are as long as everybody else\'s', () => {
+    const others = Array.from({ length: 15 }, (_, i) => ({ id: 'p' + i, name: 'N' + i, slot: i, color: '#fff', style: 'coupe' as const }));
+    const r = runner(circuit); clock = 0; go = 5000; r.start(circuit, { net: field({ slot: 15, others }) }); tickClock(r, 6);
+    const a = r.active!, at = (s: number) => { const p = routePoint(a.route, ((s % a.route.len) + a.route.len) % a.route.len); r.PV.x = p.x; r.PV.z = p.z; r.PV.h = Math.atan2(p.tx, p.tz); r.PV.v = 40; r.update(1 / 60); };
+    expect(a.pS).toBeCloseTo(-56, 0);
+    for (let s = -56; s <= 40; s += 4) at(s);
+    expect(a.pS).toBeCloseTo(40, 0); expect(a.timing!.laps('me')).toBe(0);
+    for (let s = 40; s <= a.route.len + 8; s += 4) at(s);
+    expect(a.timing!.laps('me')).toBe(1); expect(Math.abs(a.pS - a.route.len - 8)).toBeLessThan(4.1);
   });
   it('a drag fills the middle lanes first, so two people race side by side on the tarmac', () => {
     /** metres to the right of the drag line: this player, then the others; and the lane the drag holds this player in */

@@ -19,9 +19,12 @@ vi.mock('../../scene/carModel', () => {
     disposeCarModel: (g: THREE.Object3D) => { g.removeFromParent(); g.userData.disposed = true; },
     setCarLights: () => {}, syncCarWheels: () => {},
     attachCarShadows: (s: THREE.Object3D) => { shadow = s; }, carShadowScene: () => shadow,
+    // the field's drawing: what each frame put, and nothing on the GPU
+    buildCarField: () => { const group = new THREE.Group(), put: [string, number][] = [];
+      return { group, put_: put, wheelR: () => .66, begin: () => { put.length = 0; }, put: (look: string, m: THREE.Matrix4) => { put.push([look, m.elements[12]]); }, wheel: () => {}, end: () => {}, dispose: () => { group.removeFromParent(); } }; },
   };
 });
-const { StripScene, STRIP_SPAWN, tagSize } = await import('./scene');
+const { StripScene, STRIP_SPAWN } = await import('./scene');
 const { EVENTS } = await import('../data');
 const { DRAG_LANES } = await import('./events');
 const { routePoint } = await import('./routes');
@@ -468,35 +471,35 @@ describe('a challenge in the scene: the other cars are people', () => {
     S.dispose();
   });
 
-  it("a racer's name tag is small beside this driver and full size far off", () => {
-    expect(tagSize(4)).toEqual({ w: 1.5, h: 0.375, y: 2.0625 }); // alongside: a third of a car's length, just over the roof
-    expect(tagSize(13).w).toBeCloseTo(2.47, 2);                  // between, it grows with the distance: about one size on the screen
-    expect(tagSize(13).h).toBeCloseTo(2.47 / 4, 2);
-    expect(tagSize(40)).toEqual({ w: 5, h: 1.25, y: 2.5 });      // far off: as long as a car, so the name can still be read
-    expect(tagSize(4000).w).toBe(5);
-    expect(tagSize(0).w).toBe(1.5);
-  });
-  it('the tag is sized for the camera that draws it', async () => {
+  /** the driving camera `back` metres behind the player and `up` over the road, looking the way the car points */
+  const behind = (PV: { x: number; z: number; h: number }, back = 6, up = 2.6) => {
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, .1, 4000), sx = Math.sin(PV.h), cz = Math.cos(PV.h);
+    cam.position.set((PV.x - sx * back) * WORLD_PER_M, up * WORLD_PER_M, (PV.z - cz * back) * WORLD_PER_M); cam.lookAt(PV.x * WORLD_PER_M, 1 * WORLD_PER_M, PV.z * WORLD_PER_M); return cam;
+  };
+  it("the others' names stand over their cars on the screen, in the colour and by the number of the grid", async () => {
     const { S, PV, car } = setup(); S.enter(PV, car);
-    // a minimal DOM for the tag's canvas (the suite has none): a 2D context that swallows every call
-    const ctx = new Proxy({}, { get: (_t, k) => k === 'measureText' ? (text: string) => ({ width: text.length * 34 }) : () => {}, set: () => true });
-    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) });
-    try {
-      await S.startEvent(ev('royal_drag'), { net: field() });
-      const m = S.runner.active!.racers[0].m as THREE.Group, tag = m.userData.tag as THREE.Sprite;
-      expect(tag).toBeInstanceOf(THREE.Sprite);
-      m.position.set(100, 0, 200); m.updateMatrixWorld(true);
-      const cam = new THREE.PerspectiveCamera();
-      /** the tag's width, height and height over the road (metres) once drawn from `metres` away */
-      const seenFrom = (metres: number) => {
-        cam.position.set(100 + metres * WORLD_PER_M, 0, 200); cam.updateMatrixWorld(true);
-        tag.onBeforeRender(null as never, null as never, cam, null as never, null as never, null as never);
-        return [tag.scale.x, tag.scale.y, tag.position.y].map(v => v / WORLD_PER_M);
-      };
-      expect(seenFrom(4)).toEqual([1.5, 0.375, 2.0625]);
-      expect(seenFrom(100)).toEqual([5, 1.25, 2.5]);
-      expect(seenFrom(13)[0]).toBeCloseTo(2.47, 2);
-    } finally { vi.unstubAllGlobals(); }
+    const named = [{ ...others[0], slot: 0 }, { ...others[1], slot: 3 }], view = { w: 1280, h: 656, top: 64 };
+    await S.startEvent(ev('harbour_gp'), { net: field({ others: named }) });
+    const [ana, bo] = S.runner.active!.racers, ahead = (R: { x: number; z: number }, f: number, right: number) => { R.x = PV.x + Math.sin(PV.h) * f - Math.cos(PV.h) * right; R.z = PV.z + Math.cos(PV.h) * f + Math.sin(PV.h) * right; };
+    ahead(ana, 20, 2); ahead(bo, 40, -6);
+    const cam = behind(PV); expect(S.labels(cam, view)).toEqual([]); // before the first frame is drawn nobody has a look yet
+    S.update(1 / 60, true); ahead(ana, 20, 2); ahead(bo, 40, -6); S.drawField(cam.position, true);
+    const [a, b] = S.labels(cam, view);
+    expect([a.num, a.name, a.color, b.num, b.name]).toEqual(['1', others[0].name, others[0].color, '4', others[1].name]);
+    expect(a.x).toBeGreaterThan(640); expect(b.x).toBeLessThan(640);               // on their own side of the road
+    // the same place through the camera's own projection, moved up by what the canvas starts under the page's top
+    const at = new THREE.Vector3(ana.x * WORLD_PER_M, 1.9 * WORLD_PER_M, ana.z * WORLD_PER_M).project(cam);
+    expect(a.x).toBeCloseTo((at.x + 1) / 2 * 1280, 4); expect(a.y).toBeCloseTo((1 - at.y) / 2 * 720 - 64, 4);
+    expect(a.scale).toBe(1); expect(b.scale).toBeLessThan(1);
+    ahead(ana, -30, 0); expect(S.labels(cam, view).map(l => l.num)).toEqual(['4']);  // behind the camera
+    S.runner.remoteDone('p3', null); S.update(1 / 60, true); S.drawField(cam.position, true);
+    expect(S.labels(cam, view)).toEqual([]);                                        // and none over a car that has left
+    S.dispose();
+  });
+  it('against the computer nobody has a name over their car, and a room without a DOM draws them the same', async () => {
+    const { S, PV, car } = setup(); S.enter(PV, car);
+    await S.startEvent(ev('harbour_gp')); S.update(1 / 60, true);
+    expect(S.labels(behind(PV), { w: 1280, h: 656, top: 64 })).toEqual([]);
     S.dispose();
   });
 

@@ -197,6 +197,13 @@ describe('race HUD layout across real phones', () => {
     expect(towerRows(rows.map(r => ({ ...r, me: r.pos === 2 })), 3).map(r => r.pos)).toEqual([1, 2, 3]);
     expect(towerRows(rows, 9).length).toBe(6);
   });
+  it('sixteen racers: the leader, and the ones about the player', () => {
+    const on = (me: number, n: number) => towerRows(Array.from({ length: 16 }, (_, i) => ({ pos: i + 1, me: i + 1 === me })), n).map(r => r.pos);
+    expect(on(12, 8)).toEqual([1, 9, 10, 11, 12, 13, 14, 15]); // three ahead, three behind
+    expect(on(1, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]); expect(on(4, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(on(16, 8)).toEqual([1, 10, 11, 12, 13, 14, 15, 16]); expect(on(16, 7)).toEqual([1, 11, 12, 13, 14, 15, 16]);
+    for (let me = 1; me <= 16; me++) for (let n = 1; n <= 16; n++) { const r = on(me, n); expect(r).toHaveLength(n); if (n > 1 || me === 1) expect(r).toContain(me); expect([...r].sort((a, b) => a - b)).toEqual(r); }
+  });
 });
 
 describe('the race map: the route fitted to its box', () => {

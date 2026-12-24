@@ -2,7 +2,7 @@
 // sent by, how a race and a car are named, and what a result row says. Pure.
 import { t, type Lang } from '../i18n';
 import { EVENTS, EV_NAME } from '../world/data';
-import { quickEventOf } from '../world/race';
+import { GRID_SIZES, RACE_MAX, quickEventOf } from '../world/race';
 import { CIRCUITS } from '../world/raceMenu';
 import { fmtT } from '../world/hud';
 import type { DenyWhy, RoomView } from '../world/race';
@@ -17,7 +17,7 @@ export const CH_KEYS: readonly string[] = [
   'strip.ch.last', 'strip.ch.dnf', 'strip.ch.racing', 'strip.ch.waitOthers', 'strip.ch.won', 'strip.ch.place', 'strip.ch.out',
   'strip.ch.invited', 'strip.ch.invitedPlain', 'strip.ch.join',
   'strip.ch.gone', 'strip.ch.full', 'strip.ch.onlyHost', 'strip.ch.busy', 'strip.ch.holding', 'strip.ch.pick', 'strip.ch.notNow',
-  'strip.ch.size',
+  'strip.ch.size', 'strip.ch.grid', 'strip.ch.gridCars', 'strip.ch.dragFour', 'strip.ch.racers', 'strip.ch.inOf',
   'strip.ch.idle',
   'strip.ch.quick', 'strip.ch.quickTitle', 'strip.ch.waiting', 'strip.ch.startsIn', 'strip.ch.quickNote',
 ];
@@ -26,6 +26,13 @@ const DENY: Record<DenyWhy, string> = {
   gone: 'strip.ch.gone', full: 'strip.ch.full', host: 'strip.ch.onlyHost', busy: 'strip.ch.busy', slow: 'strip.ch.busy',
   holding: 'strip.ch.holding', pick: 'strip.ch.pick', few: 'strip.ch.needTwo', state: 'strip.ch.notNow', size: 'strip.ch.size', idle: 'strip.ch.idle',
 };
+/** The grids a host is offered, up to the server's ceiling; none (no picker) when that leaves only four, or for a drag, which has four lanes. */
+export const sizesFor = (raceMax: number, drag: boolean): number[] => { const all = drag ? [] : GRID_SIZES.filter(n => n <= raceMax); return all.length > 1 ? all : []; };
+/** The grid to ask for: what was picked while the race can have it, else four; never fewer than are in the room already. */
+export function sizeToAsk(picked: number, raceMax: number, drag: boolean, inRoom = 0): number {
+  const all = sizesFor(raceMax, drag);
+  return all.includes(picked) && picked >= inRoom ? picked : all.find(n => n >= inRoom) ?? RACE_MAX;
+}
 /** The line for a refusal; a reason this page does not know is still a no. */
 export const denyKey = (why: DenyWhy): string => DENY[why] ?? DENY.state;
 
