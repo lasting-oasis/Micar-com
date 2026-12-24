@@ -15,5 +15,5 @@ export class Report implements SuiteResult {
 export const RATES = [30, 60, 75, 90, 120, 144, 165, 240];
 export const toCsv = (rows: Row[]): string => {
   const cols = [...new Set(rows.flatMap(r => Object.keys(r)))], q = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n') + '\n';
+  return [cols.map(q).join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n') + '\n';
 };

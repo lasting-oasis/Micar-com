@@ -12,6 +12,7 @@ import { eventOf, LabWorld } from './race';
 export type Meet = {
   event: string; /** where it is: m along the road, m to the right of its middle, and turned so many degrees off its way */ at: number; lane?: number; turn?: number;
   /** it drives on like that, so fast (m/s) and in its lane, and where the road bends slower than they are there, so that whoever touches it has run into it; none: it stands */ v?: number;
+  /** it goes over to the other side of the road when the first of them is this near (m) */ over?: number;
   /** it has gone round the gate this many metres back: the race's own count of how far it is stands still there */ missed?: number; seed?: number;
   /** the rivals come along the other piece of road that runs over the same ground (a crossing; a sprint ends on its own start), and there it is so many metres along */ there?: number;
   /** how good they are; none: the event's own */ stage?: number; /** none: the lab's standard car */ car?: VehicleSpec;
@@ -24,7 +25,7 @@ const race = (event: string, seed: number, grid: number, car?: VehicleSpec, stag
 function put(V: Vehicle, c: Course, s: number, o: number, turn: number, u: number, bend = sample(c, c.k, s) * Math.cos(turn)): void { const p = { x: 0, z: 0 }; spot(c, s, o, p); const h = Math.atan2(sample(c, c.tx, s), sample(c, c.tz, s)) + turn; resetVehicle(V, p.x, p.z, h); V.u = u; V.vx = u * Math.sin(h); V.vz = u * Math.cos(h); V.w = u * bend; V.gear = 1 + Math.min(4, Math.floor(u / 11)); }
 
 /** The player's car like that, and three rivals who come from 200 m further back, one behind the other, on their line and as fast as they would be there (50 m/s is what the quickest of them gets to). */
-export function meet({ event, at, lane = 0, turn = 0, v = 0, missed = 0, seed = 1, there = at, stage, car }: Meet): Met {
+export function meet({ event, at, lane = 0, turn = 0, v = 0, over = 0, missed = 0, seed = 1, there = at, stage, car }: Meet): Met {
   const { w, a, V, pack, start } = race(event, seed, 3, car, stage), { c, cars } = pack, r = w.S.runner, way = Math.abs(turn) > 90 ? -1 : 1, paces = pacesOf(c, limitsOf(cars[0].V.P)), me = { s: at, o: lane }, p = { x: 0, z: 0 }; start();
   const pace = (s: number): number => { let u = v; for (let d = 0; d <= 60; d += 4) u = Math.min(u, Math.sqrt(3.5 * Math.max(3, 1 / Math.max(1e-4, Math.abs(sample(c, c.k, s + way * d))) - Math.abs(lane)) + 6 * d)); return u; };
   if (there !== at) { put(V, c, at + 15, lane, 0, 0); w.play(STEP); } // (it has come by its own piece of road, so that is where they have it)
@@ -33,7 +34,7 @@ export function meet({ event, at, lane = 0, turn = 0, v = 0, missed = 0, seed = 
   cars.forEach((M, i) => { const s = there - 200 - i * 14, k = M.K.line, on = (d: number) => sample(c, c.line, s + d) * k, o = on(0), u = Math.min(50, .9 * Math.sqrt(paceAt(c, paces, s - 28, o) * M.grip)); put(M.V, c, s, o, Math.atan((on(-4) - on(4)) / 8), u, sample(c, c.kl, s) * k + sample(c, c.k, s) * (1 - k)); Object.assign(M.A, { x: M.V.x, z: M.V.z, h: M.V.h, v: u, s }); M.v = u; M.o = o; M.wait = 0; });
   const I = { ...NO_INPUT, hb: !v }, x = V.x, z = V.z, by = cars.map(() => false), before = cars.reduce((n, M) => n + M.resets, 0); let hit = 0;
   w.hands = () => {
-    locate(c, V.x, V.z, me.s, me); if (!v) return I; spot(c, me.s + way * (4 + .3 * Math.abs(V.u)), lane, p); const ex = p.x - V.x, ez = p.z - V.z; I.steer = steerFor(V.P, V, 2 * Math.sin(Math.atan2(ex, ez) - V.h) / Math.max(4, Math.hypot(ex, ez)));
+    locate(c, V.x, V.z, me.s, me); if (over && cars.some(M => me.s > M.A.s && me.s - M.A.s < over)) { lane = -lane; over = 0; } if (!v) return I; spot(c, me.s + way * (4 + .3 * Math.abs(V.u)), lane, p); const ex = p.x - V.x, ez = p.z - V.z; I.steer = steerFor(V.P, V, 2 * Math.sin(Math.atan2(ex, ez) - V.h) / Math.max(4, Math.hypot(ex, ez)));
     const go = pace(me.s); I.fwd = V.u < go ? .7 : 0; I.back = V.u > go + .5 ? .6 : 0; return I;
   };
   w.play(40, STEP, () => { hit = Math.max(hit, V.hit); cars.forEach((M, i) => { if (M.A.s > me.s + there - at + 20) by[i] = true; }); return by.every(Boolean); });

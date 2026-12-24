@@ -13,6 +13,7 @@ afterAll(() => { seedWorld(null); });
 
 describe('the driving lab', () => {
   it('has its suites', () => { expect(names).toEqual(expect.arrayContaining(['clock', 'controls', 'ground', 'nitrous', 'races', 'rivals', 'routes'])); });
+  it('writes tables whose columns stay apart, whatever they are called', () => { expect(toCsv([{ 'a, b': 1, c: 'x "y"' }, { c: 2 }])).toBe('"a, b",c\n1,"x ""y"""\n,2\n'); });
   it.each(names)('%s', async name => {
     const { suite } = await import(`./suites/${name}.ts`) as { suite: Suite };
     expect(suite.id).toBe(name); const r = suite.run(false);
