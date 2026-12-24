@@ -8,29 +8,29 @@ declare const sampleRate: number;
 declare function registerProcessor(name: string, ctor: unknown): void;
 declare class AudioWorkletProcessor { readonly port: MessagePort; }
 
-const PARAMS = ['rpm', 'throttle', 'load', 'boost', 'cut', 'exhaust', 'intake', 'bay'] as const;
+const PARAMS = ['rpm', 'throttle', 'load', 'boost', 'cut', 'gear', 'limit', 'vent', 'exhaust', 'intake', 'bay'] as const;
 
 class EngineProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return PARAMS.map(name => ({ name, defaultValue: name === 'exhaust' ? 1 : name === 'intake' ? 0.5 : name === 'bay' ? 0.3 : 0, automationRate: 'k-rate' }));
   }
   private model: EngineSound | null = null;
-  private facts: SoundFacts | null = null;
+  private facts: SoundFacts | null = null; private ownVent = true;
   private resets = 0; private frames = 0; private resetAt = -Infinity;
   constructor(options?: { processorOptions?: { facts?: SoundFacts | null } }) {
     super();
     this.setCar(options?.processorOptions?.facts ?? null);
-    this.port.onmessage = (e: MessageEvent<{ facts: SoundFacts | null }>) => this.setCar(e.data.facts);
+    this.port.onmessage = (e: MessageEvent<{ facts: SoundFacts | null; ownVent?: boolean }>) => { this.ownVent = e.data.ownVent ?? true; this.setCar(e.data.facts); };
   }
   /** A car whose facts the model cannot be built from leaves the engine silent; a throw here would end the processor. */
   private setCar(facts: SoundFacts | null): void {
     this.facts = facts;
-    try { this.model = facts ? new EngineSound(facts, sampleRate) : null; } catch { this.model = null; }
+    try { this.model = facts ? new EngineSound(facts, sampleRate) : null; if (this.model) this.model.ownVent = this.ownVent; } catch { this.model = null; }
   }
   process(_inputs: Float32Array[][], outputs: Float32Array[][], p: Record<string, Float32Array>): boolean {
     const m = this.model, out = outputs[0];
     if (!m || !out || !out[0]) return true;
-    m.rpm = p.rpm[0]; m.throttle = p.throttle[0]; m.load = p.load[0]; m.boost = p.boost[0]; m.cut = p.cut[0];
+    m.rpm = p.rpm[0]; m.throttle = p.throttle[0]; m.load = p.load[0]; m.boost = p.boost[0]; m.cut = p.cut[0]; m.gear = p.gear?.[0] ?? 0; m.limit = p.limit?.[0] ?? 0; m.vent = p.vent?.[0] ?? 0;
     m.exhaustGain = p.exhaust[0]; m.intakeGain = p.intake[0]; m.bayGain = p.bay[0];
     const L = out[0], R = out[1] || L;
     this.frames += L.length;

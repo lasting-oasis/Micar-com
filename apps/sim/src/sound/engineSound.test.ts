@@ -9,7 +9,7 @@ const exhaust = (o: Partial<ExhaustFacts>): ExhaustFacts => ({ layout: 'single',
 const facts = (e: Partial<EngineFacts>, x: Partial<ExhaustFacts> = {}, more: Partial<SoundFacts> = {}): SoundFacts =>
   ({ engine: engine(e), exhaust: exhaust(x), redline: 7000, basis: { engine: 'class', exhaust: 'class' }, ...more });
 
-type Drive = { rpm?: number; throttle?: number; load?: number; boost?: number; cut?: number };
+type Drive = { rpm?: number; throttle?: number; load?: number; boost?: number; cut?: number; limit?: number };
 type Mix = { exhaustGain: number; intakeGain: number; bayGain: number };
 const EXHAUST: Mix = { exhaustGain: 1, intakeGain: 0, bayGain: 0 }, INTAKE: Mix = { exhaustGain: 0, intakeGain: 1, bayGain: 0 };
 /** Render `seconds` after a one second warm-up at a steady state; returns the left and right channels. The pipe tests listen to the exhaust alone. */
@@ -94,6 +94,9 @@ describe('EngineSound: load, pipes and add-ons', () => {
   it('a cut engine (limiter, shift) is much quieter than a firing one', () => {
     expect(rmsDb(render(facts({}), {})[0]) - rmsDb(render(facts({}), { cut: 1 })[0])).toBeGreaterThan(10);
   });
+  /** how many times a second the level falls below a third of its loudest 8 ms and comes back */
+  const dips = (L: Float32Array) => { const w = SR / 125, lv = Array.from({ length: Math.floor(L.length / w) }, (_, i) => rmsDb(L.subarray(i * w, (i + 1) * w))), top = Math.max(...lv); let n = 0, low = false; for (const x of lv) { if (!low && x < top - 10) { low = true; n++; } else if (low && x > top - 5) low = false; } return n; };
+  it('held at its limiter it cuts and comes back by itself, about thirteen times a second', () => { const [L] = render(facts(V8), { rpm: 7000, limit: 1 }, 2); expect(dips(L) / 2).toBeGreaterThan(11); expect(dips(L) / 2).toBeLessThan(15); expect(dips(render(facts(V8), { rpm: 7000 }, 2)[0])).toBe(0); });
   it('a chambered muffler is quieter than a straight pipe', () => {
     expect(rmsDb(render(facts({}, { muffler: 'none' }), {})[0]) - rmsDb(render(facts({}, { muffler: 'chambered' }), {})[0])).toBeGreaterThan(3);
   });
@@ -123,6 +126,10 @@ describe('EngineSound: load, pipes and add-ons', () => {
     const settled = rmsDb(left.subarray(Math.round(SR * .8)));
     expect(release).toBeGreaterThan(-35);
     expect(release - settled).toBeGreaterThan(12);
+  });
+  it('told when to vent, it vents once for each signal however long that stays up, and no longer by itself', () => {
+    const run = (at: number[], own = false) => { const s = new EngineSound(facts({ induction: 'turbo' }), SR, { seed: 7, spread: 0 }); Object.assign(s, { rpm: 4000, throttle: 1, load: 1, boost: 1, ownVent: own, exhaustGain: 0, intakeGain: 1, bayGain: 0 }); s.render(new Float32Array(SR), new Float32Array(SR)); Object.assign(s, { throttle: 0, load: 0, boost: 0 }); const out = new Float32Array(SR * 2 - (SR * 2) % 128), b = new Float32Array(128); for (let i = 0; i < out.length / 128; i++) { s.vent = at.some(x => i >= x && i < x + 8) ? .8 : 0; s.render(b, new Float32Array(128)); out.set(b, i * 128); } return out; };
+    const quiet = run([]), extra = (a: Float32Array) => a.reduce((e, x, i) => e + (x - quiet[i]) ** 2, 0), one = extra(run([10])); expect(one).toBeGreaterThan(0); const two = extra(run([10, 380])) / one; expect(two).toBeGreaterThan(1.6); expect(two).toBeLessThan(2.4); expect(extra(run([], true))).toBeGreaterThan(one / 4);
   });
   it('a turbo softens the exhaust at the same load', () => {
     expect(rmsDb(render(facts({}), {})[0]) - rmsDb(render(facts({ induction: 'turbo' }), {})[0])).toBeGreaterThan(2);

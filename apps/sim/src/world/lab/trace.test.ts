@@ -14,7 +14,7 @@ import { BLOCK_STEPS, COLUMNS, cell, csv, inputAt, readTrace } from './trace';
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
 afterEach(() => { seedWorld(null); });
 /** a race recorded from its first step, as a file would hold it */
-const recorded = (event = 'mountain_sprint', seconds = 30, o: { seed?: number; rivals?: boolean } = {}) => { const w = new LabWorld({ event, seed: 5, ...o }), r = w.record('test'); w.pilot(); w.play(seconds, 1 / 60); return { w, json: JSON.stringify(r.data()) }; };
+const recorded = (event = 'mountain_sprint', seconds = 30, o: { seed?: number; rivals?: boolean; close?: boolean } = {}) => { const w = new LabWorld({ event, seed: 5, ...o }), r = w.record('test'); w.pilot(); w.play(seconds, 1 / 60); return { w, json: JSON.stringify(r.data()) }; };
 
 describe('a recording of a drive', () => {
   it('has every step, what was asked for and what the car had, and comes back from a file to the last digit', () => {
@@ -67,6 +67,10 @@ describe('a recording put through the game again', () => {
     b.steps[at(300, rpm)] *= 1 + 1e-14; b.steps[at(400, x)] += 1e-9; expect(redrive(t)).toMatchObject({ exact: false, first: null });
     b.steps[at(500, x)] += .001; expect(redrive(t).first).toMatchObject({ tick: b.steps[at(500, 0)], what: 'x' });
   });
+  it('close racing is part of the race: again from its seed every rival is where it was, on the metre and the step', () => {
+    const where = (w: LabWorld) => w.S.runner.active!.racers.map(R => [R.x, R.z, R.v]), { w, json } = recorded('mountain_sprint', 60, { close: true }), t = readTrace(json);
+    expect(where(rerace(t).world)).toEqual(where(w)); expect(where(recorded('mountain_sprint', 60).w)).not.toEqual(where(w));
+  }, 30_000);
   it('the whole race again from its seed: the same result, with every rival where it was', () => {
     const { w, json } = recorded('royal_drag', 25), again = rerace(readTrace(json)); expect(w.results).toHaveLength(1);
     expect(again.difference.exact).toBe(true); expect(again.world.results.map(r => [r.pos, r.time, r.list.map(p => p.ft)])).toEqual(w.results.map(r => [r.pos, r.time, r.list.map(p => p.ft)]));

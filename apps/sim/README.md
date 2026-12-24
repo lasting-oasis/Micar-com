@@ -67,6 +67,14 @@ A car is one car wherever it is asked for: on the road, on a panel, in the Garag
 - **Measured.** `pnpm --filter @micar/sim lab ground --full` gives every car's stop, top speed and speed round a circle on each surface, what is heard, marked and shaken there, and what is left of its speed after leaning on a wall.
 - **Tests.** `contact.test.ts`, `surface.test.ts` and `hull.test.ts` in `src/world/`, `reset.test.ts` in `src/world/strip/`, and `e2e/ground.smoke.mjs`: a car on the road, a kerb, grass and gravel and along a wall in Chromium is heard, marked and slowed as it should be, and the lab drives the recording of it step for step.
 
+## Rivals
+
+The computer's cars in a race on a road are cars like the player's: the same physics, driven through the same pedals and wheel. `src/world/strip/course.ts` works out how fast each piece of road can be driven, `src/world/strip/racer.ts` is who drives.
+
+- **Nothing is given to them.** A rival cannot corner, brake or pull harder than its car. How good it is is how much of that it uses: `skillOf(stage)` is the one place to make a stage harder or easier.
+- **Close racing** (Options): a rival far ahead of the player eases off and one far behind tries harder, within the same limits. It is off in the lab, where a race is the same whoever plays, unless the recording says it was on.
+- **Tests.** `strip/course.test.ts`, `strip/racer.test.ts`, and the lab's `rivals`: every race on a road, each stage, three seeds (`lab rivals --full`, about four minutes).
+
 ## Challenge a friend
 
 A race between people, started from a link. The design, and what was built differently, is in `docs/superpowers/specs/2026-11-12-challenge-a-friend-design.md`.

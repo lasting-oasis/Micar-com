@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Audio, SFX_NAMES, STEP_SOUND, engineDrive, motorSound, soundMode, type SoundMode } from './audio';
 import { soundFactsFor } from '../sound/carSound';
 import type { SoundFacts } from '../sound/facts';
-import { carParams, makeVehicle, NO_INPUT } from './physics';
+import { carParams, makeVehicle, NO_INPUT, torqueAt } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF, specFor } from './data';
 import { Driver } from './driver';
 import { SURFACES } from './surface';
@@ -26,9 +26,17 @@ describe('engine sound model wiring', () => {
     expect(soundMode('?sound=classic')).toBe('classic');
     expect(soundMode('?physics=core&sound=classic')).toBe('classic');
   });
-  it('passes rpm, throttle and boost through and reads load from the throttle', () => {
-    const V = car(); V.rpm = 4200; V.thr = 0.6; V.boost = 0.4;
-    expect(engineDrive(V)).toEqual({ rpm: 4200, throttle: 0.6, load: 0.6, boost: 0.4, cut: 0 });
+  it('passes rpm, throttle and boost through, and reads load from the torque that reaches the wheels, not from the pedal', () => {
+    const V = car(), P = V.P; V.rpm = 4200; V.thr = .6; V.boost = .4; V.gear = 2; const most = torqueAt(P, 4200, 1) * P.gears[1] * P.fin * P.eff / P.r;
+    V.Fdrive = most * .45; const d = engineDrive(V); expect(d).toMatchObject({ rpm: 4200, throttle: .6, boost: .4, cut: 0, limit: 0 }); expect(d.load).toBeCloseTo(.45, 6);
+    V.Fdrive = most * 1.5; expect(engineDrive(V).load).toBe(1); // the core's launch can hold more than the curve: never above 1
+    V.shift = .1; expect(engineDrive(V)).toMatchObject({ load: 0, cut: 1, limit: 0 }); // the pedal down in a gear change: no load
+  });
+  it('knows an engine held at its limiter, which is not a cut that the frame rate happens to catch', () => {
+    const d = new Driver(specFor({ make: 'Ford', model: 'Mustang', bodyStyle: 'coupe' }), { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }), opts = { drift: false, fuel: () => 50, burn: () => {}, collide: () => 0 };
+    for (let i = 0; i < 9 * 60; i++) d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, manual: true }, opts);
+    let on = 0; for (let i = 0; i < 120; i++) { d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, manual: true }, opts); on += engineDrive(d.V).limit; } expect(on).toBe(120);
+    d.stepFrame(1 / 60, NO_INPUT, opts); for (let i = 0; i < 60; i++) d.stepFrame(1 / 60, NO_INPUT, opts); expect(engineDrive(d.V).limit).toBe(0);
   });
   it('spools a stock turbo under load and vents on lift; installed kits use their own pressure', () => {
     const v = car(); v.rpm = 5000; v.thr = 1;
@@ -86,6 +94,17 @@ describe('what a physics step did, heard at its own moment', () => {
   it('each kind of event has a sound the synth knows; a refused press has none', () => {
     for (const n of Object.values(STEP_SOUND)) expect(SFX_NAMES as readonly string[]).toContain(n);
     expect(STEP_SOUND.refused).toBeUndefined(); expect(Object.keys(STEP_SOUND).sort()).toEqual(['bov', 'crash', 'nos', 'shift']);
+  });
+  /** the engine model playing, with what is written to each of its parameters */
+  const withModel = () => { const { a, started } = listen(), wrote: Record<string, [number, number][]> = {}; const parameters = { get: (k: string) => ({ setValueAtTime: (v: number, t: number) => { (wrote[k] ??= []).push([v, +t.toFixed(4)]); }, setTargetAtTime() {} }) }; Object.assign(a, { facts: {}, node: { parameters, port: { postMessage() {} }, disconnect() {} } }); return { a, started, wrote }; };
+  it('with the engine model playing, a gear change is one cut at its own moment, and two that follow at once stay two', () => {
+    const { a, wrote } = withModel();
+    try { a.steps([{ kind: 'shift', at: .01, v: -1, cut: .1 }, { kind: 'shift', at: .11, v: -1, cut: .1 }]); expect(wrote.gear).toEqual([[1, 10.01], [0, 10.08], [1, 10.11], [0, 10.18]]); }
+    finally { a.dispose(); }
+  });
+  it('a turbo vents through the model once, and by the noise burst only where there is no model', () => {
+    const m = withModel(); try { m.a.steps([{ kind: 'bov', at: .02, v: .8 }]); expect(m.wrote.vent).toEqual([[.8, 10.02], [0, 10.04]]); expect(m.started).toEqual([]); } finally { m.a.dispose(); }
+    const o = listen(); try { o.a.steps([{ kind: 'bov', at: .02, v: .8 }]); expect(o.started).toEqual([10.02]); } finally { o.a.dispose(); }
   });
   it('two events inside one slow frame keep the time between them', () => {
     const { a, started } = listen();

@@ -10,6 +10,7 @@ const hold = (part: 0 | 1): Row => ({ id: 'hold' + (part + 1), group: 'controls'
 export const ROWS: readonly Row[] = [
   { id: 'manual', group: 'drive', k: 'manual', vals: [false, true], lab: ['opt.manual.0', 'opt.manual.1'], note: true },
   { id: 'falseStart', group: 'drive', k: 'falseStart', vals: [false, true], lab: ['opt.no', 'opt.yes'], note: true },
+  { id: 'closeRacing', group: 'drive', k: 'closeRacing', vals: [true, false], lab: ['opt.yes', 'opt.no'], note: true },
   { id: 'ghost', group: 'drive', k: 'ghost', vals: [true, false], lab: ['opt.yes', 'opt.no'], note: true },
   { id: 'units', group: 'drive', k: 'units', vals: ['kmh', 'mph'], lab: ['opt.units.0', 'opt.units.1'] },
   { id: 'cam', group: 'drive', k: 'cam', vals: [0, 1, 2], lab: ['opt.cam.0', 'opt.cam.1', 'opt.cam.2'] },

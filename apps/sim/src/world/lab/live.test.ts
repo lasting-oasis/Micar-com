@@ -28,7 +28,7 @@ function game(event: string) {
   const S: StripSim = new StripSim(D.V, { fx: { banner() {}, sfx() {}, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: live.mark, stage: () => 1, styleRating: () => 0 }, params: () => D.V.P, roads: () => zoneRoads(zone), ground: () => zoneGround(zone), hub: () => false, entered: () => true, onResults: r => results.push(r) });
   for (let i = 0; i < 17; i++) { const A = makeAI({ kind: i < 14 ? 'traffic' : 'rival', vmax: 11 + (i % 5), acc: 4, brk: 7, lane: 3.2 }); parkAI(A); S.ais.push(A); } // the hub's cars, parked while a circuit is driven
   const opts: DriveOpts = { drift: false, fuel: () => fuel, burn: () => {}, ...S.drive };
-  const start = () => { if (S.runner.active) S.runner.cleanup(); live.before(); S.runner.start(eventOf(event)); live.lined(S.runner.active!, D); };
+  const start = (o: { close?: boolean } = {}) => { if (S.runner.active) S.runner.cleanup(); live.before(); S.runner.start(eventOf(event), o); live.lined(S.runner.active!, D); };
   const frame = (dt: number, I: Partial<Input>) => { live.attach(D); opts.drift = driftMode || S.runner.active?.type === 'drift'; D.stepFrame(dt, { ...NO_INPUT, ...I }, opts); };
   /** the lab's driver at the wheel for `secs`, and what is done between two frames */
   const drive = (secs: number, each?: (i: number) => void) => { const p = new Pilot(S.runner.active!.route, D.V, { effort: .7 }); for (let i = 0; i < secs * 60 && !results.length; i++) { each?.(i); frame(uneven(i), p.drive(D.V)); } };
@@ -48,6 +48,11 @@ describe('a drive recorded in the game', () => {
     expect(g.results).toHaveLength(1); const t = readTrace(g.live.json()!); expect(t.header).toMatchObject({ event: 'royal_drag', device: 'keyboard', people: 0, build: 'test' }); expect(whyNot(t)).toBeNull();
     const again = rerace(t); expect(again.difference.exact).toBe(true); expect(again.world.results[0].time).toBe(g.results[0].time); expect(again.world.results[0].list.map(p => p.ft)).toEqual(g.results[0].list.map(p => p.ft));
   });
+  it('a race on the road with close racing on has every rival in the same place when the lab runs it again', () => {
+    const g = game('mountain_sprint'); g.live.start(); g.start({ close: true }); for (let i = 0; i < 2600; i++) g.frame(uneven(i), { fwd: .5 });
+    const t = readTrace(g.live.json()!), again = rerace(t), where = (S: StripSim) => S.runner.active!.racers.map(R => [R.x, R.z, R.v]); expect(t.header).toMatchObject({ event: 'mountain_sprint', close: true });
+    expect(again.difference.exact).toBe(true); expect(where(again.world.S)).toEqual(where(g.S));
+  }, 30_000);
   it('a restart is recorded from its own grid, on a seed of its own', () => {
     const g = game('royal_drag'); g.live.start(); g.start(); for (let i = 0; i < 400; i++) g.frame(1 / 60, { fwd: 1 }); const a = readTrace(g.live.json()!);
     g.start(); for (let i = 0; i < 400; i++) g.frame(1 / 60, { fwd: 1 }); const b = readTrace(g.live.json()!);

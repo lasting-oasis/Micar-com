@@ -5,7 +5,7 @@ import { HOLD_MAX_S, soloCountLen } from './lights';
 import { buildRoute, routePoint, routeProgress, type Pt } from './routes';
 import { registerTrack, routeFor, TRACKS, type TrackData } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
-import { makeVehicle, carParams, NO_INPUT } from '../physics';
+import { makeVehicle, carParams, resetVehicle, NO_INPUT } from '../physics';
 import { STEP } from '../driver';
 import { ARCHETYPES, EVENTS, STOCK_CFG, TUNE_DEF, type EventDef } from '../data';
 
@@ -135,7 +135,7 @@ describe('gates in a race', () => {
     for (const [ahead, want] of [[+.4, 2], [-.4, 1]] as const) {
       const { r, a } = racing(synthetic()), R = a.racers[0], v = 48;
       a.pCp = 3; a.pS = 1199.2; put(r, 0, 1199.2, v); r.update(0);                                         // both cross in this frame's two ticks
-      Object.assign(R, { hold: false, x: 3, z: 1199.2 + ahead, px: 3, pz: 1199.2 + ahead, s: 1199.2 + ahead, h: 0, v, vmax: v, lane: -3 });
+      Object.assign(R, { hold: false, x: 3, z: 1199.2 + ahead, px: 3, pz: 1199.2 + ahead, s: 1199.2 + ahead, h: 0, v }); const M = a.pack!.cars[0]; M.wait = 0; resetVehicle(M.V, 3, 1199.2 + ahead, 0); M.V.u = M.V.vz = M.v = v; M.V.gear = 5;
       for (let i = 1; i <= 4; i++) { r.input(NO_INPUT, STEP); put(r, 0, 1199.2 + v * i * STEP, v); r.postStep(STEP); }
       r.update(4 * STEP);
       expect(a.state).toBe('done'); expect(R.estimated ?? false).toBe(false);

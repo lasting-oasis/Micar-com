@@ -55,7 +55,7 @@ export function whyNot(t: Trace): string | null {
 /** The whole race again from its seed: the same controls (R and a drag's change of lane too), the same rivals, the same rules. The world it ends in has the results. */
 export function rerace(t: Trace): { world: LabWorld; difference: Difference } {
   const why = whyNot(t); if (why) throw new Error('this race cannot be run again: ' + why);
-  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round, falseStart: h.falseStart }), d = start();
+  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round, falseStart: h.falseStart, close: h.close }), d = start();
   for (const b of t.blocks) {
     let k = 0; const did = (before: number) => { for (; k < b.events.length && b.events[k].tick < before; k++) { const e = b.events[k]; if (e.kind === 'putBack') w.S.runner.putBack(e.v); else if (e.kind === 'lane') w.S.runner.dragLane(e.v < 0 ? -1 : 1); } };
     for (let i = 0; i < b.n; i++) { did(cell(b, i, 'tick')); const I = inputAt(b, i, true); w.hands = () => I; w.drift = driftAt(b, i); w.tank = dryAt(b, i) ? 0 : 100; w.play(STEP); compare(d, b, i, w.D.V); }

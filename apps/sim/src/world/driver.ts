@@ -60,7 +60,7 @@ export type DriveTrace = {
 
 /** One thing that happened in one step. `at`: seconds from the frame's first step; `v`: a gear change's direction (1 up,
  *  -1 down), a crash's speed into the wall (m/s), a blow-off's boost (0..1), else 1. */
-export type DriveEvent = { kind: 'shift' | 'refused' | 'bov' | 'nos' | 'crash'; at: number; v: number };
+export type DriveEvent = { kind: 'shift' | 'refused' | 'bov' | 'nos' | 'crash'; at: number; v: number; /** a gear change: seconds without drive */ cut?: number };
 export type FrameResult = {
   /** the hardest impact (m/s) */ impact: number;
   /** the fastest slide along what the car leaned on (m/s) */ scrape: number;
@@ -131,7 +131,7 @@ export class Driver {
       stepVehicle(V, J, STEP, opts.drift);
       if (!empty) opts.burn((FUEL_PER_THR * V.thr + FUEL_PER_MS * Math.abs(V.u)) * STEP);
       const at = steps * STEP, n = ev.length;
-      if (V.shift > shift) ev.push({ kind: 'shift', at, v: V.gear > gear ? 1 : -1 });
+      if (V.shift > shift) ev.push({ kind: 'shift', at, v: V.gear > gear ? 1 : -1, cut: V.shift });
       else if (change && V.gear === gear) Q.refused++;
       if (Q.refused > refused) ev.push({ kind: 'refused', at, v: Q.refused - refused });
       if (V.bov > bov) ev.push({ kind: 'bov', at, v: boost });

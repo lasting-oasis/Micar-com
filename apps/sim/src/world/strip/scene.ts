@@ -536,7 +536,7 @@ export class StripScene {
   /** Start an event, mounting its circuit first when the player is not on it ("Loading the circuit…" meanwhile).
    *  A later start while one is still loading wins and the earlier one never starts: starting both would end the
    *  first as abandoned, which tells the server to hand a guest's rental back. */
-  async startEvent(ev: EventDef, o: { quick?: boolean; net?: NetField; falseStart?: boolean } = {}): Promise<void> {
+  async startEvent(ev: EventDef, o: { quick?: boolean; net?: NetField; falseStart?: boolean; close?: boolean } = {}): Promise<void> {
     this.load();
     const id = trackOfEvent(ev.id), gen = this.gen, ticket = ++this.startTicket;
     this.startsPending++;

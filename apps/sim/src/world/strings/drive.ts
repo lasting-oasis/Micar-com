@@ -158,6 +158,8 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'res.stamps': { en: 'Stamps', es: 'Sellos' },
   'opt.falseStart': { en: 'False starts', es: 'Salidas en falso' },
   'opt.falseStart.d': { en: 'Drag races: a throttle already down when the light turns green ends the run.', es: 'En los piques: si ya acelera cuando la luz se pone verde, pierde la carrera.' },
+  'opt.closeRacing': { en: 'Close racing', es: 'Carreras reñidas' },
+  'opt.closeRacing.d': { en: 'A rival far ahead of you eases off and one far behind tries harder, within what their car can do.', es: 'El rival que va muy adelante afloja y el que va muy atrás se esfuerza más, dentro de lo que da su auto.' },
   'opt.ghost': { en: 'Ghost', es: 'Fantasma' },
   'opt.ghost.d': { en: 'In a race on your own you see your best run of it, driven again. It touches nothing.', es: 'En una carrera en solitario ve su mejor recorrido, otra vez en marcha. No choca con nada.' },
 };

@@ -48,7 +48,7 @@ export class StripSim {
   private acc = 0;
   private readonly pair: AI[] = [];
 
-  constructor(PV: Vehicle, private readonly opts: StripSimOpts) { this.runner = new EventRunner(PV, this.ais, opts.fx, opts.params, opts.roads); }
+  constructor(PV: Vehicle, private readonly opts: StripSimOpts) { this.runner = new EventRunner(PV, this.ais, opts.fx, opts.params, opts.roads, opts.ground); }
 
   /** How the player's car is driven here (Driver.stepFrame): the event has its say on the input, each wheel finds the ground it stands on, then
    *  come the walls and the cars, then everything else moves on by the same step. A drag strip is asphalt from edge to edge: its outer lanes run

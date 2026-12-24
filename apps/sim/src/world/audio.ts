@@ -5,7 +5,7 @@
 // node where there is no AudioContext, every call is a no-op.
 // The physical model in ../sound normally voices the engine. The oscillators cover browsers without
 // an AudioWorklet; ?sound=classic selects the original oscillator sound explicitly.
-import { clamp, type Vehicle } from './physics';
+import { clamp, torqueAt, type Vehicle } from './physics';
 import { groundSound, looseShare } from './surface';
 import type { DriveEvent } from './driver';
 import type { SoundFacts } from '../sound/facts';
@@ -14,16 +14,23 @@ export type SoundMode = 'classic' | 'model';
 /** Which engine sound the page asked for; the physical model is the default. */
 export function soundMode(search: string): SoundMode { return /[?&]sound=classic(&|$)/.test(search) ? 'classic' : 'model'; }
 
-/** What the engine sound model is told about the engine each frame, read from today's driving model. */
-export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; throttle: number; load: number; boost: number; cut: number } {
-  const cut = V.shift > 0 || V.blown || V.rpm > V.P.redline + 150 ? 1 : 0;
+/** How hard the engine is working: the share (0..1) of the torque it could give at these revs, spooled up, that reaches the wheels. Below 0 on the overrun.
+ *  The pedal is another thing: with it down and the drive cut (a gear change, the limiter, a turbo still spooling) the engine is not loaded. */
+export function engineLoad(V: Vehicle): number {
+  const P = V.P; if (V.thr <= 0) return -.3 * V.rpm / P.redline; if (V.shift > 0 || V.blown) return 0;
+  const total = (V.gear === -1 ? P.rev : P.gears[Math.max(0, V.gear - 1)]) * P.fin * P.eff, most = torqueAt(P, V.rpm, 1);
+  return total > 0 && most > 1 ? clamp(Math.abs(V.Fdrive) * P.r / total / most, 0, 1) : 0;
+}
+/** What the engine sound is told about the engine each frame, read from the driving model. `cut`: nothing fires at this moment. `limit`: it is held at its limiter. */
+export function engineDrive(V: Vehicle, factoryTurbo = false): { rpm: number; throttle: number; load: number; boost: number; cut: number; limit: number } {
+  const cut = V.shift > 0 || V.blown || V.rpm > V.P.redline + 150 ? 1 : 0, limit = V.thr > 0 && V.shift <= 0 && V.overRev > 0 ? 1 : 0;
   // Factory boost is already in the stock torque curve. Only aftermarket boost has a pressure
   // channel in the driving model. Estimate the factory sound target from load and shaft speed.
-  const boost = factoryTurbo && !V.P.turbo
-    ? (cut ? 0 : V.thr * clamp((V.rpm - 1700) / 3200, 0, 1))
-    : V.boost;
-  return { rpm: V.rpm, throttle: V.thr, load: V.thr > 0 ? V.thr : -0.3 * V.rpm / V.P.redline, boost, cut };
+  const boost = factoryTurbo && !V.P.turbo ? (cut && !limit ? 0 : V.thr * clamp((V.rpm - 1700) / 3200, 0, 1)) : V.boost;
+  return { rpm: V.rpm, throttle: V.thr, load: limit ? V.thr : engineLoad(V), boost, cut, limit };
 }
+/** The firing comes back for at least this long between two gear changes that follow each other at once, so that each is heard (s). */
+const BITE = .03;
 
 /** What an electric car's motor is heard as: its pitch from its own revs, whatever the road does (a wheel that spins hurries it), and its
  *  loudness from its work. Pulling is the loudest, giving power back to the battery is heard too, with an edge of its own, and coasting is
@@ -153,7 +160,7 @@ export class Audio {
     let g = f;
     if (f && this.sentTurbo && f.engine.induction === 'na') g = { ...f, engine: { ...f.engine, induction: 'turbo' } };
     if (g && this.sentRedline !== g.redline) g = { ...g, redline: this.sentRedline };
-    this.node?.port.postMessage({ facts: g });
+    this.node?.port.postMessage({ facts: g, ownVent: !this.sentTurbo });
   }
 
   private startModel(AC: Ctx, master: GainNode): void {
@@ -193,6 +200,18 @@ export class Audio {
 
   setMute(m: boolean): void { this.muted = m; if (this.A) this.A.master.gain.value = m ? 0 : .55; }
 
+  /** What the physics steps of this frame did, each heard once and at its own moment. With the engine model playing, a gear change cuts its firing
+   *  and a turbo vents through it; the oscillators have only the noise bursts. */
+  steps(events: readonly DriveEvent[]): void {
+    const AC = this.AC; if (!AC || !events.length) return; const p = this.modelActive ? this.node!.parameters : null;
+    for (const e of events) {
+      const t = AC.currentTime + e.at;
+      if (p && e.kind === 'shift') { const g = p.get('gear'), n = Math.max(BITE, (e.cut ?? .12) - BITE); g?.setValueAtTime(1, t); g?.setValueAtTime(0, t + n); }
+      if (p && e.kind === 'bov') { const g = p.get('vent'); g?.setValueAtTime(clamp(e.v, 0, 1), t); g?.setValueAtTime(0, t + .02); continue; }
+      const n = STEP_SOUND[e.kind]; if (n) this.sfx(n, e.at);
+    }
+  }
+
   /** Play an effect, `after` seconds from now: two that happened inside one frame keep the time between them. */
   sfx(n: string, after = 0): void {
     if (!this.AC) return;
@@ -225,7 +244,8 @@ export class Audio {
     if (model) {
       if (!!V.P.turbo !== this.sentTurbo || V.P.redline !== this.sentRedline) { this.sentTurbo = !!V.P.turbo; this.sentRedline = V.P.redline; this.send(); }
       const p = this.node!.parameters;
-      for (const k of ['rpm', 'throttle', 'load', 'boost', 'cut'] as const) p.get(k)?.setTargetAtTime(d[k], t, .01);
+      for (const k of ['rpm', 'throttle', 'load', 'boost', 'limit'] as const) p.get(k)?.setTargetAtTime(d[k], t, .01);
+      p.get('cut')?.setTargetAtTime(V.blown ? 1 : 0, t, .01); // a gear change cuts by its own event, the limiter by its own beat: read here, both would follow the frame rate
       this.nodeGain!.gain.setTargetAtTime(this.muted ? 0 : .9, t, .03);
     } else if (this.nodeGain) this.nodeGain.gain.setTargetAtTime(0, t, .03);
     // While the worklet loads (or on browsers without one), keep the firing pitch of this engine.

@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { STEP } from '../driver';
 import { LabWorld } from '../lab/race';
 import { Pilot } from '../lab/pilot';
-import { NO_INPUT, type Vehicle } from '../physics';
+import { NO_INPUT, resetVehicle, type Vehicle } from '../physics';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { TRACKS } from './district';
 import { STILL_S } from './events';
@@ -55,10 +55,11 @@ describe('R in a race', () => {
 });
 
 describe('R in traffic', () => {
-  it("the computer's cars, which do not look out for the player's, pass through one that stands after R and until it is under way again", () => {
+  it("the computer's cars go round one that stands after R; one too close for that passes through it, until it is under way again", () => {
     const w = new LabWorld({ event: 'lagoons_gp', seed: 5 }), r = w.S.runner, a = r.active!, V = w.D.V, P = w.pilot(); w.play(12, STEP, () => a.state === 'race'); w.play(20); r.putBack(); P.s = a.pS; const s = a.pS;
-    a.racers.forEach((R, i) => { const back = 40 + i * 45, p = routePoint(a.route, s - back); R.s = s - back; R.x = p.x; R.z = p.z; R.h = Math.atan2(p.tx, p.tz); R.v = 30; R.lane = 0; });
-    let hit = 0, on = 0; w.play(STILL_S + 2.9, STEP, () => { hit = Math.max(hit, V.hit); if (a.racers.some(R => Math.hypot(R.x - V.x, R.z - V.z) < 3)) on++; return false; }); expect(on).toBeGreaterThan(0); expect(hit).toBe(0);
+    a.racers.forEach((R, i) => { const back = 10 + i * 45, p = routePoint(a.route, s - back), C = a.pack!.cars[i], M = C.V; R.s = s - back; resetVehicle(M, p.x, p.z, Math.atan2(p.tx, p.tz)); M.u = 30; M.vx = 30 * p.tx; M.vz = 30 * p.tz; M.gear = 4; R.x = M.x; R.z = M.z; R.h = M.h; R.v = C.v = 30; });
+    let hit = 0; const near = a.racers.map(() => Infinity); w.play(STILL_S + 2.9, STEP, () => { hit = Math.max(hit, V.hit); a.racers.forEach((R, i) => { near[i] = Math.min(near[i], Math.hypot(R.x - V.x, R.z - V.z)); }); return false; });
+    expect(near[0]).toBeLessThan(1); for (const d of near.slice(1)) expect(d).toBeGreaterThan(2); expect(a.racers.every(R => R.s > s)).toBe(true); expect(hit).toBe(0);
     w.play(.2); const R = a.racers[0]; R.x = V.x + Math.sin(V.h) * 4; R.z = V.z + Math.cos(V.h) * 4; R.h = V.h; R.v = 0; V.u = 15; V.vx = 15 * Math.sin(V.h); V.vz = 15 * Math.cos(V.h); expect(w.S.collide(V)).toBeGreaterThan(1); // and then they are cars again
   });
 });

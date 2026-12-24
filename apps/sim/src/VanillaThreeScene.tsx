@@ -1014,7 +1014,7 @@ export function VanillaThreeScene() {
             const ev = EVENTS.find(e => e.id === id);
             if (!ev || (district !== 'strip' && !enterStrip())) return false;
             if (resultsShown) closeResults();
-            strip!.startEvent(ev, { quick, falseStart: getOptions().falseStart });
+            strip!.startEvent(ev, { quick, falseStart: getOptions().falseStart, close: getOptions().closeRacing });
             return true;
         };
 
@@ -1301,8 +1301,8 @@ export function VanillaThreeScene() {
                 for (const e of r.events) {
                     if (e.kind === 'crash') { chase.shake = Math.min(1, chase.shake + e.v / 14); if (captionsOn(opt)) useDriveUi.setState({ caption: { key: 'msg.impact', id: ++bannerId } }); }
                     else if (e.kind === 'refused') hudState.refusedAt = performance.now();
-                    const sound = STEP_SOUND[e.kind]; if (sound) audio.sfx(sound, e.at);
                 }
+                audio.steps(r.events);
                 if (recorder.on) recorder.seen({ fov: driveCam.fov, audio: audio.now(), sounds: r.events.filter(e => STEP_SOUND[e.kind]).length });
             }
             im.clearEdges();

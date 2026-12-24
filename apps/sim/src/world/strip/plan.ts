@@ -1,5 +1,5 @@
 /* How fast a line round a route can be driven: what each bend allows for a given grip, and the braking for the bends to come.
-   The rivals drive by it (ai.ts) and so does the driving lab's test driver (lab/pilot.ts). Pure geometry; metres and m/s. */
+   The driving lab's test driver goes by it (lab/pilot.ts); the rivals of a race have a course with lanes (course.ts). Pure geometry; metres and m/s. */
 import { routePoint, type Route } from './routes';
 
 /** What the tyres are asked for, in m/s²: sideways in a bend, and backwards under braking. */

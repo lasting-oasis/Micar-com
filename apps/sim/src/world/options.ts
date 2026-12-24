@@ -30,6 +30,8 @@ const SPEC = {
   volMaster: level(1), volEngine: level(1), volWorld: level(1), volFx: level(1), volUi: level(1), night: flag(false), mono: flag(false),
   // drag races: a throttle already down at the green ends the run (MW-02)
   falseStart: flag(false),
+  // rivals ease off when far ahead of you and push when far behind (MW-17)
+  closeRacing: flag(true),
   // the best run's ghost in a race on your own (MW-27)
   ghost: flag(true),
 };
