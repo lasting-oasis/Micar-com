@@ -107,7 +107,7 @@ export function look(E: Eyes, A: AI, route: Route, V: Vehicle | null, cars: read
   if (me) {
     if (Number.isNaN(E.lo) || (E.age += LOOK) > (E.side ? 3 * MIND : MIND)) { E.lo1 = Number.isNaN(E.lo) ? me.o : E.lo; E.hi1 = Number.isNaN(E.hi) ? me.o : E.hi; E.lo = E.hi = me.o; E.age = 0; }
     E.lo = Math.min(E.lo, me.o); E.hi = Math.max(E.hi, me.o); me.lo = Math.min(E.lo, E.lo1); me.hi = Math.max(E.hi, E.hi1); const wide = me.hi - me.lo;
-    if (me.d < -A.hull.hl - me.l - 1.5 || me.u < 1 || wide < 1.5) E.held = E.side = 0; else if (A.pace && A.cap < A.pace.at(A.s) - .5 && me.d < 20 + 2 * A.v && (E.held += LOOK) > PATIENT && !E.side) E.side = o > me.o ? 1 : -1;
+    if (me.d < -A.hull.hl - me.l - 1.5 || me.u < 1 || wide < 1.5) E.held = E.side = 0; else if (A.pace && (A.cap ?? Infinity) < A.pace.at(A.s) - .5 && me.d < 20 + 2 * A.v && (E.held += LOOK) > PATIENT && !E.side) E.side = o > me.o ? 1 : -1;
     const on = me.o + me.w * SOON, room = E.side ? VERGE - A.hull.hw - me.b - LEAST : 99; me.more = wide / 2 * Math.max(0, 1 - E.held / PATIENT); me.lo = clamp(Math.min(me.lo, on), -room, room); me.hi = clamp(Math.max(me.hi, on), -room, room); // and where it is about to be
   } else { E.lo = E.hi = NaN; E.held = E.side = 0; }
   tight = E.stood > 4; for (let i = 0; i < n && tight; i++) { const B = seen[i]; if (B !== me && B.faces && B.d > 0 && B.d < 60) tight = B.u > -1 && E.stood > 12; } // (whoever comes the other way, or stands there waiting for the same gap: they first)
