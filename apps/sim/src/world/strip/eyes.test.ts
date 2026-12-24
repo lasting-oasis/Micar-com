@@ -12,9 +12,9 @@ import { roadRoute, routePoint } from './routes';
 const LOOP = roadRoute(HUB.roads.find(r => r.id === HUB.wander)!), DT = 1 / 120;
 /** somebody on the agreed road: `s` m ahead of where the rival began, `lat` m right of the middle, turned by so many degrees, at v m/s along it and w m/s to the right */
 type Who = { s: number; lat: number; turn?: number; v?: number; w?: number; hull?: Hull };
-/** The rival off at v m/s, 700 m before the junction (a straight of 200 m, then a bend); `me`: the player's car, `others`: the traffic's, both moved by hand (`it`: where the rival is). */
-const drive = (seconds: number, me: ((t: number, it: { s: number; v: number; lat: number }) => Who | null) | null, others: ((t: number, it: { s: number; lat: number }) => Who)[] = [], v = 30, blind = false, stage = 3) => {
-  const p = routePoint(LOOP, 900), h = Math.atan2(p.tx, p.tz), A = makeAI({ kind: 'rival', name: 'Kira', x: p.x, z: p.z, h, v }), o = startOutrun(A, 60, 5, stage, undefined, { v }), s0 = A.s, cars = others.map(() => makeAI({})), V = { x: 0, z: 0, h: 0, vx: 0, vz: 0, P: { hull: HULL_BOX } }; A.v = v;
+/** The rival off at v m/s, 700 m before the junction (a straight of 200 m, then a bend), in the middle; `from`: `lat` m right of it, and with `had` m/s until it was challenged. `me`: the player's car, `others`: the traffic's, both moved by hand (`it`: where the rival is). */
+const drive = (seconds: number, me: ((t: number, it: { s: number; v: number; lat: number }) => Who | null) | null, others: ((t: number, it: { s: number; lat: number }) => Who)[] = [], v = 30, blind = false, stage = 3, from = { lat: 0, had: v }) => {
+  const p = routePoint(LOOP, 900), h = Math.atan2(p.tx, p.tz), A = makeAI({ kind: 'rival', name: 'Kira', x: p.x - p.tz * from.lat, z: p.z + p.tx * from.lat, h, v: from.had }), o = startOutrun(A, 60, 5, stage, undefined, { v }), s0 = A.s, cars = others.map(() => makeAI({})), V = { x: 0, z: 0, h: 0, vx: 0, vz: 0, P: { hull: HULL_BOX } };
   const put = (C: { x: number; z: number; h: number }, w: Who) => { const q = routePoint(o.route, s0 + w.s), r = { x: q.x - q.tz * w.lat, z: q.z + q.tx * w.lat, h: Math.atan2(q.tx, q.tz) + (w.turn ?? 0) * Math.PI / 180, vx: q.tx * (w.v ?? 0) - q.tz * (w.w ?? 0), vz: q.tz * (w.v ?? 0) + q.tx * (w.w ?? 0) }; Object.assign(C, r); };
   const log: { t: number; s: number; v: number; lat: number; ahead: number; air: number; near: number }[] = [];
   for (let t = 0; t < seconds; t += DT) {
@@ -29,6 +29,12 @@ describe('the rival\'s eyes', () => {
   it('with nobody in its way it drives as if it had none, whoever follows it', () => {
     const track = (d: ReturnType<typeof drive>) => d.log.filter((_, i) => i % 60 === 0).map(q => [q.s, q.v, q.lat]), blind = track(drive(20, null, [], 30, true));
     expect(track(drive(20, null))).toEqual(blind); expect(track(drive(20, t => ({ s: -25 + 24 * t, lat: 0, v: 24 }), [t => ({ s: 160 + 12 * t, lat: 3.2, v: 12 }), t => ({ s: 400 - 14 * t, lat: -3.2, turn: 180, v: -14 })]))).toEqual(blind); // the traffic in its lanes is not in its way either
+  });
+  it('challenged at speed it is given the player\'s, a flying start is worth nothing; but close behind a slower car no more of it than it can stop from there, or get by with', () => {
+    const from = { lat: 3.2, had: 13 }; for (const v of [25, 45]) expect(drive(.1, null, [t => ({ s: 14 + 12 * t, lat: -3.2, v: 12 })], v, false, 3, from).end.v, 'nobody in its way').toBeGreaterThan(Math.min(v, 30) - .5);
+    for (const v of [20, 30, 45, 60]) for (const stage of [1, 3, 5]) for (const gap of [3, 8, 12, 16, 24, 40]) for (const lat of [3.2, 1.4, 0]) {
+      const d = drive(6, null, [t => ({ s: gap + 2 * HULL_BOX.hl + 12 * t, lat, v: 12 })], v, false, stage, from); expect(d.near, `at ${v} m/s, stage ${stage}, ${gap} m behind one ${lat} m right of the middle`).toBeGreaterThan(.1); expect(d.log[0].v).toBeGreaterThan(12.5);
+    }
   });
   it('goes past a slower one on the side with more room, and back to the middle', () => {
     for (const lat of [1.3, -1.3]) { const d = drive(16, t => ({ s: 40 + 16 * t, lat, v: 16, hull: HULLS.pickup })); expect(d.air).toBeGreaterThan(.3); expect(d.past).toBeLessThan(9); expect(Math.max(...d.beside.map(q => q * Math.sign(lat)))).toBeLessThan(0); expect(Math.abs(d.end.lat)).toBeLessThan(.3); }

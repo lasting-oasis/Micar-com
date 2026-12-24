@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { HULL_BOX, noTouch, type Hull } from '../contact';
+import { boxGap, HULL_BOX, noTouch, type Hull } from '../contact';
 import { hullFor } from '../hull';
 import { Driver, STEP, type DriveOpts } from '../driver';
 import { NO_INPUT, resetVehicle, type Input } from '../physics';
@@ -9,7 +9,8 @@ import { seedWorld } from '../random';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { HUB, TRACKS, trackLoaded, trackOfEvent } from './district';
 import { bodyOf, makeAI, setWallZone } from './ai';
-import { nearestRoadPoint } from './routes';
+import { startOutrun } from './outrun';
+import { nearestRoadPoint, roadRoute, routePoint } from './routes';
 import { onLoop } from './traffic';
 import { zoneGround, zoneRoads, zoneWalls, type Zone } from './zone';
 import { NEAR_MISS, StripSim } from './sim';
@@ -80,6 +81,16 @@ describe('the Strip runs on the physics step', () => {
       }
       expect(hit, how).toBeGreaterThan(5); expect(back, how).toBeGreaterThan(0); expect(A.trip, how).toBe(to);
     }
+  });
+  it('an outrun that is decided is over for the player 2.2 s later, whoever its rival still has in its way: they may begin the next one while it looks after itself, and touches nobody', () => {
+    const w = world(5), S = w.S, V = w.D.V, road = roadRoute(HUB.roads.find(r => r.id === HUB.wander)!), at = (s: number, lat: number) => { const p = routePoint(road, s); return { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) }; }, me = () => ({ x: V.x, z: V.z, h: V.h, hull: V.P.hull });
+    const [R, Q] = ['Kira', 'Dex'].map(name => makeAI({ kind: 'rival', name, vmax: 16, acc: 6, brk: 8, ...bodyOf('sedan') })); S.ais.length = 0; S.ais.push(R, Q); S.traffic.scatter(null); for (const [A, s, lat] of [[R, 700, 0], [Q, 640, 3.2]] as const) { Object.assign(A, at(s, lat), { v: 13 }); S.traffic.onward(A); }
+    const c = at(790, .4); resetVehicle(V, c.x, c.z, c.h); S.outrun = startOutrun(R, 60, 5, 3, undefined, { v: 34 }); S.outrun.state = 'done'; let rid = 0, near = 99, own = 0, t = 0; // decided a moment ago: the player has come to a stand before it
+    for (; t < 40 && (rid === 0 || R.pace || Q.pace); t += STEP) {
+      S.tick(STEP); near = Math.min(near, boxGap(R, me()), boxGap(Q, me()), boxGap(R, Q)); if (S.outrun?.A === Q && t > rid + 6) S.endOutrun(); // (the second one is given up after 6 s)
+      if (!S.outrun && !rid) { rid = t; expect(R.cool).toBeGreaterThan(0); expect(R.pace, 'it is still at it').toBeDefined(); S.outrun = startOutrun(Q, 60, 5, 3, undefined, { v: 20 }); } if (rid && R.pace) own = t - rid;
+    }
+    expect(rid).toBeLessThan(2.3); expect(own, 'on its own for a while').toBeGreaterThan(.3); expect(t).toBeLessThan(30); expect(near).toBeGreaterThan(.1); expect([R, Q].map(A => [A.vmax, A.acc, A.brk, A.pace, A.cap])).toEqual([0, 1].map(() => [16, 6, 8, undefined, undefined])); expect([R, Q].every(onLoop)).toBe(true);
   });
   it('a car shoved by another is held against the wall and not pushed into it; one that leans on a wall is told as a scrape', () => {
     const w = world(5), V = w.D.V, T = noTouch(), A = makeAI({ kind: 'traffic', x: 4.5, h: -Math.PI / 2, v: 8, hold: true, mass: 2600 }); setWallZone([[[0, -500], [0, 500]]]); w.S.ais.length = 0; w.S.ais.push(A); resetVehicle(V, 1.2, 0, 0); let last = 0;

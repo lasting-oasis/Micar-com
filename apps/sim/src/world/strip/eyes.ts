@@ -27,9 +27,9 @@ const over = (v: number): number => OVER + Math.max(0, 5 - v);
 /** s until it is over: `by` m to its lane, the lane itself (which it follows) `lane` m from where that is to be, and there `spare` m more air than the least */
 const late = (v: number, by: number, lane: number, spare: number): number => .3 + Math.abs(lane) / OVER / 2 + aimFor(v) / Math.max(1, v) * Math.log(Math.max(1, Math.abs(by) / Math.max(.2, spare + .2)));
 
-/** What the rival has in mind. `to`: the lane it is making for, m right of the middle; `reach`: how far over whoever is beside it lets it; `turn`: which way it turns its nose while it backs off (1 to the right, -1 to the left); `still`: s it has stood where it stands, `stood`: and since it last got on; `held`: s the player ahead has held it up, `side`: on which side it means to get by them then (1 right, -1 left, 0 none yet); `lo` to `hi`: the part of the road the player has lately used (one that weaves uses more than a car's width of it), and `lo1` to `hi1` that before */
-export type Eyes = { wait: number; to: number; reach: number; turn: number; still: number; stood: number; held: number; side: number; age: number; lo: number; hi: number; lo1: number; hi1: number };
-export const eyes = (): Eyes => ({ wait: 0, to: 0, reach: NaN, turn: 0, still: 0, stood: 0, held: 0, side: 0, age: 0, lo: NaN, hi: NaN, lo1: NaN, hi1: NaN });
+/** What the rival has in mind. `to`: the lane it is making for, m right of the middle; `reach`: how far over whoever is beside it lets it; `turn`: which way it turns its nose while it backs off (1 to the right, -1 to the left); `still`: s it has stood where it stands, `stood`: and since it last got on; `had`: how fast it was before it was given the player's speed to begin with, m/s, until its first look; `held`: s the player ahead has held it up, `side`: on which side it means to get by them then (1 right, -1 left, 0 none yet); `lo` to `hi`: the part of the road the player has lately used (one that weaves uses more than a car's width of it), and `lo1` to `hi1` that before */
+export type Eyes = { wait: number; to: number; reach: number; turn: number; still: number; stood: number; had: number; held: number; side: number; age: number; lo: number; hi: number; lo1: number; hi1: number };
+export const eyes = (had = Infinity): Eyes => ({ wait: 0, to: 0, reach: NaN, turn: 0, still: 0, stood: 0, had, held: 0, side: 0, age: 0, lo: NaN, hi: NaN, lo1: NaN, hi1: NaN });
 /** somebody on the road: how far ahead and how far right of the middle, m; how fast along and to the right, m/s; half of what they take of it along and across; the part of it they may use, and how much more than LEAST to keep off that; how far they have got in the rival's head; whether they go the other way */
 type Seen = { faces: boolean; d: number; o: number; u: number; w: number; l: number; b: number; lo: number; hi: number; more: number; at: number };
 const seen: Seen[] = [], now = { cap: 0, reach: 0 }; let n = 0, plan = 0, tight = false;
@@ -118,7 +118,7 @@ export function look(E: Eyes, A: AI, route: Route, V: Vehicle | null, cars: read
   E.reach = reach;
   // on the inside of a bend its own speed would carry it further along the road than the middle's: it is never to gain by going round somebody
   const q = routePoint(route, A.s + 6), bend = Math.atan2(q.tx * p.tz - q.tz * p.tx, q.tx * p.tx + q.tz * p.tz) / 6, off = o - clamp(o, -LEAST, LEAST); if (off * bend < 0 && A.pace) cap = Math.min(cap, A.pace.at(A.s) * (1 + off * bend));
-  A.cap = cap;
+  A.cap = cap; if (A.v > E.had) A.v = Math.max(E.had, Math.min(A.v, cap)); E.had = Infinity; // (nobody is given a speed that he cannot stop from, or get by with: close behind a slower car it begins at its own)
   // no way on from here, because it is too close to swing out, or it stands where the others want to come through: whether there is one from further back, one thought at a look; and in the end to and fro, as out of a parking space
   if (E.still > .5 && most < 5 && (left(A, o, e) > FOR + .2 || seen.some((B, i) => i < n && B.d > 0 && Math.abs(B.u) < 1 && aside(B) < A.hull.hw + B.b + LEAST && B.d - A.hull.hl - B.l < swing(A.hull.hw + B.b + LEAST) - 3))) {
     let free = 0; while (free < 12 && clear(A, V, cars, free + 1)) free++;

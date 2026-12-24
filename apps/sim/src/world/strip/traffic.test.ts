@@ -1,10 +1,11 @@
 // The hub's traffic: journeys from portal to portal that never stick, whatever stands in the way. The lab's suite of the same name runs 50 seeds.
 import { afterEach, describe, expect, it } from 'vitest';
-import { boxGap, HULL_BOX } from '../contact';
+import { boxFree, boxGap, HULL_BOX, type Hull } from '../contact';
+import { STYLES } from '../data';
 import { seedWorld } from '../random';
 import { HUB, TRACKS, type Pt } from './district';
 import { nearRival } from './events';
-import { makeAI, stepAI, type AI } from './ai';
+import { bodyOf, makeAI, setWallZone, stepAI, zoneWallHash, type AI } from './ai';
 import { FENCES, GATE, SOLIDS, onApron, segDist, type Solid } from './nav';
 import { startOutrun } from './outrun';
 import { nearestRoadPoint, roadRoute, routePoint, routeProgress } from './routes';
@@ -40,8 +41,8 @@ describe('the traffic\'s journeys', () => {
   });
 });
 describe('the traffic together', () => {
-  it.each([['not there', 15], ['in a lane', 40], ['across the road', 40], ['in the way in', 45], ['in the way out', 45], ['on the junction', 45], ['in an aisle', 40], ['on a portal', 40],
-    ['a pickup turned in the road', 40], ['a truck across the road', 40], ['a pickup on the junction', 45], ['a small car in a lane', 40]] as const)('the player\'s car %s: nobody stays stuck, and nothing touches', (place, most) => {
+  it.each([['not there', 15], ['in a lane', 40], ['across the road', 40], ['in the way in', 45], ['in the way out', 45], ['on the junction', 45], ['across the gate', 45], ['aslant before the gate', 45], ['in an aisle', 40], ['on a portal', 40],
+    ['a pickup turned in the road', 40], ['a truck across the road', 40], ['a pickup on the junction', 45], ['a truck askew on the junction', 45], ['a small car in a lane', 40]] as const)('the player\'s car %s: nobody stays stuck, and nothing touches', (place, most) => {
     const w = watch(7, 100, place, 1 / 60); expect(w.longest).toBeLessThan(most); expect(w.stuck).toBe(0); expect([w.contacts, w.bumps, w.afresh]).toEqual([0, 0, 0]); expect(w.trips).toBeGreaterThan(2); expect(Math.min(w.fence, w.solid)).toBeGreaterThan(.5); expect(w.off).toBeLessThan(7);
     if (place.startsWith('in ') || place.includes('road')) expect(w.rounds).toBeGreaterThan(0); // it was gone round, not waited out
     if (PLACES[place](0)) expect(w.air).toBeGreaterThan(.05); // by the bodies' own boxes, a pickup's as a city car's
@@ -49,6 +50,68 @@ describe('the traffic together', () => {
   it('waits in its portal until the player\'s car is clear of the ring, whatever its length', () => {
     const out = (hull = HULLS.small) => { seedWorld(3); const A = makeAI({ vmax: 12, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]), [x, z] = HUB.portals.spa, V = { x: x + 22.4, z, h: Math.PI / 2, vx: 0, vz: 0, hull }; T.scatter(); T['off'](A, 0); A.trip!.to = 'spa'; T.step(1 / 60, V); return !A.parked; };
     expect(out()).toBe(true); expect(out(HULLS.pickup)).toBe(false);
+  });
+  it('one that comes to a stand before the player\'s car round the gate or on the junction gets away, wherever exactly it stands: past it, or out or home another way; and never touches it', () => {
+    const bad: string[] = [], dt = 1 / 60, { pickup, truck } = HULLS, at: [x: number, z: number, deg: number, hull: Hull, way: 'out' | 'in', dir: 1 | -1][] = [
+      [-1.5, 134, 135, HULL_BOX, 'out', 1], [-4, 136, 120, HULL_BOX, 'out', 1], [-3.3, 136, 134, HULL_BOX, 'out', 1], [.24, 148.18, 133, pickup, 'out', 1], [-2.4, 156.7, 246, truck, 'out', -1],
+      [.9, 161.14, 183, HULL_BOX, 'out', 1], [4.18, 161.14, 188, pickup, 'out', 1], [-8.89, 159.64, 14, pickup, 'out', -1], [8.29, 159.81, 25, pickup, 'in', -1]];
+    for (const [x, z, deg, hull, way, dir] of at) for (let i = 0; i < 6; i++) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull }; T['setOff'](A, 'spa', dir, 1); const L = A.trip!, q = L.line.pts, on = (i: number) => way === 'out' ? L.line.cum[i] < L.join : L.line.cum[i] > L.leave - 20;
+      const s0 = L.line.cum[q.reduce((a, p, i) => (on(i) && (a < 0 || Math.hypot(p[0] - x, p[1] - z) < Math.hypot(q[a][0] - x, q[a][1] - z)) ? i : a), -1)], look = T['goRound'];
+      T['put'](A, s0 - 40); A.v = 6; T['goRound'] = () => {}; for (let t = 0, rest = 0; rest < .5 && t < 30; t += dt) { T.step(dt, V); rest = A.v < .02 ? rest + dt : 0; } T['goRound'] = look; // (it had to wait for others there)
+      T['put'](A, A.s - i * .25); Object.assign(L, { wait: 0, plan: 0, hold: Infinity }); const from = { x: A.x, z: A.z };
+      let away = Infinity, near = 99; for (let t = 0; t < 30 && away === Infinity; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, V)); if (Math.hypot(A.x - from.x, A.z - from.z) > 25) away = t; }
+      if (away > 25 || near < .05) bad.push(`${way} (${dir}), at rest at ${from.x.toFixed(1)}, ${from.z.toFixed(1)} before one at ${x}, ${z}: ${away.toFixed(0)} s, ${near.toFixed(2)} m`);
+    }
+    expect(bad).toEqual([]);
+  }, 60_000);
+  it('one that comes in while another begins its way round the player in the gate waits for it short of that, not nose to nose with it in there', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const [x, z, deg] of [[-1.5, 134, 135], [-4, 136, 120]]) for (const dir of [1, -1] as const) for (let into = 0; into < 16; into += 2) {
+      seedWorld(3); const [A, B] = [0, 1].map(() => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), T = new Traffic([A, B]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull: HULL_BOX }, look = T['goRound'].bind(T); T['goRound'] = (A, left, movers, reach) => look(A, left, movers, reach, () => false);
+      T['setOff'](A, 'spa', 1, 1); T['put'](A, A.trip!.give - 60); A.v = 6; T['off'](B, 999); for (let t = 0, rest = 0; rest < 3 && t < 30; t += dt) { T.step(dt, V); rest = A.v < .02 ? rest + dt : 0; } // (it stands where its way round begins, and waits for others)
+      T['setOff'](B, 'suzuka', dir, 1); const L = B.trip!, was = A.trip; T['put'](B, L.leave - 30); B.v = 8; for (let t = 0; B.s < L.leave + into && t < 30; t += dt) T.step(dt, V); T['goRound'] = look; A.trip!.plan = 0;
+      let done = Infinity, near = 99; for (let t = 0; t < 30 && done === Infinity; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, B), boxGap(A, V), boxGap(B, V)); if ((A.z > 152 || A.trip !== was) && B.z < 122) done = t; }
+      if (done > 25 || near < .05) bad.push(`one at ${x}, ${z}; the other (${dir}) ${into} m into the turn: ${done.toFixed(0)} s, ${near.toFixed(2)} m; they are at ${A.x.toFixed(1)}, ${A.z.toFixed(1)} and ${B.x.toFixed(1)}, ${B.z.toFixed(1)}`);
+    }
+    expect(bad).toEqual([]);
+  }, 30_000);
+  it('nor do two who come in side by side wait for each other, one of them back from round something: the one in front goes on, the other comes in behind it', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const side of [-2.8, -3.4]) for (const ahead of [.5, 1, 1.5, 2, 3]) for (const v of [0, 1, 2]) {
+      seedWorld(3); const [A, B] = [0, 1].map(() => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), T = new Traffic([A, B]); T['setOff'](A, 'spa', 1, 1); T['setOff'](B, 'suzuka', 1, 1);
+      const a = A.trip!, b = B.trip!; Object.assign(b, { side, lat: side, k: .5, at: b.gate - 32, till: b.gate - 24, claim: b.gate - 15 }); T['put'](A, a.gate - 24.7 + ahead); T['put'](B, b.gate - 24.7); a.claim = A.s + 5.7; A.v = B.v = v;
+      let t = 0, near = 99; for (; t < 20 && (A.s < a.gate || B.s < b.gate); t += dt) { T.step(dt, null); near = Math.min(near, boxGap(A, B)); } if (t > 12 || near < .05) bad.push(`${side} m beside, ${ahead} m behind, at ${v} m/s: ${t.toFixed(0)} s, ${near.toFixed(2)} m`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('one who stands at the junction while others come out one after another round the player in the gate gets its turn, however many they are', () => {
+    const dt = 1 / 60; for (const [x, z, deg] of [[-1.5, 134, 135], [-3.3, 136, 134]]) for (const n of [4, 8]) {
+      seedWorld(3); const all = Array.from({ length: n + 1 }, () => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), [B, ...row] = all, T = new Traffic(all), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull: HULL_BOX };
+      row.forEach((A, i) => { T['setOff'](A, 'spa', 1, 1); T['put'](A, A.trip!.give - 45 - i * 8); A.v = 5; }); T['setOff'](B, 'suzuka', -1, 2); const L = B.trip!, by = L.leave - 1717; T['put'](B, by - 60); B.v = 10; // (it only wants straight on)
+      let stood = 0, most = 0; for (let t = 0; t < 60 && B.s < by + 27; t += dt) { T.step(dt, V); stood = B.v < .5 ? stood + dt : 0; most = Math.max(most, stood); }
+      expect(B.s, `${n} come out round one at ${x}, ${z}`).toBeGreaterThan(by + 27); expect(most).toBeLessThan(20); expect(T.stats.slips).toBe(0);
+    }
+  });
+  it('swings round it clear with all of its body, its tail too where its way bends', () => {
+    const bad: string[] = [], dt = 1 / 60; for (let i = 0; i < 8; i++) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]), V = { x: -.4, z: 162.5, h: 227 * Math.PI / 180, vx: 0, vz: 0, hull: HULL_BOX }; T['setOff'](A, 'spa', 1, 1); T['put'](A, A.trip!.leave - 35 - i * .5); A.v = 6; const L = A.trip!;
+      let near = 99, t = 0; for (; t < 40 && A.trip === L && A.s < L.leave + 25; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, V)); } if (near < .15 || t >= 40) bad.push(`from ${35 + i * .5} m before it: ${near.toFixed(2)} m, after ${t.toFixed(0)} s`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('drives past one that stands close beside its way clear of it with all of its body, a long car\'s tail in the turn too', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const [x, z, deg, way, dir] of [[-1.06, 151.33, 338, 'out', -1], [-.58, 150.41, 148, 'out', -1], [-3.38, 165.84, 121.7, 'in', 1]] as const) for (const style of STYLES) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic', ...bodyOf(style) }), T = new Traffic([A]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull: HULL_BOX }; T['setOff'](A, 'spa', dir, 1); const L = A.trip!, s = way === 'out' ? L.give : L.leave; T['put'](A, s - 32); A.v = 7;
+      let near = 99, t = 0; for (; t < 40 && A.trip === L && A.s < s + 25; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, V)); } if (near < .1 || t >= 40) bad.push(`a ${style} ${way} past one at ${x}, ${z}: ${near.toFixed(2)} m, after ${t.toFixed(0)} s`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('goes round something with its nose the way it goes, in the turn off the loop too', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const dir of [1, -1] as const) for (const side of [-5, 5]) for (let at = -20; at < 16; at += 2) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]); T['setOff'](A, 'spa', dir, 1); const L = A.trip!; T['put'](A, L.leave + at); A.v = 2; Object.assign(L, { side, at: A.s + 2, till: A.s + 40, k: 1 });
+      let off = 0; for (let t = 0; Math.abs(L.lat) < 4.9 && t < 20; t += dt) { const { x, z } = A; T['move'](A, dt, []); A.v = 2; const w = Math.atan2(A.x - x, A.z - z) - A.h; if (Math.abs(L.lat) > 1) off = Math.max(off, Math.abs(Math.atan2(Math.sin(w), Math.cos(w))) * 57.3); }
+      if (off > 12) bad.push(`${dir}, ${side} m, from ${at} m on: ${off.toFixed(0)}° off`);
+    }
+    expect(bad).toEqual([]);
   });
   it('is the same traffic for the same seed', () => { const go = (seed: number) => watch(seed, 20, 'not there', 1 / 60); expect(go(3)).toEqual(go(3)); expect(go(3)).not.toEqual(go(4)); });
   it('is put on the road clear of the player and of each other', () => {
@@ -113,6 +176,33 @@ describe('a car of the traffic that is rammed', () => {
     } return w;
   };
   it('slides as far as the shove takes it, not to a stand at a line drawn 7.4 m beside its lane; and drives back to it', () => { for (const [seed, v, far] of [[1, 21, 13], [2, 25, 20], [3, 25, 25], [4, -24, 12]]) { const w = rammed(seed, v); expect(w.far, String(v)).toBeGreaterThan(far); expect(w.jolt, String(v)).toBeLessThan(2); expect(w.turn, String(v)).toBeLessThan(.03); expect(w.back, String(v)).toBeLessThan(25); expect(w.deep).toBeLessThan(.1); } }, 60_000);
+  /** How much deeper than a shove has left it a car's own body gets into the fence or the lamp post in the gate (m; the fence: at least so deep), where that is, and after how long it is well through the gate. */
+  const home = (T: Traffic, A: AI, way: string, dt: number): { deep: number; where: string; back: number } => {
+    const lamp = { x: GATE.x, z: GATE.z - 3, h: 0, hull: { hl: .15, hw: .15 } }, free = (by: number) => boxFree(A.x, A.z, A.h, { hl: A.hull.hl - by, hw: A.hull.hw - by }, zoneWallHash(), [], 0, 0), w = { deep: 0, where: '', back: Infinity }; let left = NaN;
+    for (let t = 0; t < 40 && w.back === Infinity; t += dt) {
+      T.step(dt, null); if (A.sx || A.sz) continue; const d = Math.max(-boxGap(A, lamp), [.6, .4, .2, .1].find(by => !free(by)) ?? 0) - left; if (Number.isNaN(d)) left = Math.max(0, -boxGap(A, lamp), [.6, .4, .2, .1].find(by => !free(by)) ?? 0); else if (d > w.deep) { w.deep = d; w.where = `${A.x.toFixed(1)}, ${A.z.toFixed(1)}`; }
+      if (way === 'in' ? A.z < GATE.z - 22 : A.z > GATE.z + 22) w.back = t;
+    } return w;
+  };
+  it('rammed in the gate it finds its way back through the gate: not through the end of the fence, nor the lamp post', () => {
+    setWallZone(HUB.walls); const bad: string[] = [], dt = 1 / 60, one = (way: string, at: number) => { seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]); T['setOff'](A, 'spa', 1, 1); const L = A.trip!; T['put'](A, at + (way === 'in' ? L.gate : L.line.cum[L.line.pts.findIndex(p => p[1] >= GATE.z)])); A.v = 7; return { A, T }; };
+    const judge = (what: string, w: ReturnType<typeof home>) => { if (w.deep > .1 || w.back > 25) bad.push(`${what}: ${w.deep.toFixed(2)} m deep at ${w.where}, back after ${w.back.toFixed(0)} s`); }; let shoved = 0, stood = 0;
+    try {
+      for (const way of ['in', 'out']) for (let at = -12; at <= 6; at += 1.5) for (const v of [-25, -21, -17, -13, -9, 9, 13, 17, 21, 25]) { const { A, T } = one(way, at); A.sx = v; shoved++; judge(`${way}, shoved at ${v} m/s ${at} m from the gate`, home(T, A, way, dt)); }
+      for (const way of ['in', 'out']) for (let x = -16; x <= 16; x += 4) for (const z of [119, 123, 126.5, 130, 133.5, 137, 141]) for (let h = 0; h < 6; h += Math.PI / 3) {
+        const { A, T } = one(way, 0); if (!boxFree(x, z, h, A.hull, zoneWallHash(), [], .1) || boxGap({ x, z, h, hull: A.hull }, { x: GATE.x, z: GATE.z - 3, h: 0, hull: { hl: .3, hw: .3 } }) < .1) continue;
+        Object.assign(A, { x, z, h, v: 0 }); A.trip!.off = true; stood++; judge(`${way}, off the road at ${x}, ${z}, nose to ${Math.round(h * 57.3)}°`, home(T, A, way, dt));
+      }
+    } finally { setWallZone([]); }
+    expect(shoved).toBe(260); expect(stood).toBeGreaterThan(500); expect(bad).toEqual([]);
+  }, 60_000);
+  it('is not left there for good, between two posts or in a corner of the fence either', () => {
+    const dt = 1 / 60; for (const [way, x, z, deg] of [['in', -66.28, 30.34, 357], ['in', -71.7, 29.76, 358], ['in', -157.09, 23.14, 150], ['out', 157.79, -117.02, 32]] as const) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' }), T = new Traffic([A]); T['setOff'](A, 'spa', 1, 1); const L = A.trip!, q = L.line.pts, on = (i: number) => way === 'in' ? L.line.cum[i] > L.leave : L.line.cum[i] < L.join;
+      T['put'](A, L.line.cum[q.reduce((a, p, i) => (on(i) && (a < 0 || Math.hypot(p[0] - x, p[1] - z) < Math.hypot(q[a][0] - x, q[a][1] - z)) ? i : a), -1)]); Object.assign(A, { x, z, h: deg * Math.PI / 180, v: 0 }); L.off = true;
+      let t = 0; while (t < 40 && (L.off || A.v < 4)) { T.step(dt, null); t += dt; } expect(t, `${way}, from ${x}, ${z}`).toBeLessThan(20);
+    }
+  });
   it('shoves another one that it slides into, and does not slide through it', () => { for (const seed of [1, 2, 3]) { const w = rammed(seed, 14, true); expect(w.deep).toBeLessThan(.15); expect(w.moved).toBeGreaterThan(1); expect(w.back).toBeLessThan(28); } }, 60_000);
 });
 describe('a rival', () => {
@@ -164,7 +254,7 @@ describe('a rival', () => {
     }
   });
   it('too fast to stop for one who does so further on, or on its way round them already, it goes round them with its eyes open, and only then is it the traffic\'s again', () => {
-    for (const [seed, stage, far] of [[4, 5, 14], [4, 5, 40], [12, 3, 14]]) { const w = chase(seed, stage, { far, pace: 1, lat: () => 1.5, stays: true }, true); expect([w.end, w.me, w.deep], `seed ${seed}, ${far} m before it at the start`).toEqual(['won', 0, 0]); expect(w.past).toBeLessThan(10); }
+    for (const [seed, stage, far] of [[4, 5, 14], [4, 5, 40], [12, 3, 14]]) { const w = chase(seed, stage, { far, pace: 1, lat: () => 1.5, stays: true }, true); expect([w.end, w.me, w.deep], `seed ${seed}, ${far} m before it at the start`).toEqual(['won', 0, 0]); expect(w.past).toBeLessThan(10); expect(w.kept, 'the player waits for nothing of that').toBeLessThan(2.3); }
   });
   it('slows down after an outrun like somebody at a wheel, and moves into its lane where nobody is beside it', () => {
     const dt = 1 / 120, road = roadRoute(LOOP), put = (A: AI, T: Traffic, s: number, lat: number) => { const p = routePoint(road, s); Object.assign(A, { x: p.x - p.tz * lat, z: p.z + p.tx * lat, h: Math.atan2(p.tx, p.tz) }); T.onward(A); };

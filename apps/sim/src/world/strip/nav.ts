@@ -36,6 +36,8 @@ export const GATE = { x: GX, z: GZ, in: [GX + 3.6, GZ] as Pt, out: [GX - 3.6, GZ
 /** Straight in, straight out: the way over the apron begins and ends this far inside the gate, or it would cut across the other lane right in it. */
 const WELL_IN = GZ - 10;
 
+/** the lamps stand in a row along the fence, 3 m inside it, north and south */
+const LAMPS = [-150, -100, -50, 0, 50, 100, 150];
 /** what stands on the apron, as capsules: ax, az, bx, bz, radius (public/strip/hub.glb and scene/world/rentalLot.ts; nav.test.ts holds this list to the model) */
 export type Solid = readonly [number, number, number, number, number];
 const post = (x: number, z: number, r = .25): Solid => [x, z, x, z, r];
@@ -45,7 +47,7 @@ const byBay = (f: number, r: number): Pt => [bay.x + fx * f - fz * r, bay.z + fz
 export const SOLIDS: readonly Solid[] = [
   [APRON.minX + 6, 39, APRON.minX + 6, 121, 4.5], post(APRON.minX + 4, 40, .3), post(APRON.minX + 4, 20, .3), // the garages and their sign's legs
   ...Object.values(HUB.portals).map(p => post(p[0], p[1] - 12)), // each portal's sign post
-  ...[-150, -100, -50, 0, 50, 100, 150].flatMap(x => [post(x, APRON.minZ + 3), post(x, APRON.maxZ - 3)]), // the lamps
+  ...LAMPS.flatMap(x => [post(x, APRON.minZ + 3), post(x, APRON.maxZ - 3)]), // the lamps
   ...[[3.8, 2.8], [3.8, -2.8], [-3.8, 2.8], [-3.8, -2.8]].map(([f, r]) => post(...byBay(f, r))), post(kiosk.x, kiosk.z, 2.7), // the canopy's posts, the booth
 ];
 const RINGS: readonly Pt[] = Object.values(HUB.portals);
@@ -77,14 +79,15 @@ export function clearRun(a: Pt, b: Pt): boolean {
   return true;
 }
 
-// ---- the apron's junctions: four round each portal, before and behind the rental bay and at its corners, round the booth, inside the gate
+// ---- the apron's junctions: four round each portal, before and behind the rental bay and at its corners, round the booth, inside the gate and at the fence's end beside it, and on either side of the lamps along that fence
 type Net = { at: Pt[]; to: { k: number; w: number }[][] };
 let net: Net | undefined;
 function junctions(): Net {
   const R = RING_M + 2, at: Pt[] = [];
   for (const [x, z] of RINGS) at.push([x - R, z - R], [x + R, z - R], [x - R, z + R], [x + R, z + R]);
   at.push(byBay(9, 0), byBay(-9, 0), byBay(6.5, 5), byBay(6.5, -5), byBay(-6.5, 5), byBay(-6.5, -5)); for (const [i, j] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) at.push([kiosk.x + i, kiosk.z + j]);
-  at.push(GATE.in, GATE.out, [GATE.in[0], WELL_IN], [GATE.out[0], WELL_IN]);
+  at.push(GATE.in, GATE.out, [GATE.in[0], WELL_IN], [GATE.out[0], WELL_IN], [GATE.out[0] - 1.9, GZ - 2]);
+  for (const x of LAMPS) for (const i of [x - 7, x + 7]) if (x && i > LAMPS[0]) at.push([i, GZ - 6]);
   const to: Net['to'] = at.map(() => []);
   for (let i = 0; i < at.length; i++) for (let k = i + 1; k < at.length; k++) if (clearRun(at[i], at[k])) { const w = Math.hypot(at[i][0] - at[k][0], at[i][1] - at[k][1]); to[i].push({ k, w }); to[k].push({ k: i, w }); }
   return { at, to };
@@ -92,7 +95,8 @@ function junctions(): Net {
 /** The way over the apron: straight when it is clear, else the shortest by the junctions. */
 export function across(a: Pt, b: Pt): Pt[] {
   if (clearRun(a, b)) return [a, b];
-  const N = net ??= junctions(), n = N.at.length, dist = N.at.map(p => clearRun(a, p) ? Math.hypot(p[0] - a[0], p[1] - a[1]) : Infinity), prev = new Array<number>(n).fill(-1), done = new Array<boolean>(n).fill(false);
+  const N = net ??= junctions(), n = N.at.length, off = N.at.map(p => Math.hypot(p[0] - a[0], p[1] - a[1])), dist = off.map((d, i) => clearRun(a, N.at[i]) ? d : Infinity), prev = new Array<number>(n).fill(-1), done = new Array<boolean>(n).fill(false);
+  if (dist.every(d => d === Infinity)) { const k = off.indexOf(Math.min(...off)); dist[k] = off[k]; } // from a corner none of them is seen from: to the nearest all the same, and on from there, not straight through everything
   let end = -1, best = Infinity;
   for (;;) {
     let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < best && (u < 0 || dist[i] < dist[u])) u = i;
@@ -110,7 +114,7 @@ export function planRoute(from: Pt, to: Pt): Pt[] {
   const a = onApron(from[0], from[1]), b = onApron(to[0], to[1]), mouth = !a && Math.abs(from[0] - GX) < 8 && from[1] >= GZ && from[1] < GATE.road[1];
   const p = a && b ? across(from, to)
     : b ? [from, ...(mouth ? [] : shortestPath(from, GATE.road)), GATE.in, ...across([GATE.in[0], WELL_IN], to)]
-    : a ? [...(from[1] < WELL_IN ? across(from, [GATE.out[0], WELL_IN]) : [from]), GATE.out, ...shortestPath(GATE.road, to), to]
+    : a ? [...across(from, from[1] < WELL_IN || from[0] > GATE.in[0] - CLEAR_M ? [GATE.out[0], WELL_IN] : GATE.out), GATE.out, ...shortestPath(GATE.road, to), to] // (from nearer than that straight out, but not across the lane of those who come in)
     : [from, ...shortestPath(from, to), to];
   return p.filter((q, i) => !i || i === p.length - 1 || Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) > .5).map((q): Pt => [q[0], q[1]]);
 }

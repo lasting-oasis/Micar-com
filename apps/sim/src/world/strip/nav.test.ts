@@ -70,6 +70,15 @@ describe('the way to a portal', () => {
     expect(bad).toEqual([]);
     expect(planRoute([GATE.out[0], GATE.z - 4], road[0])[1]).toEqual(GATE.out); // from right before the gate: out, not back in first
   });
+  it('out from right inside the north fence, where the lamps stand in a row: clear of them and of the fence, without a tour of the apron, and from beyond the lane of those who come in it goes over well inside', () => {
+    const bad: unknown[] = []; let n = 0;
+    for (let x = -146; x <= 157; x += 3) for (let z = 120; z <= 129; z++) { // (further west no car gets out between the garages, the lamp and the fence)
+      const a: Pt = [x, z], own = gaps([a, a]); if (own.wall < 1 || own.solid < 1) continue; n++; // no car can stand there
+      const way = planRoute(a, [x < 0 ? 300 : -300, 0]), p = way.slice(0, way.findIndex(q => far(q, GATE.out) < .01) + 1), g = gaps(p), i = p.findIndex(q => q[0] <= 0), over = x > 2 ? GATE.z - (p[i - 1][1] + (p[i][1] - p[i - 1][1]) * p[i - 1][0] / (p[i - 1][0] - p[i][0])) : 99;
+      if (p.length < 2 || g.wall < Math.min(CLEAR_M, own.wall) - .02 || g.solid < Math.min(CLEAR_M, own.solid) - .02 || plen(p) > far(a, GATE.out) + 25 || over < 5) bad.push([a, g, +over.toFixed(1), p]);
+    }
+    expect(n).toBeGreaterThan(900); expect(bad).toEqual([]);
+  });
   it('a straight line on the open apron, a bend round what is in the way', () => {
     expect(across([60, 60], [90, 100]).length).toBe(2);
     const round = across([0, 10], [0, -90]); expect(round.length).toBeGreaterThan(2); // Silverstone's ring is on the straight line

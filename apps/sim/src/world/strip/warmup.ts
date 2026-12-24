@@ -1,7 +1,7 @@
 /* Two things to do on a first drive (pure, metres). The warm-up, on the empty side of the apron: away at full gas and up a
    gear, stop in a box, off again, left and right between cones, back to the ring. Then a first lap: out of the gate, once
    round the loop and in again. Neither costs or pays anything, and the server hears nothing of them. Nothing in them can be
-   failed or get stuck: a missed gate is counted and passed over, a car past the box backs up into it or goes on without, and
+   failed or get stuck: a missed gate is counted and passed over (nobody has to turn back for it, but whoever does has it), a car past the box backs up into it or goes on without, and
    whoever is back at the ring has done it, whatever they left out, or, if they never got as far as the brakes, may begin again. */
 import { HUB, type Pt } from './district';
 import { GATE, NEAR_M, segDist } from './nav';
@@ -23,29 +23,32 @@ export type WarmStage = 'launch' | 'brake' | 'slalom' | 'home' | 'done';
 /** what just happened: at the braking line, past the box, stopped in it, through (or past) the last gate, home (again: before any of it was done, so it is over without a result); or a cone went down */
 export type WarmNote = 'brake' | 'over' | 'slalom' | 'home' | 'done' | 'again' | 'cone';
 export type Run = { t: number; cones: number; missed: number; line: Pt[] };
-export type Warmup = { stage: WarmStage; t: number; gate: number; missed: number; down: Set<number>; over: boolean; line: Pt[]; z: number;
+export type Warmup = { stage: WarmStage; t: number; /** the next pair; those before it that were not driven through, and those that were */ gate: number; missed: number; through: Set<number>; down: Set<number>; over: boolean; line: Pt[]; z: number;
   /** the car has been out of the ring */
   out: boolean };
 type Car = { x: number; z: number; h: number; u: number };
 
-export const startWarmup = (): Warmup => ({ stage: 'launch', t: 0, gate: 0, missed: 0, down: new Set(), over: false, line: [[START.x, START.z]], z: START.z, out: false });
-/** The pair whose line the car's middle has just gone over on its way back to the ring, however wide of it; -1: none of those left. Not a car that rolls back with its nose the other way: the first pair's line runs through the box. */
-const passed = (w: Warmup, V: Car, was: number): number => { if (Math.cos(V.h) < 0) for (let k = GATES.length - 1; k >= w.gate; k--) if (was > GATES[k][1] && V.z <= GATES[k][1]) return k; return -1; };
+export const startWarmup = (): Warmup => ({ stage: 'launch', t: 0, gate: 0, missed: 0, through: new Set(), down: new Set(), over: false, line: [[START.x, START.z]], z: START.z, out: false });
+/** halfway from the box to the pairs: whoever is further east may still be on the way round to them */
+const SIDE = -107;
+/** The pair whose line the car's middle has just gone over on its way back to the ring, however wide of it on that side; -1: none. Not a car that rolls back with its nose the other way. */
+const passed = (V: Car, was: number): number => { if (Math.cos(V.h) < 0 && V.x < SIDE) for (let k = GATES.length - 1; k >= 0; k--) if (was > GATES[k][1] && V.z <= GATES[k][1]) return k; return -1; };
 /** One step. The clock runs from the first metre. */
 export function stepWarmup(w: Warmup, V: Car, dt: number): WarmNote | null {
   if (w.stage === 'done') return null; const was = w.z; w.z = V.z; let note: WarmNote | null = null;
   if (w.t > 0 || Math.hypot(V.x - START.x, V.z - START.z) > .3) w.t += dt;
   if (w.t > w.line.length * WARM.STEP_S) w.line.push([V.x, V.z]);
   const n = w.down.size; CONES.forEach((c, i) => { if (!w.down.has(i) && segDist(c[0], c[1], V.x - Math.sin(V.h) * 1.25, V.z - Math.cos(V.h) * 1.25, V.x + Math.sin(V.h) * 1.25, V.z + Math.cos(V.h) * 1.25) < CONE_M) w.down.add(i); }); if (w.down.size > n) note = 'cone';
-  const lat = Math.abs(V.x - BOX.x), on = V.z - BOX.z, home = Math.hypot(V.x - START.x, V.z - START.z), k = w.stage === 'brake' || w.stage === 'slalom' ? passed(w, V, was) : -1, wide = k >= 0 && Math.abs(V.x - GATES[k][0]) > WIDE / 2; w.out ||= home > NEAR_M;
-  if (home < WARM.HOME && (w.out || w.stage !== 'launch')) { note = w.stage === 'launch' ? 'again' : 'done'; w.missed += GATES.length - w.gate; w.gate = GATES.length; w.stage = 'done'; } // whatever is left was left out
+  const lat = Math.abs(V.x - BOX.x), on = V.z - BOX.z, home = Math.hypot(V.x - START.x, V.z - START.z), k = w.stage === 'launch' ? -1 : passed(V, was), wide = k >= 0 && Math.abs(V.x - GATES[k][0]) > WIDE / 2; w.out ||= home > NEAR_M; if (k >= 0 && !wide) w.through.add(k);
+  if (home < WARM.HOME && (w.out || w.stage !== 'launch')) { note = w.stage === 'launch' ? 'again' : 'done'; w.gate = GATES.length; w.stage = 'done'; } // whatever is left was left out
   else if (w.stage === 'launch') { if (V.z - START.z >= WARM.LINE) { w.stage = 'brake'; note = 'brake'; } }
-  else if (k >= 0 && (w.stage === 'slalom' || !wide)) { // those between the last one and this are missed; and whoever drives through a pair without having stopped in the box has gone on without that
-    w.missed += k - w.gate + (wide ? 1 : 0); w.gate = k + 1; if (w.gate === GATES.length) { w.stage = 'home'; note = 'home'; } else if (w.stage === 'brake') { w.stage = 'slalom'; note = 'slalom'; }
+  else if (k >= w.gate && (w.stage === 'slalom' || !wide)) { // whoever drives through a pair without having stopped in the box has gone on without that
+    w.gate = k + 1; if (w.gate === GATES.length) { w.stage = 'home'; note = 'home'; } else if (w.stage === 'brake') { w.stage = 'slalom'; note = 'slalom'; }
   } else if (w.stage === 'brake') {
     if (Math.abs(V.u) < .5 && lat < BOX.w / 2 && Math.abs(on) < BOX.l / 2) { w.stage = 'slalom'; note = 'slalom'; }
     else if (!w.over && (on > BOX.l / 2 + .5 || lat > BOX.w)) { w.over = true; note = 'over'; } else if (on < BOX.l / 2 && lat < BOX.w) w.over = false;
   }
+  if (k >= 0 || w.stage === 'done') w.missed = GATES.filter((_, i) => i < w.gate && !w.through.has(i)).length;
   return note;
 }
 /** round from the box to the first gate; and from the last one home */

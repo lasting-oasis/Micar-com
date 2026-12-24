@@ -44,6 +44,8 @@ export class StripSim {
   readonly traffic = new Traffic(this.ais);
   readonly runner: EventRunner;
   outrun: Outrun | null = null;
+  /** Outruns that are over for the player, whose rival still has somebody in its way: it slows down, but it needs its eyes until they are out of it, for the traffic could not stop it from such a speed. The player is free meanwhile, also for the next one. */
+  private readonly over: Outrun[] = [];
   /** the event whose results were reported */
   reported: ActiveEvent | null = null;
   private acc = 0;
@@ -80,9 +82,9 @@ export class StripSim {
     // the hub's traffic stays parked on a circuit (back in the hub it is scattered anew)
     if (!hub) { if (!(a && a.type === 'drag')) for (const A of this.ais) if (A.kind !== 'racer' && !A.parked) { A.hold = true; parkAI(A); } }
     else {
-      const O = this.outrun, lent = O?.A ?? null;
-      if (lent) { lent.cool = Math.max(0, lent.cool - dt); look(O!.eyes, lent, O!.route, o.entered() ? PV : null, this.ais, dt); stepAI(lent, dt); for (const B of this.ais) if (B !== lent && B.kind !== 'racer' && touch(lent, B, 2.1)) { this.pair[0] = lent; this.pair[1] = B; separateAIs(this.pair); } }
-      this.traffic.step(dt, o.entered() ? { x: PV.x, z: PV.z, h: PV.h, vx: PV.vx, vz: PV.vz, hull: PV.P.hull } : null, lent);
+      const own = this.outrun ? [...this.over, this.outrun] : this.over; if (this.outrun) this.outrun.A.cool = Math.max(0, this.outrun.A.cool - dt);
+      for (const { A, eyes, route } of own) { look(eyes, A, route, o.entered() ? PV : null, this.ais, dt); stepAI(A, dt); for (const B of this.ais) if (B !== A && B.kind !== 'racer' && touch(A, B, 2.1)) { this.pair[0] = A; this.pair[1] = B; separateAIs(this.pair); } }
+      this.traffic.step(dt, o.entered() ? { x: PV.x, z: PV.z, h: PV.h, vx: PV.vx, vz: PV.vz, hull: PV.P.hull } : null, ...own.map(O => O.A));
       if (!a && o.entered()) this.nearMiss(PV, dt);
     }
     run.update(dt, behind);
@@ -90,8 +92,9 @@ export class StripSim {
     if (this.outrun) {
       const O = this.outrun, r = updateOutrun(O, PV, dt, o.fx);
       if (r === 'won' || r === 'lost') o.onOutrun?.(r === 'won', O.A);
-      else if (r === 'done') { const A = O.A; if (A.v > 3 && A.s < O.route.len - 40 && busy(O.eyes, A)) A.vmax = Math.max(16, Math.min(A.vmax, A.v) - EASY * dt); else this.endOutrun(); } // (it slows down now; but as long as somebody is in its way it needs its eyes: the traffic could not stop it from such a speed)
+      else if (r === 'done') { this.over.push(O); O.A.cool = 20; this.outrun = null; o.onOutrunOver?.(); }
     }
+    for (let i = this.over.length; i--;) { const { A, eyes, route } = this.over[i]; if (A.v > 3 && A.s < route.len - 40 && busy(eyes, A)) A.vmax = Math.max(16, Math.min(A.vmax, A.v) - EASY * dt); else { this.over.splice(i, 1); this.handBack(A); } }
   }
 
   /** The standings froze: told once an event. */
@@ -111,6 +114,8 @@ export class StripSim {
   /** Time for the Strip where no car of the player's is stepping it (the rental lobby): the whole steps in `dt`, the rest kept for the next call. */
   run(dt: number): void { this.acc += dt; while (this.acc >= STEP - 1e-9) { this.acc -= STEP; this.tick(STEP, this.acc); } }
 
-  /** Drop the outrun, also in its wind-down: the rival gets its pace back and a rest, and drives on from where it is. */
-  endOutrun(): void { const o = this.outrun; if (!o) return; o.A.vmax = 16; o.A.acc = 6; o.A.brk = 8; o.A.cool = 20; o.A.pace = o.A.cap = undefined; this.traffic.onward(o.A); this.outrun = null; this.opts.onOutrunOver?.(); }
+  /** The rival of an outrun is one of the traffic again: it gets its pace back and a rest, and drives on from where it is. */
+  private handBack(A: AI): void { A.vmax = 16; A.acc = 6; A.brk = 8; A.cool = 20; A.pace = A.cap = undefined; this.traffic.onward(A); }
+  /** Drop the outrun, also in its wind-down, and whatever an earlier one has left behind. */
+  endOutrun(): void { for (const O of this.over.splice(0)) this.handBack(O.A); const o = this.outrun; if (!o) return; this.handBack(o.A); this.outrun = null; this.opts.onOutrunOver?.(); }
 }
