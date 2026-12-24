@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: rules, suites: cars records clock controls nitrous endings gates races routes ground cuts }
+          - { name: rules, suites: cars records clock controls nitrous endings gates races routes ground cuts walls }
           - { name: rivals, suites: rivals }
           - { name: traffic, suites: traffic }
     steps:
