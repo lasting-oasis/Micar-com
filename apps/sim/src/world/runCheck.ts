@@ -54,12 +54,14 @@ export class RunCheck {
     this.x = x; this.z = z; this.s = q; this.t = t;
   }
   /** Where on the race (x, z) is: near where the run was, and no further on than `reach`; else, a car put back on the
-   *  route, anywhere behind. Null: off the circuit, or further on than it can be. */
+   *  route, up to half a lap behind (more than that behind is less than that ahead: the far leg of a hairpin that was cut
+   *  across, where the run stands still until the car is back). Null: off the circuit, or further on than it can be. */
   private find(x: number, z: number, reach: number, now: number): number | null {
     const near = Math.min(400, reach + 10), q = routeProgress(this.route, x, z, this.s, near);
     if (q.d <= OFF_M) return q.s <= this.s + reach ? q.s : null;
+    if (!this.route.loop && this.s <= 0 && q.s <= .5) return 0; // on the grid of an open road, which begins at its start line
     if (now - this.lookedAt < BEHIND_MS) return null; this.lookedAt = now;
-    for (let back = this.s - near; back > this.s - this.route.len && back > -200; back -= 100) { const b = routeProgress(this.route, x, z, back, 50); if (b.d <= OFF_M) return b.s; }
+    for (let back = this.s - near; back > this.s - this.route.len / 2 && back > -200; back -= 100) { const b = routeProgress(this.route, x, z, back, 50); if (b.d <= OFF_M) return b.s; }
     return null;
   }
   /** No more poses will come (the racer says so, or the connection is gone): a run a moment from the line is home, at its

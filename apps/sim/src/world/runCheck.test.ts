@@ -72,6 +72,18 @@ describe("a run followed by its poses", () => {
     expect(c.s).toBeCloseTo(2008, 0);
     const at = drive(q, 'harbour_gp', 50, { skip: s => s > 1900 && s < 2100 }); expect(Math.abs(q.home! - at)).toBeLessThan(40); expect(q.whole(at)).toBe(false);
   });
+  it('one who runs straight on across it in the second lap is not taken for a car in the first: back through the checkpoint they are home like anybody', () => {
+    const r = routeFor('harbour_gp'), L = r.len, c = check('harbour_gp'), P = (s: number) => routePoint(r, s); drive(c, 'harbour_gp', 50, { to: L + 1935 }); let t = c.t;
+    for (let k = 0; k < 30; k++) { t += 66; c.pose(t, P(L + 2075).x, P(L + 2075).z, t + 40); } expect(c.s).toBeGreaterThan(L + 1900); // two seconds on the far leg, and back
+    for (let s = L + 1905; s < 2 * L + 5; s += 3.3) { t += 66; c.pose(t, P(s).x, P(s).z, t + 40); } expect(c.home).not.toBeNull(); expect(Math.abs(c.home! - t)).toBeLessThan(200);
+  });
+  it('on a sprint too the back of the grid is seen from the green on, though it stands before the start of the road', () => {
+    for (const id of ['lagoons_sprint', 'airfield_sprint', 'harbour_drift']) for (const back of [24, 40, 56]) {
+      const r = routeFor(id), c = check(id, -back), p = routePoint(r, 0); let t = GO; for (let d = back; d > 0; d -= Math.min(4, .3 + (back - d) * .08)) { t += 66; c.pose(t, p.x - p.tx * d, p.z - p.tz * d, t + 40); }
+      const t0 = t - GO, at = eventDistance(ev(id)) / 55 * 1000; for (let s = 0; s < eventDistance(ev(id)) + 5; s += 3.63) { t += 66; const q = routePoint(r, s); c.pose(t, q.x, q.z, t + 40); }
+      expect(c.whole(GO + t0 + at), `${id} from ${back} m back: longest silence ${c.gap} ms`).toBe(true);
+    }
+  });
   it('put back on the route, or turned round: it goes on from there, and has to drive it again', () => {
     const c = check('harbour_gp'), r = routeFor('harbour_gp'); drive(c, 'harbour_gp', 50, { to: 1500 });
     const t = c.t, back = routePoint(r, 900); c.pose(t + 66, back.x, back.z, t + 106);
