@@ -10,7 +10,7 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 1 Bring the engine in | Done (from `claude/pensive-clarke-jvyvac` at ce70675, package only) |
 | 2 Model fixes: ABS, gearbox losses | Done |
 | 3 Figures | Done as far as the sources went |
-| 4 Same bits everywhere, CI | See the Physics workflow's latest run for Firefox and WebKit |
+| 4 Same bits everywhere, CI | Done: one hash in Node, Chromium, Firefox and WebKit, 6 to 9 µs a step (Physics workflow on 8b1eb7b) |
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
 
 The live game is on the old physics; nothing in `apps/` imports this package. `packages/engine/src/simulated.ts` came along because a
