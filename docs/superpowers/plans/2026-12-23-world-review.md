@@ -49,7 +49,7 @@
 **Files:** `src/world/vehicle.ts`, `vehicleRecords.ts`, `vehicleWords.ts`, `fit.ts`, `predict.ts`, `vehicles.json`, `contact.ts`, `hull.ts`, `hulls.json`, `surface.ts`, `strip/reset.ts`, `strip/zone.ts`, `scripts/build-vehicles.ts`, `scripts/build-hulls.ts`, `src/scene/world/gateway.ts`, `tools/tracks/surfaces.py`, `tools/tracks/walls.py`
 
 - [x] The Garage's figures come from driving the car (MW-14), 36 real cars fitted to their listed figures: `cd90ab1`
-- [x] Five researched cars, electric cars with a motor, parts that fit; and how the five drive with nothing fitted and with nothing known (MW-15, MW-16, MW-19): `b624164`, `1e7c7bd`, `7088d7f`
+- [x] Five researched cars, electric cars with a motor, parts that fit; and how the five drive with nothing fitted and with nothing known (MW-15, MW-16, MW-19): `b624164`, `1e7c7bd`, `7088d7f`; the panel and the Garage to the last digit: `aa3c42b`
 - [x] Paint that was bought shows on the road, better brakes always stop shorter, and the Garage and the drag strip count a quarter mile alike: `b59c140`, `5e2c828`, `97ea530`, `cbcd03a`, `1c18cec`, `e078f5d`
 - [x] Walls, cars, kerbs, grass and gravel (MW-20), and a place on the road for a car that is put back: `52868c0`
 - [x] A wall costs speed along it, no fold or end of one stands in a car's way, R at a crossing puts the car on the leg it came by, and a lot's gate does not shut on a car: `fa65992`, `9fbde74`
@@ -100,7 +100,7 @@
 - [x] Grids of 4, 8, 12 and 16 (MW-04), switched off until the owner raises the ceiling, and what sixteen cars cost, measured: `d2be1a2`, `30d2c97`
 - [x] The server follows a car through a hairpin in every lap, and from the back of a sprint's grid: `3ba4ab9`
 - [x] A connection that drops in a race, a sign-in that is lost with it, a page the phone put to sleep: `c39211b`, `0006e59`
-- [x] No honest finish is refused as impossible: the least time of a drag comes from the quickest car there is, and the lab drives them all against it: `e6d0d61`
+- [x] No honest finish is refused as impossible: the least time of a drag lies under what the quickest car could do at its very best, and the lab drives them all against it: `e6d0d61`, `72dad61`
 - [x] The start of a paid race is confirmed, a late result finds its race, and whose page it is is what the device says: `8f5646f`, `e09c501`
 - [x] An outrun that was won is paid once, also when the line went with it, and a page that comes back by itself leaves the account where its driver went on: `5d2ef82`
 
@@ -121,7 +121,7 @@ The branch also holds repairs of the dealer game that came with `main` (pull req
 
 ## What comes next
 
-Each of these is a piece of work of its own. Tasks 8, 9 and 12 wait for the owner: for leave to open the sites, for a go, and for a load test on the paid server.
+Each of these is a piece of work of its own. Task 9 has a branch of its own already. Task 12 waits for the owner: for a load test on the paid server.
 
 ### Task 8: The five cars' sources
 
@@ -130,32 +130,31 @@ Each of these is a piece of work of its own. Tasks 8, 9 and 12 wait for the owne
 The five records name a source for 143 of their 171 figures. The other 28 are what cars of that class have, or worked out from the rest, and say so. One source has been opened, the EPA's list of tested cars for the model year 2024, and has 24 of them: 15 that were there before, and 9 that come from it. The other 119 were read in the excerpts a web search shows: the session that wrote them could not reach the sites (makers, the agency's filings, a magazine's tests, forums, price lists).
 
 - [x] The EPA's list opened, 24 figures found in it, and the drag of the five put right against its coast-downs: `520319d`
-- [ ] Open each other page the record names; correct the figure where the page says something else, and raise that record's `version` with it
-- [ ] Put the day into the source's `opened` and the figure's name into `read`: the Garage counts it ("4 of 31 checked at the source so far" for the Mustang now), and `vehicleRecords.test.ts` holds the two together
-- [ ] `pnpm --filter @micar/sim vehicles`, then `pnpm --filter @micar/sim lab records`: the quarter mile must stay within 4%
+- [ ] The other pages, once, for the set of records that stays when the two branches are one (Task 9). The new physics has its own records of the same five cars among sixteen, and nobody has opened their pages either. For these here: correct the figure where the page says something else, raise that record's `version` with it, put the day into the source's `opened` and the figure's name into `read` (the Garage counts it, "4 of 31 checked at the source so far" for the Mustang now, and `vehicleRecords.test.ts` holds the two together), then `pnpm --filter @micar/sim vehicles` and `pnpm --filter @micar/sim lab records`: the quarter mile must stay within 4%
 
-### Task 9: The new physics core
+### Task 9: The new physics core, which has its own branch
 
-**Files:** `packages/physics/` (its build contract, `DESIGN.md`, and its first files are there: types, arithmetic, units and state; nothing uses them); its design is `docs/superpowers/specs/2026-11-11-physics-core-design.md`
+**It is being finished elsewhere and is not to be built here again.** The branch is `claude/practical-maxwell-b2p6hj`. It split off from this one at `8f5646f` on 24 December 2026, brought in the engine that had been built on `claude/pensive-clarke-jvyvac`, and at `61f72c6` everybody drives on it: the player's car, the rivals, the garage's figures and the dealer's lists. `?physics=classic` is the way back. 1,569 of its 1,690 cars by model year have their power, weight, gearing and drag from the EPA's lists. Its notes are `docs/superpowers/notes/physics-core-handoff.md` on that branch, its own test against real cars (`packages/physics/VALIDATION.md`) is not passed yet, and it is not merged. What came here after `8f5646f` is not there: the second review's cures for the rivals, the city, the ground and playing online, the screen on small phones, the gamepad at the door, and the least time of a drag.
 
-**It has been built.** The branch `claude/pensive-clarke-jvyvac` (last commit `ce70675`, 2026-11-25, not merged; GitHub's checks passed on it) has the core, its bench, real upgrade parts, sixteen researched cars, and the game driving and racing on it behind a switch that is off (`?physics=core`, or "Driving: New (beta)" in the Garage's options). It began from `07f1751`, so everything on this branch is new to it, and both changed `VanillaThreeScene.tsx`, `GarageMenu.tsx`, `garage.ts`, `options.ts`, `payout.ts`, `strip/events.ts`, `payout.test.ts`, `serverWiring.test.ts` and `.github/workflows/ci.yml` (a merge stops at all nine), and `package.json`, which merges by itself. Its own `packages/physics/VALIDATION.md` says that its test against real cars is not passed, mostly for want of figures that somebody has checked.
+**Where the two meet**, as looked at on 25 December:
 
-Where a researched car's test has a stop or a skidpad, today's car meets it, because it was fitted to it. For a car nobody has fitted that takes more than today's physics has: each wheel for itself, tyres that hold less for every kilo the more weight is on them, and a body that rolls. That is what the core is for.
+- *The merge.* Both have changed fifteen files. A merge stops in six of them, at 13 places: `VanillaThreeScene.tsx` and `strip/racer.ts` four each, `lab/field.ts` two, `strip/events.ts`, `strip/sim.ts` and `physicsPrint.test.ts` one each. Tried on a copy, `fea3d52` with `61f72c6`: both sides can be kept at every one of them, and then the types are clean and all 2,823 tests of the game pass, the rivals from here driving the cars from there. `SOURCE_PRINT` has to be set anew by hand.
+- *The least time of a drag.* On the core cars of 58 models with every part are quicker than the 16.1 s that the server there still takes for impossible on the half mile, and would be paid nothing. `e6d0d61` and `72dad61` cure it, and their numbers hold on the core: the best drives found over 845 cars and model years take 8.16 and 12.08 s, and the server refuses under 6.68 and 9.46. Alone round the circuits and along the roads the four quickest average 46.4 m/s at most, where the limit is 65. `lab endings` drives the old physics, though: it has to be given the core's cars, and its band (the nearest 5 to 10% over the least time) set again, as the nearest is 22% over it there.
+- *Thirteen cars have no model years there.* Its cars by year are made from `CAR_MODELS` in `carModels.ts`, which has 362 of the 375. The RAV4, Prius, Supra, Ranger, Mustang, Explorer, Accord, Pilot, Silverado, Colorado, Corvette, X5 and M4 are not in it and are the same car in every year: a Mustang of 1998 has the 480 hp of the 2024 one, and a Corvette of 2005 its engine behind the driver.
+- *What holds a car back.* The 16 of the 36 listed cars that have the EPA's coast-down there are 6% away from the figures here on average. The other 20 have none. At 70 mph the 13 of them that drive on the car table are 16% off on average, from 6% too much (Prius) to 31% too little (Tahoe). The Golf GTI, Mustang, RAV4, Tacoma and Model 3, which drive on a record, are held back 8 to 19% too little beside the coast-downs of those very cars. The core takes such a figure (`roadLoadA`, `roadLoadB` and `roadLoadC` of a sheet), and the figures are here: `heldAt70` in `carSpecs.ts`, every row in `lab/coastDowns.tsv`, and `coast` in `vehicleRecords.ts`.
 
-- [ ] The owner says go
-- [ ] That branch brought up to date on top of this one, still behind its switch: one step of 1/120 s for both, one answer to which car a car is (`vehicle.ts` here, `world/core/model.ts` there), rivals that see (`strip/racer.ts` here, `world/core/opponents.ts` there), and the lab's suites run on both
-- [ ] One set of records for the five cars that both have researched: they agree on most figures, and each says of the rest where it was read
+- [ ] The owner says which of the two goes into the other, and which chat does it
+- [ ] The 13 places solved with both sides kept. Five of them are not mere lists of imports: in `strip/racer.ts` a rival keeps its eyes from here and gets its car from there (`ride.steer` of the bend less `ride.course`, `ride.most` wherever a share of the grip is reckoned, `ride.pedal`, `ride.step`), and its size is the drawn car's (`V.P.hull`) on either physics; in `strip/events.ts` and `lab/field.ts` the slipstream (`tow`) is worked out right after the cars are moved apart, also on the way to the results; in `VanillaThreeScene.tsx` a best time takes the driver's own physics into its stamp
+- [ ] The lab's suites and the browser's runs on both physics, `lab endings` with the core's cars
+- [ ] The thirteen cars given their model years, and the twenty the drag the EPA measured
+- [ ] One set of records for the five cars that both have researched, with its pages opened (Task 8)
 - [ ] Measured braking and skidpad figures for cars that nobody has fitted (MW-19's own check)
 
 ### Task 10: Figures of their own for the cars that have none
 
-298 cars with an engine drive as the typical car of their body. The EPA's yearly lists of tested cars (https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy, free to use) have about 240 of them under their own names in the years 2010 to 2026, each with its power, engine, gears, axle, weight class and what holds it back as it coasts. Most of the other 58 stand there under another name ("E 350" for an E-Class) or are older.
+**Done on the branch with the new physics** for most of the catalogue (`apps/sim/scripts/build_testcars.py` and `apps/sim/src/world/core/testcars.json` there), so the steps that stood here are gone. On the old physics 298 cars with an engine go on driving as the typical car of their body until that branch is merged.
 
-- [x] The drag of the 36 listed cars from the lists for 2017 to 2026, each held back at 70 mph as the middle one of those like it (`lab/coastDowns.tsv`): `55b41bf`
-- [ ] A script that reads the lists into one row for each model and year, with the test vehicle's number beside it. What misleads there: rows of the cold test (procedure 11) carry 10% more than the car's own, so take the highway test's (3); a power of 1 or 999 stands for none; a hybrid has its engine's power alone; some models have the make's name before their own; and a name can find the wrong car ("1 Series" only the electric one), so somebody looks at every match
-- [ ] The 36 given their gears, axles and weights from the lists too and held against their listed 0-60 and top speed, before any other car is changed: that is the check that this makes a car more like itself
-- [ ] The others built the same way, the panel saying where their figures come from; grip and brakes stay those of their class, which no list has
-- [ ] `lab cars`, `lab rivals --full`, and the prizes and stages looked at again: many of these cars will be quicker or slower than today
+- [x] The drag of the 36 listed cars from the EPA's lists for 2017 to 2026, each held back at 70 mph as the middle one of those like it (`lab/coastDowns.tsv`): `55b41bf`
 
 ### Task 11: People, phones and ears
 
