@@ -141,6 +141,25 @@ export function shiftCue(driver: Driver | null, manual: boolean): boolean {
 }
 
 /** The core's model of the car, its state, and the game's Vehicle it fills: the adapter between the two. */
+const KEPT = ['s', 'c', 'tel', 'mem', 'systems', 'lplaced', 'lx', 'lz', 'lh', 'lu', 'lv', 'lw', 'lgear', 'lrpm', 'lboost', 'lnos',
+  'reverse', 'revHold', 'want', 'wasManual', 'holding', 'backOff', 'lastThrottle', 'lastDrift'] as const;
+/** Data as JSON keeps it to the last digit: typed arrays as lists, what is no number by its name; the car's make (`model`) left out. */
+function plain(x: unknown): unknown {
+  if (typeof x === 'number') return Number.isFinite(x) ? x : String(x);
+  if (ArrayBuffer.isView(x)) return Array.from(x as unknown as ArrayLike<number>, plain);
+  if (Array.isArray(x)) return x.map(plain);
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'model').map(([k, v]) => [k, plain(v)]));
+  return x;
+}
+/** The same data back in what holds it now: objects and arrays stay the ones they are. */
+function refill(now: unknown, was: unknown): unknown {
+  if (now && typeof now === 'object' && was && typeof was === 'object') {
+    for (const k of Object.keys(was)) (now as Record<string, unknown>)[k] = refill((now as Record<string, unknown>)[k], (was as Record<string, unknown>)[k]);
+    return now;
+  }
+  return was === 'NaN' || was === 'Infinity' || was === '-Infinity' ? Number(was) : was;
+}
+
 export class CoreDriver extends Driver {
   /** This driver drives on the core (world/driver.ts's Driver drives on the old model). */
   readonly kind = 'core' as const;
@@ -242,6 +261,11 @@ export class CoreDriver extends Driver {
     this.writeBack(0);
     this.lplaced = V.placed;
   }
+
+  /** What its next step reads besides the game's Vehicle, as plain data: a recording starts a car from here again (lab/trace.ts). The car itself, its build and its aids are not in it. */
+  kept(): unknown { return plain(KEPT.map(k => this[k as keyof this])); }
+  /** A car as kept() told of it. The Vehicle it goes with is put back first, by whoever does this. */
+  keep(from: unknown): void { const now = KEPT.map(k => this[k as keyof this] as unknown), next = refill(now, from) as unknown[]; KEPT.forEach((k, i) => { (this as Record<string, unknown>)[k] = next[i]; }); }
 
   private stock(): VehicleModel { return coreModelFor(this.car, STOCK_CFG.perf, TUNE_DEF).model; }
 

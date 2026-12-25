@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { inGateway } from './scene/world/gateway';
 import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
-import { driverKind, keepCoreReady, makeDriver, physicsOf, ridesOf, shiftCue, tyresOf } from './world/core';
+import { corePending, driverKind, makeDriver, physicsOf, ridesOf, shiftCue, tyresOf } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -669,7 +669,7 @@ export function VanillaThreeScene() {
         // scene (world/strip/scene.ts) the car group is moved into.
         const W = WORLD_PER_M;
         let driver: Driver | null = null;
-        const stopCore = keepCoreReady(); // the new driving model is fetched only when it is chosen
+        let shownFrames = 0, getInto: string | null = null; // the car to get into once its physics are here (core/index.ts)
         let driveSpec: { key: string; spec: VehicleSpec } | null = null; // driveSpecFor gives a new copy each time: once per car
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
@@ -798,7 +798,7 @@ export function VanillaThreeScene() {
         const offOutbox = useGameStore.subscribe((s, was) => { if (s.playerId && s.playerId !== was.playerId) { entries.again(s.gameState?.players[s.playerId]?.accountId); outbox.send(); } });
         const otherTab = (e: StorageEvent) => { if (e.key === HELD_KEY) outbox.send(); }; // another tab of this account has a result it may have no connection for
         window.addEventListener('storage', otherTab);
-        const stopOutbox = () => { stopCore(); offOutbox(); window.removeEventListener('storage', otherTab); };
+        const stopOutbox = () => { offOutbox(); window.removeEventListener('storage', otherTab); };
         outbox.send();
         const socketEmit = (ev: string, payload: unknown) => { useGameStore.getState().socket?.emit(ev, payload); };
         /** A paid run begins: the server is told, by the name its result will have. With no connection it never hears of it (its clock
@@ -1060,6 +1060,7 @@ export function VanillaThreeScene() {
         const beginDriving = (carId: string): boolean => {
             const car = meNow()?.inventory.find(c => c.id === carId), mesh = carMeshes[carId];
             if (!car || !mesh || driver || aiDriveSequence[carId]) return false; // not a car out on a customer's test drive
+            if (corePending()) { if (!lobby) getInto = carId; return false; } // (a rental is asked for again every frame: driveRental)
             localDrivingCarId = carId;
             localFuel = car.fuel ?? 100; refuelRequestedIn = null;
             const b = buildOf(carId);
@@ -1424,7 +1425,7 @@ export function VanillaThreeScene() {
                 if (driver) return true;
                 let id = carId ?? null, best = Infinity;
                 if (!id) for (const c of meNow()?.inventory ?? []) { const m = carMeshes[c.id]; if (!m || aiDriveSequence[c.id]) continue; const d = m.position.distanceTo(avatar.position); if (d < best) { best = d; id = c.id; } }
-                return !!id && beginDriving(id);
+                return !lobby && !!id && beginDriving(id); // (in the lobby the rental is got into by the lobby itself: driveRental)
             },
             /** put the car being driven at (x, z) world units of the current district, facing rotY (a scene rotation.y) */
             place: (x: number, z: number, rotY = Math.PI): boolean => { if (!driver) return false; driver.place(x / W, z / W, rotY - Math.PI); chase.reset(driver.V); return true; },
@@ -1534,14 +1535,17 @@ export function VanillaThreeScene() {
             if (garageId) lastGarageCarId = garageId;
             // the Garage was left on another of your cars ("Your cars"): step out of this one and into that one
             const wantCar = useDriveUi.getState().driveCar;
-            if (wantCar) {
+            if (wantCar && !corePending()) {
                 useDriveUi.setState({ driveCar: null });
                 if (driver && localDrivingCarId !== wantCar && carMeshes[wantCar] && !aiDriveSequence[wantCar] && meNow()?.inventory.some(c => c.id === wantCar)) { endDriving(); beginDriving(wantCar); }
             }
+            // the cars' physics are fetched once the page stands, so that nobody waits longer for the counter, or as soon as a car needs them
+            if (++shownFrames === 30) corePending();
+            if (getInto && !corePending()) { const id = getInto; getInto = null; beginDriving(id); }
             const ahead = useDriveUi.getState().ahead;
             if (ahead) { useDriveUi.setState({ ahead: null }); void getStrip().preload(ahead); }
             const quick = useDriveUi.getState().quick;
-            if (quick) {
+            if (quick && !corePending()) {
                 useDriveUi.setState({ quick: null });
                 if (!driver && lastGarageCarId) beginDriving(lastGarageCarId);
                 if (driver) startEventById(quick, true);

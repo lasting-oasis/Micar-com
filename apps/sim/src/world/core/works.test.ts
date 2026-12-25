@@ -1,5 +1,5 @@
 import { runBench } from '@micar/physics';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { STOCK_CFG, TUNE_DEF, driveSpecFor, type CarCfg } from '../data';
 import { GarageModel, type GarageCtx } from '../garage';
 import { NO_INPUT, type PerfCfg, type Tune } from '../physics';
@@ -62,5 +62,8 @@ describe('the Garage with the new driving model', () => {
     for (let n = 0; n < 5000 && g.busy(); n++) g.predictor.pump(50); expect(g.stats().bars[0].txt).toMatch(/^\d+ mph$/); expect(g.slipRows().every(r => r.now !== '…')).toBe(true);
   });
   it('says what a shot of nitrous gives', () => { const { g, state } = garage(CARS[1], () => chosen(CARS[1])); state.cfg.perf = { ...STOCK, nos: 1 }; expect(g.stats().bars[4].txt).toBe('+50 hp'); });
-  it('is asked for only when the new model is chosen', () => { expect(worksOf(CARS[1], driveSpecFor(CARS[1]))).toBeNull(); });
+  it('is asked for unless the old model is', () => {
+    expect(worksOf(CARS[1], driveSpecFor(CARS[1]))).not.toBeNull();
+    vi.stubGlobal('location', { search: '?physics=classic' }); expect(worksOf(CARS[1], driveSpecFor(CARS[1]))).toBeNull(); vi.unstubAllGlobals();
+  });
 });

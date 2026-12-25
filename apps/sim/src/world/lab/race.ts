@@ -4,6 +4,7 @@ import { Driver, STEP, type DriveOpts } from '../driver';
 import { NO_INPUT, type Input, type VehicleSpec } from '../physics';
 import { CoreDriver } from '../core/driver';
 import type { CoreCar } from '../core/model';
+import type { AssistsMode } from '../core/switch';
 import { EVENTS, FLEET_SPECS, STOCK_CFG, TUNE_DEF, driveSpecFor, type CarCfg, type EventDef } from '../data';
 import type { Tune } from '../physics';
 import { seedWorld } from '../random';
@@ -14,7 +15,7 @@ import { StripSim } from '../strip/sim';
 import type { EventResults } from '../strip/events';
 import { routeVersion, type Route } from '../strip/routes';
 import { Pilot, type PilotOpts } from './pilot';
-import { Recorder, headerOf } from './trace';
+import { Recorder, headerOf, onCore, physicsHead } from './trace';
 
 export type WorldOpts = {
   seed?: number;
@@ -23,7 +24,7 @@ export type WorldOpts = {
   /** without an event: this circuit to drive on alone, from its start (its track must be loaded) */
   circuit?: string;
   /** this car on the new physics core instead of `car` on the old model (core/driver.ts) */
-  core?: CoreCar;
+  core?: CoreCar; /** its driving aids; default Standard */ aids?: AssistsMode;
   car?: VehicleSpec; cfg?: CarCfg; tune?: Tune; drift?: boolean;
   /** the career stage, 1 to 5 */
   stage?: number;
@@ -62,7 +63,7 @@ export class LabWorld {
     if (id && !track) throw new Error(`load the track of ${ev?.id ?? id} first`);
     this.zone = track ? { kind: 'track', track } : { kind: 'hub' }; setWallZone(zoneWalls(this.zone));
     const build = { cfg: o.cfg ?? STOCK_CFG, tune: o.tune ?? TUNE_DEF }, at = track ? { x: track.lobby.x + track.offset[0], z: track.lobby.z + track.offset[1], h: track.lobby.h } : HUB.spawn;
-    this.D = o.core ? new CoreDriver(o.core, driveSpecFor(o.core), build, at) : new Driver(o.car ?? FLEET_SPECS.ronin, build, at);
+    this.D = o.core ? new CoreDriver(o.core, driveSpecFor(o.core), build, at, { preset: o.aids ?? 'standard' }) : new Driver(o.car ?? FLEET_SPECS.ronin, build, at);
     const note = (text: string) => { this.notes.push({ tick: this.D.ticks, text }); this.rec?.note('race', text[0] === '~' ? 'sound' : 'says', 0, text.replace(/^~/, '')); };
     this.S = new StripSim(this.D.V, {
       fx: { banner: t => { if (t) note(t); }, sfx: n => { note('~' + n); }, spawnRacerMesh: () => ({}), disposeMesh() {}, placeCp() {}, mark: (kind, v, why) => { this.rec?.hold(kind === 'line'); this.rec?.note(kind === 'finish' ? 'me' : 'race', kind, v, why); }, stage: () => o.stage ?? 1, styleRating: () => 0 },
@@ -85,7 +86,7 @@ export class LabWorld {
   /** Record from here on (`test`: what the run is called). A race recorded from its start can be run again from the recording. */
   record(test: string, seconds?: number): Recorder {
     const o = this.o, a = this.S.runner.active, D = this.D;
-    this.rec = new Recorder(headerOf({ test, car: D.V.P.spec, perf: (o.cfg ?? STOCK_CFG).perf, tune: o.tune ?? TUNE_DEF, drift: !!o.drift, stage: o.stage ?? 1, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: o.seed ?? 1, ...(a ? { grid: a.slot, round: a.round, ...(a.falseStart ? { falseStart: true } : {}), ...(a.close ? { close: true } : {}) } : {}) }), D.V, seconds);
+    this.rec = new Recorder(headerOf({ ...physicsHead(D), test, car: D.V.P.spec, perf: (o.cfg ?? STOCK_CFG).perf, tune: o.tune ?? TUNE_DEF, drift: !!o.drift, stage: o.stage ?? 1, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: o.seed ?? 1, ...(a ? { grid: a.slot, round: a.round, ...(a.falseStart ? { falseStart: true } : {}), ...(a.close ? { close: true } : {}) } : {}) }), D.V, seconds, onCore(D));
     this.rec.at(this.zone.kind === 'track' ? this.zone.track.id : null); this.rec.hold(a?.state === 'count'); return D.trace = this.rec;
   }
   /** The test driver at the wheel, on the event's route or on a line of its own. */

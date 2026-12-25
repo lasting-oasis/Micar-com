@@ -87,6 +87,9 @@ export function collide(a: VehicleState, ka: Hull, b: VehicleState, kb: Hull): n
   return j;
 }
 
+/** What the tow asks of a car: where it is, which way it points and how fast it goes. A car somebody else drives has no more to give. */
+export type Wake = Pick<VehicleState, 'x' | 'y' | 'hx' | 'hy' | 'u'>;
+
 /** How far behind, m, the tow has fallen to nothing. */
 export const DRAFT_LENGTH = 40;
 
@@ -94,7 +97,7 @@ export const DRAFT_LENGTH = 40;
  * How deep a car is in the tow of the one ahead, 0 to 1: full on its bumper, none DRAFT_LENGTH behind it, beside it or
  * going another way. The game sets the follower's s.draft to the largest of these over the cars ahead, each step.
  */
-export function draftBehind(s: VehicleState, ks: Hull, lead: VehicleState, kl: Hull): number {
+export function draftBehind(s: Wake, ks: Hull, lead: Wake, kl: Hull): number {
   const dx = lead.x - s.x, dy = lead.y - s.y;
   const along = dx * lead.hx + dy * lead.hy - (ks.halfLength + kl.halfLength), across = Math.abs(dy * lead.hx - dx * lead.hy);
   const same = s.hx * lead.hx + s.hy * lead.hy;

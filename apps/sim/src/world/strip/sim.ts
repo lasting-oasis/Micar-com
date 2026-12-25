@@ -88,6 +88,7 @@ export class StripSim {
       if (!a && o.entered()) this.nearMiss(PV, dt);
     }
     run.update(dt, behind);
+    if (o.entered()) o.rides?.()?.wake(this.ais);
     this.report();
     if (this.outrun) {
       const O = this.outrun, r = updateOutrun(O, PV, dt, o.fx);

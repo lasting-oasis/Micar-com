@@ -4,6 +4,7 @@ import { Driver } from '../driver';
 import { field, grid, H, until, type Seat } from '../lab/field';
 import { LabWorld } from '../lab/race';
 import { makeVehicle, NO_INPUT, startVehicle } from '../physics';
+import { makeAI, type AI } from '../strip/ai';
 import { sample, spot } from '../strip/course';
 import { TRACKS } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
@@ -50,6 +51,18 @@ describe('the rivals on the physics core', () => {
     const me = carOf(camry), a = me.rides.rival(1), b = me.rides.rival(1); const V = [me.V, a.V, b.V]; V.forEach((v, i) => { startVehicle(v, i === 2 ? 5 : 0, i * 12, 0); });
     for (const d of [a, b]) d.step(d.V, NO_INPUT, H); me.subStep(NO_INPUT, false, false); for (const v of V) { v.u = 40; v.vz = 40; } for (const d of [a, b]) d.step(d.V, NO_INPUT, H); me.subStep(NO_INPUT, false, false);
     me.rides.tow(); expect(me.s.draft).toBeGreaterThan(.5); expect((a as unknown as { d: CoreDriver }).d.s.draft).toBe(0); me.rides.start(); expect(me.s.draft).toBe(0);
+  });
+  it('the player is towed by whoever is ahead: a person online, the traffic, an outrun\'s rival; not by a parked car, one coming the other way, or a rival counted twice', () => {
+    const me = carOf(camry); startVehicle(me.V, 0, 0, 0); me.subStep(NO_INPUT, false, false); me.V.u = me.V.vz = 40; me.subStep(NO_INPUT, false, false);
+    const tow = (o: Partial<AI> & { remote?: boolean }): number => { me.rides.wake([makeAI({ z: 9, v: 38, ...o })]); return me.s.draft; };
+    for (const kind of ['traffic', 'rival'] as const) expect(tow({ kind }), kind).toBeGreaterThan(.5);
+    expect(tow({ kind: 'racer', remote: true })).toBeGreaterThan(.5); expect(tow({ kind: 'racer' })).toBe(0);
+    expect(tow({ parked: true })).toBe(0); expect(tow({ h: Math.PI })).toBe(0); expect(tow({ x: 6 })).toBe(0); expect(tow({ z: -9 })).toBe(0); expect(tow({ v: 0 })).toBe(0);
+    tow({}); me.rides.wake([]); expect(me.s.draft).toBe(0); // it has turned off: the tow goes with it
+  });
+  it('the Strip passes them on in every step', () => {
+    const w = new LabWorld({ event: 'royal_gp', seed: 7, stage: 3, core: camry }), seen: number[] = [], D = (w as unknown as { D: CoreDriver }).D, was = D.rides.wake.bind(D.rides); D.rides.wake = all => { seen.push(all.length); was(all); };
+    w.S.tick(H); expect(seen).toHaveLength(1); expect(seen[0]).toBeGreaterThan(0);
   });
 });
 

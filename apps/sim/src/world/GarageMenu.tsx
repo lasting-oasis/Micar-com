@@ -82,7 +82,7 @@ function Garage({ onQuickRace }: { onQuickRace?: (eventId: string) => void }) {
       best: () => { const r = rec(), s = st(); return r ? quickBests(withDevice(r, runsOf(s.playerId ? s.gameState?.players[s.playerId] : null))) : {}; },
       // the options are saved (world/options.ts) and read by the driving: transmission, units, camera, sound
       getOpt: (k) => getOption(k),
-      setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); if (k === 'physics' && coreChosen()) void loadCore().then(() => bump()); },
+      setOpt: (k, v) => { setOption(k, v); if (k === 'models') setCarModels(getOptions().models); },
       lang: () => live.current.lang,
     });
     model.current.predictor = new Predictor();

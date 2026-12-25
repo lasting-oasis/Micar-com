@@ -35,7 +35,7 @@ jobs:
           BASE=http://localhost:3123/ node e2e/strip.smoke.mjs || status=$?
           # the engine sound model, rendered through the built audio worklet
           BASE=http://localhost:3123/ node e2e/sound.smoke.mjs || status=$?
-          # the starter car on the new physics core (?physics=core)
+          # the starter car on the physics core, and on the old model with ?physics=classic
           BASE=http://localhost:3123/ node e2e/core.smoke.mjs || status=$?
           # a challenge race: one link, two browsers, the same quarter mile at the same moment
           BASE=http://localhost:3123/ node e2e/challenge.smoke.mjs || status=$?

@@ -2,10 +2,10 @@
 // (production build) started with SMOKE=1 as for strip.smoke.mjs (a new player is given a starter car):
 //   pnpm --filter @micar/sim build && SMOKE=1 NODE_ENV=production PORT=3123 pnpm --filter @micar/sim start &
 //   BASE=http://localhost:3123/ pnpm --filter @micar/sim exec node e2e/core.smoke.mjs
-// The game is opened with ?physics=core: the starter car is driven forward for a few seconds and then turned left,
+// The game is opened as anybody opens it: the starter car is driven forward for a few seconds and then turned left,
 // and the test checks the car moved and turned, the HUD's speed and rev needle moved with it (read off the HUD
-// canvas as it draws), the car panel's speed changed, and the console stayed clean. Then the same address without the
-// switch gets the old model. Exits 1 on any failed assertion or page error. Software GL (swiftshader), so it runs
+// canvas as it draws), the car panel's speed changed, and the console stayed clean. Then ?physics=classic
+// gets the old model. Exits 1 on any failed assertion or page error. Software GL (swiftshader), so it runs
 // headless; the game is slow there (a few frames a second, each at most 0.1 s of driving), so it drives on a clock
 // long enough for that.
 import { chromium } from 'playwright';
@@ -57,8 +57,8 @@ async function open(browser, query, name) {
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let code = 0;
 try {
-  // 1. ?physics=core: the starter car is on the core
-  const p = await open(browser, '?physics=core', 'CoreBot');
+  // 1. the starter car is on the core, with nothing asked for
+  const p = await open(browser, '', 'CoreBot');
   const M = (fn, arg) => p.evaluate(fn, arg);
   const pose = () => M(() => window.__micar.pose());
   const hud = () => M(() => ({ ...window.__hud, panel: document.querySelector('[data-car-panel] .font-mono')?.textContent ?? null }));
@@ -123,10 +123,10 @@ try {
   ok(errs.length === 0, 'no console errors in the Garage');
   await p.close();
 
-  // 3. the same address without the switch drives the old model
-  const q = await open(browser, '', 'ClassicBot');
+  // 3. the way back to the old model
+  const q = await open(browser, '?physics=classic', 'ClassicBot');
   const k = await q.evaluate(() => window.__micar.pose());
-  ok(k.driving && k.physics === 'classic', `without ?physics=core the car is on the old model (physics: ${k.physics})`);
+  ok(k.driving && k.physics === 'classic', `with ?physics=classic the car is on the old model (physics: ${k.physics})`);
   await q.close();
 
   ok(errs.length === 0, 'no page errors');

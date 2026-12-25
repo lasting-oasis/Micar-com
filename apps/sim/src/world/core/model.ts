@@ -171,6 +171,11 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
   return out;
 }
 
+/** The car's engine in words ("2.5L I4", as catalogVoices.json and carSpecs.ts have it), of its own model year when its figures are. */
+export function engineWordsOf(car: CoreCar): string {
+  const real = realName(car); return (coreSheetFor(car).source === 'register' ? engineOf(real.make, real.model, car.year)?.engine : undefined) ?? panelSpecOf(car).engine;
+}
+
 const PERF_KEYS = ['engine', 'ecu', 'turbo', 'trans', 'susp', 'nos', 'tires', 'brakes', 'weight'] as const;
 const TUNE_KEYS = ['turbo', 'nitrous', 'aero', 'bias', 'ride', 'stiff', 'steer', 'gears'] as const;
 

@@ -1229,8 +1229,8 @@ a blank sheet is driven as petrol).
 > `docs/superpowers/notes/physics-core-handoff.md` are right. New modules since this contract: `surfaces.ts`, `ride.ts`, `wear.ts`, `contact.ts`;
 > each says what it does at its head.
 
-The old model stays the default. `?physics=core`, or "Driving: New (beta)" in the Garage's Options, picks the core for
-the session. With the switch off not one line of the old path changes behaviour.
+The core is what everybody drives on (`switch.ts` `STANDARD`, 2026-12-25). `?physics=classic` is the way back to the old model for a
+session, kept for a short while and offered nowhere in the game; on it not one line of the old path changes behaviour.
 
 The old `Vehicle` object stays the one everything reads and writes (walls, the race runner, the HUD, the sound, the
 camera all hold it). The adapter is a `Driver` with the same surface whose step is:
@@ -1257,18 +1257,18 @@ cylinders), then the nearest horsepower, then the newest, then by id. Today twel
 Camry, RAV4, Tacoma, Mustang, Civic, Odyssey, Corvette, and by their game names the Wrangler, GT-R, 911, Model 3
 and Golf GTI.
 
-**The Garage** with the switch on shows the core's own bench for the car as built (`garageBench.ts`): the bars are
+**The Garage** shows the core's own bench for the car as built (`garageBench.ts`): the bars are
 `benchFigures` (top speed, 0-60 with rollout, the 300 ft skidpad, 60-0, the nitrous shot and bottle), the header the
 peak power and the car's mass as driven, the dyno the core engine's own full-throttle table (`wot`, full boost)
 from idle to redline, and beside them the build's class letter (section 12). A build is measured once (two bench
 runs, stock and built: up to a couple of seconds) and kept; the runs are made in a worker, or on a timer where the
-page has none, so the panel draws at once and says it is measuring until they are back. With the switch off the
+page has none, so the panel draws at once and says it is measuring until they are back. On `?physics=classic` the
 panel is the old model's. The Garage's sliders reach the same on every car, as they always have: `resolveModel`
 applies `build.setup` as given, and holding a setup to what the fitted parts allow is for whoever builds the setup
 (the Garage offers its sliders on any car; `legacyBuild` maps them). With race fuel fitted (`fuel-1`, the ECU's
 third tier) the adapter draws 1.3 times the fuel from the tank for the same throttle (section 11's cost).
 
-**Class** is shown where the world shows one, the Garage, and the world's computer racers with the switch on drive
+**Class** is shown where the world shows one, the Garage, and the world's computer racers drive
 the player's own car (section 14), so a field is of the player's class by construction; a challenge room lends
 every racer the same rental.
 
@@ -1277,7 +1277,7 @@ impossible. Each floor is the fastest legal build's run on that event less 10% (
 `apps/sim/scripts/build-floors.ts` into `floors.json` (`core/floorRuns.ts` says what each run is): every car a
 player can drive, every part at its top tier, the sliders at the settings that make it quickest; on the core a drag
 is the bench's launch with the nitrous armed, a lap the limit lap on the widest line inside the walls with the
-nitrous all the way; and because the old model is still the default and the server cannot tell which a run was
+nitrous all the way; and because the old model can still be asked for and the server cannot tell which a run was
 driven on, each car is bounded on the old model too, the fastest of all setting the run. The margin is for what no
 run holds (a better launch or shift point, a gap in the walls, a slow frame, a physics change since the table was
 made; `floors.test.ts` calls the table stale at 3%). The Mountain Half Mile's floor is 12.4 s, under the 13.8 s of
@@ -1327,5 +1327,5 @@ pedal set the launch revs; at the green it lets go.
   tyres' slip.
   Skill 0.80 to 0.98 of the envelope, a reaction time and a precision, all seeded. No speed change by the gap to
   anyone: close races come from matching cars by class.
-- In the game an opponent is a core car with a pilot when the switch is on. Its lap falls inside its skill band of
+- In the game an opponent is a core car with a pilot. Its lap falls inside its skill band of
   its own car's limit lap and never beats it.

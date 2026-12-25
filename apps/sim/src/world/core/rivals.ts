@@ -4,9 +4,11 @@
 // know about such a car, and steps it. A rival gets no help the player cannot have: the Standard aids, and nothing that
 // depends on how far away the player is. Everybody on the core tows whoever is right behind (physics contact.ts).
 import { G, RHO_AIR, draftBehind } from '@micar/physics';
-import type { Hull } from '@micar/physics';
+import type { Hull, Wake } from '@micar/physics';
 import type { DriveState } from '../driver';
 import { clamp, NO_INPUT, type Input, type Vehicle } from '../physics';
+import type { AI } from '../strip/ai';
+import type { Racer } from '../strip/events';
 import { limitsOf, seatedGrip, type Ride, type Rides } from '../strip/racer';
 import { CoreDriver } from './driver';
 import { coreModelFor, withPower } from './model';
@@ -48,6 +50,7 @@ class CoreRide implements Ride {
 /** The cars of one player's rivals: that player's own car, as they built it, on the core. */
 export class CoreRides implements Rides {
   private readonly out: CoreRide[] = [];
+  private readonly seen: Wake = { x: 0, y: 0, hx: 1, hy: 0, u: 0 };
   constructor(private readonly me: CoreDriver) {}
   private ride(state: DriveState, k: number): CoreRide {
     const { me } = this, car = coreModelFor(me.car, state.cfg.perf, state.tune), core = { ...car, model: withPower(car.model, k) }; // the stage's rule for the power (strip/racer.ts rivalParams, events.ts drag)
@@ -68,6 +71,18 @@ export class CoreRides implements Rides {
     const all = [this.me, ...this.out.map(r => r.d)];
     for (const a of all) { let most = 0; for (const b of all) if (b !== a) most = Math.max(most, draftBehind(a.s, hullOf(a), b.s, hullOf(b))); a.s.draft = most; }
   }
+  /** The rivals of a race are met as the cars they are; the others only as what is seen of them: a person's car as it was drawn, the traffic. */
+  wake(all: readonly AI[]): void {
+    const { me, seen } = this, mine = hullOf(me); let most = 0;
+    for (const r of this.out) most = Math.max(most, draftBehind(me.s, mine, r.d.s, hullOf(r.d)));
+    for (const A of all) {
+      if (A.parked || (A.kind === 'racer' && !(A as Partial<Racer>).remote)) continue;
+      seen.x = A.z; seen.y = A.x; seen.hx = Math.cos(A.h); seen.hy = Math.sin(A.h); seen.u = A.v;
+      most = Math.max(most, draftBehind(me.s, mine, seen, boxOf(A.hull)));
+    }
+    me.s.draft = most;
+  }
 }
 const hulls = new WeakMap<object, Hull>();
-function hullOf(d: CoreDriver): Hull { const h = d.V.P.hull; let k = hulls.get(h); if (!k) hulls.set(h, k = { halfLength: h.hl, halfWidth: h.hw, ahead: 0 }); return k; }
+const hullOf = (d: CoreDriver): Hull => boxOf(d.V.P.hull);
+function boxOf(h: { hl: number; hw: number }): Hull { let k = hulls.get(h); if (!k) hulls.set(h, k = { halfLength: h.hl, halfWidth: h.hw, ahead: 0 }); return k; }

@@ -4,9 +4,11 @@
    car, its set-up and the controls in it: nothing about who drove, no messages and no account. */
 import { STEP, type DriveTrace } from '../driver';
 import { copyState, type Input, type PerfCfg, type Tune, type Vehicle, type VehicleSpec } from '../physics';
+import type { CoreCar } from '../core/model';
+import { corePhysics, type AssistsMode } from '../core/switch';
 import { PHYSICS } from '../rules';
 
-export const TRACE_VERSION = 1;
+export const TRACE_VERSION = 2; // 2: cars on the physics core, and whose tow the car was in
 export type TraceHeader = {
   /** what the run is called: a lab test's name, or 'drive' */
   test: string;
@@ -21,12 +23,14 @@ export type TraceHeader = {
   /** other people in the race: such a run cannot be made again from its seed */
   people: number;
   car: VehicleSpec; perf: PerfCfg; tune: Tune;
+  /** the car on the physics core (core/driver.ts), and its driving aids; none: `car` on the old model */
+  core?: CoreCar; aids?: AssistsMode;
   drift: boolean; manual: boolean;
   device: 'lab' | 'keyboard' | 'gamepad' | 'touch';
 };
 
 /** The columns of a step. The controls come twice: as asked for, and as the step had them (the race's say, a dry tank). */
-export const COLUMNS = ['tick', 'rawFwd', 'rawBack', 'rawSteer', 'rawKeys', 'fwd', 'back', 'steer', 'keys', 'x', 'z', 'h', 'u', 'v', 'w', 'rpm', 'gear', 'shift', 'thr', 'brk', 'force', 'boost', 'bov', 'nos', 'hit'] as const;
+export const COLUMNS = ['tick', 'rawFwd', 'rawBack', 'rawSteer', 'rawKeys', 'fwd', 'back', 'steer', 'keys', 'x', 'z', 'h', 'u', 'v', 'w', 'rpm', 'gear', 'shift', 'thr', 'brk', 'force', 'boost', 'bov', 'nos', 'hit', 'draft'] as const;
 export type Column = typeof COLUMNS[number];
 const N = COLUMNS.length;
 /** the on-off controls, in one number (bit i: KEYS[i]); after them, in the controls as asked for, the drift assist as it was for the step, and whether the tank was dry */
@@ -48,7 +52,7 @@ export type TraceEvent = { seq: number; tick: number; who: string; kind: string;
 export type TraceFrame = { real: number; steps: number; lost: number; fov?: number; audio?: number; sounds?: number };
 /** Up to ten seconds of it: a new one begins then, when the car is put somewhere, and when the race lets it go. `from`: the whole car just before the block's first step, to start a replay from; `held`: the race held it on the grid;
  *  `track`: the circuit it was driven on, whose walls and ground a replay needs (none: the event's, else the hub). */
-export type Block = { held?: boolean; track?: string; from: Omit<Vehicle, 'P'>; n: number; steps: Float64Array | number[]; events: TraceEvent[]; frames: TraceFrame[] };
+export type Block = { held?: boolean; track?: string; from: Omit<Vehicle, 'P'>; /** and what a car on the core has besides (CoreDriver.kept) */ core?: unknown; n: number; steps: Float64Array | number[]; events: TraceEvent[]; frames: TraceFrame[] };
 export type Trace = { v: typeof TRACE_VERSION; header: TraceHeader; /** the blocks given up to keep to the size */ dropped: number; blocks: Block[] };
 
 export const BLOCK_STEPS = Math.round(10 / STEP);
@@ -57,32 +61,38 @@ const MAX_EVENTS = 2000, MAX_FRAMES = 4000, MAX_BLOCKS = 200;
 
 const snapshot = (V: Vehicle): Omit<Vehicle, 'P'> => { const { P: _P, ...s } = V; return copyState(s); };
 
+/** A car on the core as a recording sees it: by its shape, so that nothing of the core comes with the lab's part of the page. */
+type OnCore = { kind: 'core'; car: CoreCar; preset: AssistsMode; s: { draft: number }; kept(): unknown };
+export const onCore = (D: object): OnCore | null => (D as Partial<OnCore>).kind === 'core' ? D as OnCore : null;
+/** What a recording's header says of the physics a driver is on. */
+export const physicsHead = (D: object): Partial<TraceHeader> => { const c = onCore(D); return c ? { physics: corePhysics(c.preset), core: c.car, aids: c.preset } : {}; };
+
 export class Recorder implements DriveTrace {
   private blocks: Block[] = [];
   private dropped = 0;
   private seq = 0;
   private tick = 0;
-  private raw: [number, number, number, number] = [0, 0, 0, 0];
+  private raw: [number, number, number, number, number] = [0, 0, 0, 0, 0];
   private kept = 0;
   private held = false;
   private where: string | undefined;
 
   /** `seconds`: at least this much of the end of the drive is kept */
-  constructor(readonly header: TraceHeader, private readonly V: Vehicle, private readonly seconds = 120) {}
+  constructor(readonly header: TraceHeader, private readonly V: Vehicle, private readonly seconds = 120, private readonly core: OnCore | null = null) {}
 
   private block(): Block {
     let b = this.blocks[this.blocks.length - 1];
     if (!b || b.n >= BLOCK_STEPS || b.from.placed !== this.V.placed || !!b.held !== this.held || b.track !== this.where) {
       if (b) { b.steps = b.steps.slice(0, b.n * N); this.kept += b.n; } // a short block keeps no empty room
-      b = { ...(this.held ? { held: true } : {}), ...(this.where ? { track: this.where } : {}), from: snapshot(this.V), n: 0, steps: new Float64Array(BLOCK_STEPS * N), events: [], frames: [] }; this.blocks.push(b);
+      b = { ...(this.held ? { held: true } : {}), ...(this.where ? { track: this.where } : {}), from: snapshot(this.V), ...(this.core ? { core: this.core.kept() } : {}), n: 0, steps: new Float64Array(BLOCK_STEPS * N), events: [], frames: [] }; this.blocks.push(b);
       while (this.blocks.length > 1 && (this.kept - this.blocks[0].n >= this.seconds / STEP || this.blocks.length > MAX_BLOCKS)) { this.kept -= this.blocks.shift()!.n; this.dropped++; }
     }
     return b;
   }
-  asked(raw: Input, drift: boolean, dry: boolean): void { this.block(); const r = this.raw; r[0] = raw.fwd; r[1] = raw.back; r[2] = raw.steer; r[3] = keysOf(raw) | (drift ? DRIFT : 0) | (dry ? DRY : 0); }
+  asked(raw: Input, drift: boolean, dry: boolean): void { this.block(); const r = this.raw; r[0] = raw.fwd; r[1] = raw.back; r[2] = raw.steer; r[3] = keysOf(raw) | (drift ? DRIFT : 0) | (dry ? DRY : 0); r[4] = this.core?.s.draft ?? 0; }
   step(tick: number, I: Input, V: Vehicle, impact: number): void {
     const b = this.blocks[this.blocks.length - 1], r = this.raw; this.tick = tick;
-    (b.steps as Float64Array).set([tick, r[0], r[1], r[2], r[3], I.fwd, I.back, I.steer, keysOf(I), V.x, V.z, V.h, V.u, V.v, V.w, V.rpm, V.gear, V.shift, V.thr, V.brk, V.Fdrive, V.boost, V.bov, V.nos, impact], b.n++ * N);
+    (b.steps as Float64Array).set([tick, r[0], r[1], r[2], r[3], I.fwd, I.back, I.steer, keysOf(I), V.x, V.z, V.h, V.u, V.v, V.w, V.rpm, V.gear, V.shift, V.thr, V.brk, V.Fdrive, V.boost, V.bov, V.nos, impact, r[4]], b.n++ * N);
   }
   event(kind: string, v: number): void { this.note('me', kind, v); }
   /** something the race did on the step just run, or its driver between that and the next */

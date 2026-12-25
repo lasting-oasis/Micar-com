@@ -32,8 +32,8 @@ const SPEC = {
   falseStart: flag(false),
   // rivals ease off when far ahead of you and push when far behind (MW-17)
   closeRacing: flag(true),
-  // the driving model (core/switch.ts) and, on the new one, how much the car helps
-  physics: one<'classic' | 'core'>('classic', 'core'), assists: one<'casual' | 'standard' | 'pure'>('standard', 'casual', 'pure'),
+  // how much the car helps
+  assists: one<'casual' | 'standard' | 'pure'>('standard', 'casual', 'pure'),
   // the best run's ghost in a race on your own (MW-27)
   ghost: flag(true),
 };

@@ -56,7 +56,7 @@ export type Ride = {
   /** one physics step; `held`: standing on the line */ step(V: Vehicle, I: Input, dt: number, held?: boolean): void;
 };
 /** Where rivals' cars come from when the player's own is not on the old model. `k`: their power, as a share of the player's. */
-export type Rides = { /** a new race: the last one's cars are gone */ start(): void; rival(k: number): Ride; drag(k: number): Ride; stage(r: Ride): void; /** after every step: who runs in whose tow */ tow(): void };
+export type Rides = { /** a new race: the last one's cars are gone */ start(): void; rival(k: number): Ride; drag(k: number): Ride; stage(r: Ride): void; /** after every step: who runs in whose tow */ tow(): void; /** the player's own tow, everybody on the road counted: people, traffic, an outrun's rival */ wake(all: readonly AI[]): void };
 const oldRide = (P: Params): Ride => ({ kind: 'classic', V: makeVehicle(P), limits: limitsOf(P), most: ({ P }, v) => P.mu * G9 + P.mu * P.downK / P.mass * v * v, course: () => 0, steer: (V, bend, loose) => steerFor(V.P, V, bend, loose), pedal: seatedGrip, step: (V, I, dt) => stepVehicle(V, I, dt, false) });
 
 /** One rival: the figures everybody else reads (A), the car under them (V), and what its driver has in mind. */

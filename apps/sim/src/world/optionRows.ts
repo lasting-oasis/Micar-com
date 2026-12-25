@@ -17,7 +17,6 @@ export const ROWS: readonly Row[] = [
   { id: 'falseStart', group: 'drive', k: 'falseStart', vals: [false, true], lab: ['opt.no', 'opt.yes'], note: true },
   { id: 'closeRacing', group: 'drive', k: 'closeRacing', vals: [true, false], lab: ['opt.yes', 'opt.no'], note: true },
   { id: 'ghost', group: 'drive', k: 'ghost', vals: [true, false], lab: ['opt.yes', 'opt.no'], note: true },
-  { id: 'physics', group: 'drive', k: 'physics', vals: ['classic', 'core'], lab: ['opt.physics.0', 'opt.physics.1'], note: true },
   { id: 'assists', group: 'drive', k: 'assists', vals: ['casual', 'standard', 'pure'], lab: ['opt.assists.0', 'opt.assists.1', 'opt.assists.2'], note: true },
   { id: 'units', group: 'drive', k: 'units', vals: ['kmh', 'mph'], lab: ['opt.units.0', 'opt.units.1'] },
   { id: 'cam', group: 'drive', k: 'cam', vals: [0, 1, 2], lab: ['opt.cam.0', 'opt.cam.1', 'opt.cam.2'] },
