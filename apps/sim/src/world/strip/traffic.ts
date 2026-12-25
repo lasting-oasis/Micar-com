@@ -46,10 +46,10 @@ const OWN: readonly number[] = [HULL, -HULL], ends = (H?: Hull): readonly number
 const wider = (H?: Hull): number => (H ? Math.max(0, H.hw - HULL_BOX.hw) : 0);
 /** At one of these places the bodies themselves are closer than `air` m: their corners stick out of the circles by a hand's breadth or two, which counts beside a car that is left standing. */
 const brush = (at: P[], hull: Hull, M: Mover, air: number): boolean => { const B = { x: M.x, z: M.z, h: M.h, hull: M.hull ?? HULL_BOX }; return at.some(p => boxGap({ ...p, hull }, B) < air); };
-/** a place on a way round something; `nose`: where the car points while it swings over there, however short that is */
-type Step = P & { nose?: number };
+/** a place on a way round something; `nose`: where the car points while it swings over there, however short that is; `set`: how it stands where, just before, the swing ended or began to turn back */
+type Step = P & { nose?: number; set?: P };
 /** A car's poses on one step of a way, from `w` to `p`: turned the way it goes there, and as much less at the one and more at the other as its line bends meanwhile (in a bend it has not turned so far yet at the one, and further at the other); and swung over. */
-const poses = (w: Step, p: Step): P[] => { const h = Math.atan2(p.x - w.x, p.z - w.z), turn = Math.sin(p.h - w.h) / 2, mid = { x: (w.x + p.x) / 2, z: (w.z + p.z) / 2, h }; return [{ ...w, h: h - turn }, mid, { ...p, h: h + turn }, ...(p.nose === undefined ? [] : [{ ...mid, h: p.nose }])]; };
+const poses = (w: Step, p: Step): P[] => { const h = Math.atan2(p.x - w.x, p.z - w.z), turn = Math.sin(p.h - w.h) / 2, mid = { x: (w.x + p.x) / 2, z: (w.z + p.z) / 2, h }; return [{ ...w, h: h - turn }, mid, { ...p, h: h + turn }, ...(p.nose === undefined ? [] : [{ ...mid, h: p.nose }]), ...(p.set ? [p.set] : [])]; };
 /** back from an outrun: how hard a rival slows down for its own speed (m/s²), how gently it moves over into its lane (m a metre), and how far on nobody may join that lane meanwhile (m) */
 export const EASY = 3; const OVER = .15, JOINS = 60;
 /** further than this from its line (m; more than any way round takes it) a car that somebody rams is off the road; and how long it stands there before it takes any way out there is, s */
@@ -320,6 +320,7 @@ export class Traffic {
       const beyond = b * GRID + 6, look = Math.min((W.length - 1) * GRID, Math.max(22 + A.v * 3, a < 0 || a * GRID > reach ? 0 : beyond + 24));
       // claims that count for this car: not of one it follows or one that follows it on the same way
       const loose = T.loose > 0, theirWays = claims.filter((Q, k): Q is P[] => !loose && k !== i && !!Q && !W.some(w => same(w, cars[k])) && !Q.some(q => same(q, A))), crosses = (them: P[][]) => (w: P): boolean => them.some(Q => Q.some(q => near(q, w, 2.8))), crossed = crosses(theirWays);
+      const against = (w: P): boolean => claims.some((Q, k) => !loose && k !== i && !!Q && Q.some(q => near(q, w, 2.8) && Math.cos(q.h - w.h) < -.5)); // (somebody on my way only where it crosses theirs, and who has claimed the road I would go round something on: they come towards me there)
       let vT = tops[i], first = Infinity, parked = Infinity, slow = false, left = null as Left | null, by = null as AI | null;
       // what is ahead on my way: as fast as still stops behind it. `left`: the first of it is something left standing
       const front = (o: P, v: number, M: Mover | null, B: AI | null): void => {
@@ -357,7 +358,7 @@ export class Traffic {
         T.plan = .6;
         if (left && (!T.side || T.wait > 2)) {
           // free: no claim crosses it, nor the way of somebody fast, or who comes the other way, nor the way anyone else needs to stop on; and nobody going my way stands on it, nor another one of those who are not the traffic's
-          this.goRound(A, left, movers, a >= 0 ? beyond : 12, Q => !Q.some(crossed) && !movers.some((M, k) => goesFirst(M, A, left!.M) || (speed[k] < 1 ? M !== left!.M && Q.some((q, j) => touch(j ? { ...q, h: Math.atan2(q.x - Q[j - 1].x, q.z - Q[j - 1].z) } : q, M, NEAR + .1 + wider(M.hull), ends(M.hull)) || (near(q, M, 7) && brush(poses(Q[j - 1] ?? A, q), A.hull, M, .2))) : (fine[k] > 1 || Math.cos(M.h - A.h) < 0) && theirs[k].some(c => Q.some(q => near(c, q, 3.2))))) && !cars.some((B, k) => {
+          this.goRound(A, left, movers, a >= 0 ? beyond : 12, Q => !Q.some(q => crossed(q) || against(q)) && !movers.some((M, k) => goesFirst(M, A, left!.M) || (speed[k] < 1 ? M !== left!.M && Q.some((q, j) => touch(j ? { ...q, h: Math.atan2(q.x - Q[j - 1].x, q.z - Q[j - 1].z) } : q, M, NEAR + .1 + wider(M.hull), ends(M.hull)) || (near(q, M, 7) && brush(poses(Q[j - 1] ?? A, q), A.hull, M, .2))) : (fine[k] > 1 || Math.cos(M.h - A.h) < 0) && theirs[k].some(c => Q.some(q => near(c, q, 3.2))))) && !cars.some((B, k) => {
             if (k === i || B === left!.B || Math.hypot(B.x - A.x, B.z - A.z) > 110) return false;
             if (Q.some(q => same(q, B))) return !loose && B.v < 1;
             if (a && B.v < .5 && B.trip!.wait > Math.max(12, T.wait) && B.trip!.wait < 30 && ranks[k] === 3 && Math.abs(B.x - GATE.x) < 16 && Q.some(inBox)) return !loose; // it has stood at the junction long enough: its turn, before I claim my way through there from afar
@@ -395,11 +396,11 @@ export class Traffic {
       }
       return !w || near >= berth + .5 || !brush(poses(w, p), A.hull, M, AIR);
     };
-    /** Where one of its corners, that stick out of the circles above, would touch what stands on the apron, on a way like this up to `end`: turned as `move` turns it at `v` m/s. (Again its line only once, and at each quarter of a metre only what it could reach there.) */
-    const spare = Math.min(AIR, airAt(A, A.hull)) - .01, posts = about(A, 100), track: { q: Run; bend: number; by: number[] }[] = [], grazes = (off: (s: number) => number, end: number, v: number): number => {
-      const lag = 1 - Math.exp(-5 * .25 / v); let was = T.lat, slip = 0; if (posts.length) for (let i = 0, s = A.s; s <= end; i++, s += .25) {
+    /** Where one of its corners, that stick out of the circles above, would touch the one it goes round or what stands on the apron, on a way like this up to `end`: turned as `move` turns it at `v` m/s. (Again its line only once, and at each quarter of a metre only what it could reach there.) */
+    const it = { x: M.x, z: M.z, h: M.h, hull: M.hull ?? HULL_BOX }, close = Math.min(AIR, boxGap(A, it)) - .01, spare = Math.min(AIR, airAt(A, A.hull)) - .01, posts = about(A, 100), track: { q: Run; bend: number; by: number[] }[] = [], grazes = (off: (s: number) => number, end: number, v: number): number => {
+      const lag = 1 - Math.exp(-5 * .25 / v); let was = T.lat, slip = 0; for (let i = 0, s = A.s; s <= end; i++, s += .25) {
         const { q, bend, by } = track[i] ??= { q: run(T.line, s), bend: wide(T.line, s, 1) - 1, by: about(run(T.line, s), 13, posts) }, o = off(s); slip += ((o !== was ? Math.atan2(o - was, .25 * Math.max(.1, 1 + o * bend)) : 0) - slip) * lag; was = o;
-        if (by.length) { const p = right(q, o); p.h -= slip; if (airAt(p, A.hull, by) <= spare) return s; }
+        const here = Math.abs(q.x - M.x) < 16 && Math.abs(q.z - M.z) < 16; if (by.length || here) { const p = right(q, o); p.h -= slip; if ((by.length && airAt(p, A.hull, by) <= spare) || (here && boxGap({ ...p, hull: A.hull }, it) <= close)) return s; }
       } return Infinity;
     };
     for (const over of [0, VERGE]) for (const late of LATER) {
@@ -409,7 +410,8 @@ export class Traffic {
         next: for (const past of T.wait < 2 ? PAST : SOON) {
           const till = there + past, W: Step[] = []; let end = till + Math.abs(o) / SWING[0] + 2, was = T.lat; while (end < T.line.len && inBox(spot(T.line, end))) end += STEP; // not only halfway through the junction
           for (let s = A.s + 1, i = 0; s < end; s += 1.5, i++) {
-            const off = beam(T, A.s, s, o, at, till, k), p: Step = right(line[i] ??= run(T.line, s), off), w = W[W.length - 1]; if (off !== was) p.nose = p.h - Math.atan(Math.sign(off - was) * (s <= till ? k : SWING[0])); was = off; W.push(p);
+            const off = beam(T, A.s, s, o, at, till, k), p: Step = right(line[i] ??= run(T.line, s), off), w = W[W.length - 1]; if (off !== was) p.nose = p.h - Math.atan(Math.sign(off - was) * (s <= till ? k : SWING[0])); was = off;
+            for (const e of [Math.max(A.s, at) + Math.abs(o - T.lat) / k, till, till + Math.abs(o) / SWING[0]]) if (e > s - 1.5 && e <= s) p.set = spot(T.line, e, beam(T, A.s, e, o, at, till, k)); W.push(p);
             if (!fits(p, w, s, off)) { if (s <= till) continue side; continue next; } // (what is in its way out there is so however far on it comes back)
           }
           const shut = at > A.s + reach || !free(W); if (shut && at >= hold) continue; // (not its turn, and no sooner than another one)

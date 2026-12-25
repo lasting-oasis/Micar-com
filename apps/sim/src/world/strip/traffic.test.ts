@@ -85,6 +85,15 @@ describe('the traffic together', () => {
     }
     expect(bad).toEqual([]);
   }, 30_000);
+  it('and one that goes out does not begin its way round the player while another turns in from the loop over its own way, who has claimed that road', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const [x, z, deg, hull] of [[-1.63, 146.2, 137, HULLS.pickup], [-2.5, 145, 60, HULL_BOX]] as const) for (let into = -6; into <= 10; into += 2) for (const back of [8, 20]) {
+      seedWorld(3); const [A, B] = [0, 1].map(() => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), T = new Traffic([A, B]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull }; T['setOff'](A, 'spa', 1, 1); T['setOff'](B, 'suzuka', 1, 1); const L = A.trip!;
+      T['put'](A, L.line.cum[L.line.pts.findIndex(p => p[1] > 130 && Math.abs(p[0]) < 6)] - back); A.v = 6; T['put'](B, B.trip!.leave + into); B.v = 5;
+      let t = 0, near = 99; for (; t < 40 && ((A.trip === L && A.z < 156 && Math.abs(A.x) < 12) || B.z > 124); t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, B), boxGap(A, V), boxGap(B, V)); }
+      if (t > 25 || near < .05) bad.push(`the player at ${x}, ${z}; one ${back} m before the gate, the other ${into} m into the turn: ${t.toFixed(0)} s, ${near.toFixed(2)} m; they are at ${A.x.toFixed(1)}, ${A.z.toFixed(1)} and ${B.x.toFixed(1)}, ${B.z.toFixed(1)}`);
+    }
+    expect(bad).toEqual([]);
+  }, 30_000);
   it('nor do two who come in side by side wait for each other, one of them back from round something: the one in front goes on, the other comes in behind it', () => {
     const bad: string[] = [], dt = 1 / 60; for (const side of [-2.8, -3.4]) for (const ahead of [.5, 1, 1.5, 2, 3]) for (const v of [0, 1, 2]) {
       seedWorld(3); const [A, B] = [0, 1].map(() => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), T = new Traffic([A, B]); T['setOff'](A, 'spa', 1, 1); T['setOff'](B, 'suzuka', 1, 1);
@@ -115,6 +124,13 @@ describe('the traffic together', () => {
     }
     expect(bad).toEqual([]);
   });
+  it('and on the inside of the turn off the loop, where a long car\'s tail swings out furthest', () => {
+    const bad: string[] = [], dt = 1 / 60; let least = 99, round = 0; for (const [x, z, deg, hull] of [[-2, 162.5, 215, HULL_BOX], [-2.42, 162.83, 215, HULL_BOX], [-3.5, 163.5, 215, HULLS.pickup]] as const) for (const style of STYLES) for (const d of [16, 26, 50]) {
+      seedWorld(3); const A = makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic', ...bodyOf(style) }), T = new Traffic([A]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull }; T['setOff'](A, 'spa', 1, 1); T['put'](A, A.trip!.leave - d); A.v = 5;
+      let near = 99, t = 0; for (; t < 30 && A.z > 126; t += dt) { T.step(dt, V); near = Math.min(near, boxGap(A, V)); } round += T.stats.rounds; least = Math.min(least, near); if (near < .2 || t >= 30) bad.push(`a ${style} from ${d} m past one at ${x}, ${z}: ${near.toFixed(2)} m, after ${t.toFixed(0)} s`);
+    }
+    expect(bad).toEqual([]); expect(round).toBeGreaterThan(20); expect(least).toBeLessThan(.5); // (it is as narrow as that)
+  }, 30_000);
   it('finds its way out past a truck askew on the junction, or a pickup askew before it, whatever its own size and wherever it stands', () => {
     const bad: string[] = [], dt = 1 / 60; for (const [x, z, deg, hull, from] of [[-2.4, 156.7, 246, HULLS.truck, [40, 12, 9, 6]], [-.2, 138.6, 300, HULLS.pickup, [40, 26, 23.6]]] as [number, number, number, Hull, number[]][]) for (const style of ['coupe', 'van', 'truck'] as const) for (const dir of [1, -1] as const) for (const d of from) {
       seedWorld(3); const A = makeAI({ vmax: 16, acc: 6, brk: 8, kind: 'traffic', ...bodyOf(style) }), T = new Traffic([A]), V = { x, z, h: deg * Math.PI / 180, vx: 0, vz: 0, hull }; T['setOff'](A, 'spa', dir, 1); T['put'](A, A.trip!.give - d); A.v = d < 30 ? 0 : 6;
@@ -144,6 +160,14 @@ describe('the traffic together', () => {
       seedWorld(3); const [A, B] = [0, 1].map(() => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic' })), T = new Traffic([A, B]); for (const C of [A, B]) T['setOff'](C, 'spa', 1, 1); const s = A.trip!.join + 400; T['put'](A, s);
       const { x, z, h } = A, by = (d: number, lat: number) => ({ x: x + Math.sin(h) * d - Math.cos(h) * lat, z: z + Math.cos(h) * d + Math.sin(h) * lat }), V = { ...by(ahead, off), h, vx: 0, vz: 0, hull: HULL_BOX }, there = { ...by(on, -3.4), h: h + Math.PI, v: 0 };
       let near = 99; for (let t = 0; t < 12; t += dt) { Object.assign(B, there); B.trip!.wait = 5; T.step(dt, V); near = Math.min(near, boxGap(A, Object.assign(B, there))); } if (near < .1) bad.push(`${ahead} m before one ${off} m to the right of its line, ${on} m on: ${near.toFixed(2)} m`);
+    }
+    expect(bad).toEqual([]);
+  }, 30_000);
+  it('nor does a truck touch one that waits beside it when it straightens out at the end of its swing', () => {
+    const bad: string[] = [], dt = 1 / 60; for (const ahead of [7.5, 9, 11]) for (const lat of [-2.5, -2.6, -2.7]) for (const on of [0, 1]) {
+      seedWorld(3); const [A, B] = [0, 1].map(k => makeAI({ vmax: 13, acc: 4, brk: 7, kind: 'traffic', ...(k ? {} : bodyOf('truck')) })), T = new Traffic([A, B]); for (const C of [A, B]) T['setOff'](C, 'spa', 1, 1); const s = A.trip!.join + 400; T['put'](A, s); T['put'](B, s + on);
+      const { x, z, h } = A, by = (d: number, lat: number) => ({ x: x + Math.sin(h) * d - Math.cos(h) * lat, z: z + Math.cos(h) * d + Math.sin(h) * lat }), V = { ...by(ahead + A.hull.hl - HULL_BOX.hl, 1.2), h, vx: 0, vz: 0, hull: HULL_BOX }, there = { ...by(on, lat), h: h + Math.PI, v: 0 };
+      let near = boxGap(A, Object.assign(B, there)); if (near < .15) continue; for (let t = 0; t < 12; t += dt) { Object.assign(B, there); B.trip!.wait = 5; T.step(dt, V); near = Math.min(near, boxGap(A, Object.assign(B, there))); } if (near < .1) bad.push(`${ahead} m before one 1.2 m to the right of its line, the other ${lat} m beside it, ${on} m on: ${near.toFixed(2)} m`);
     }
     expect(bad).toEqual([]);
   }, 30_000);
