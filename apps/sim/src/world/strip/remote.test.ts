@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoute } from './routes';
-import { RemoteCar, type Sample } from './remote';
+import { buildRoute, routePoint } from './routes';
+import { seededRandom } from '../random';
+import { RemoteCar, SEND_MS, type Sample } from './remote';
 
 // headings are the physics car's: forward is (sin h, cos h), so +z is 0 and +x is a quarter turn
 const straight = buildRoute([[0, 0], [0, 2000]], false);                    // 2 km along +z
@@ -17,6 +18,13 @@ function car(delay: number, ...samples: Sample[]): RemoteCar {
 describe('RemoteCar', () => {
   it('nothing before the first sample', () => {
     expect(new RemoteCar().pose(0, straight)).toBeNull();
+  });
+
+  it('knows how long it has been since its driver was last heard from', () => {
+    expect(new RemoteCar().quiet(5000)).toBeNull(); // not heard yet is not the same as gone quiet
+    const c = car(150, smp(1000), smp(1066)); expect(c.quiet(1066)).toBe(0); expect(c.quiet(1500)).toBe(434);
+    expect(c.quiet(900)).toBe(0); // a clock a little ahead of ours
+    c.push(smp(1050), 1600); expect(c.quiet(1500)).toBe(434); // a late packet from before is no news
   });
 
   it('one sample is drawn where it is', () => {
@@ -129,5 +137,40 @@ describe('RemoteCar', () => {
     const c = new RemoteCar();
     for (let k = 0; k < 100; k++) c.push(smp(k * 66, { z: k }), k * 66);
     expect(c.pose(0, null)!.z).toBe(68); // the oldest it still has
+  });
+});
+
+// A lap's drive replayed over connections of several kinds: every pose sent, some lost, each arriving late by its own amount
+// (never read before it came), and the car drawn sixty times a second. What counts is how far from the truth it is drawn,
+// that it never jumps, and that it never runs backwards.
+describe('over a connection', () => {
+  const lap = square, LAPS = 6;
+  /** 400 m laps at 15 to 35 m/s: a speed that never stops changing, by up to 7 m/s a second */
+  const speed = (t: number) => 25 + 10 * Math.sin(t * .7), dist = (t: number) => 25 * t + 10 / .7 * (1 - Math.cos(t * .7));
+  const truth = (ms: number): Sample => { const s = dist(ms / 1000), p = routePoint(lap, s); return { t: ms, x: p.x, z: p.z, h: Math.atan2(p.tx, p.tz), v: speed(ms / 1000), s, sc: 0 }; };
+  function replay({ lag, jitter = 0, loss = 0, stall = null as [number, number] | null, seed = 1 }: { lag: number; jitter?: number; loss?: number; stall?: [number, number] | null; seed?: number }) {
+    const rnd = seededRandom(seed), c = new RemoteCar(), end = LAPS * 400 / 25 * 1000, sent: { at: number; s: Sample }[] = []; let due = 0;
+    for (let t = 0; t < end; t += SEND_MS) { // a stalled line holds what was sent and lets it all go at once
+      const held = stall && t >= stall[0] && t < stall[1] ? stall[1] - t : 0; if (rnd() < loss) continue;
+      due = Math.max(due, t + lag + held + rnd() * jitter); sent.push({ at: due, s: truth(t) }); // one stream: nothing overtakes
+    }
+    const off: number[] = [], jumps: number[] = []; let i = 0, was: { s: number; x: number; z: number } | null = null, back = 0;
+    for (let now = 0; now < end; now += 1000 / 60) {
+      while (i < sent.length && sent[i].at <= now) c.push(sent[i].s, sent[i++].at);
+      const p = c.pose(now, lap); if (!p || now < 2000) continue;
+      const q = truth(now); off.push(Math.hypot(p.x - q.x, p.z - q.z));
+      if (was) { back = Math.max(back, was.s - p.s); jumps.push(Math.hypot(p.x - was.x, p.z - was.z) - q.v / 60); } was = { s: p.s, x: p.x, z: p.z };
+    }
+    off.sort((a, b) => a - b); return { typical: off[off.length >> 1], worst: off[Math.floor(off.length * .99)], most: off[off.length - 1], jump: Math.max(...jumps), back, quiet: c.quiet(end) };
+  }
+  it.each([[30, 10, .01], [100, 40, .01], [100, 40, .05], [200, 60, .01], [200, 60, .05]])('%i ms away, up to %i ms more, %d of the poses lost: drawn where it is', (lag, jitter, loss) => {
+    for (const seed of [1, 2, 3]) {
+      const r = replay({ lag, jitter, loss, seed });
+      expect(r.typical, 'typically').toBeLessThan(.35); expect(r.worst, 'ninety-nine frames in a hundred').toBeLessThan(1.5); expect(r.jump, 'a frame, a third of a car').toBeLessThan(1.5); expect(r.back, 'backwards').toBeLessThan(.5);
+    }
+  });
+  it('a line that holds everything for two seconds: the car slows to a stand, and is back in its place at once when it comes', () => {
+    const r = replay({ lag: 60, jitter: 20, stall: [20_000, 22_000] }); expect(r.typical).toBeLessThan(.35); expect(r.most).toBeLessThan(75); expect(r.worst).toBeGreaterThan(5); // the stall shows, and only while it lasts
+    const before = replay({ lag: 60, jitter: 20 }); expect(before.most).toBeLessThan(1.5);
   });
 });

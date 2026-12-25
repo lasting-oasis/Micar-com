@@ -2,6 +2,8 @@ import { CAR_CATALOG } from '../carCatalog';
 import { describe, it, expect } from 'vitest';
 import { KEY_FIELD_MAX, NAME_MAX, TESTER_MONEY, TESTER_REP, TEST_CARS, clipTyped, grantTester, heldTestCar, makeTestCar, returnTestCar, setTestCar, splitTesterName, testCarDef, topUp } from './tester';
 import { STAGE_REP, stageOf } from './data';
+import { resolveVehicle } from './vehicle';
+import { RECORDS, recordFor } from './vehicleRecords';
 import { RENTAL_FLEET } from './rental';
 import { guestPlayer } from './stripFlow';
 
@@ -69,6 +71,10 @@ describe('test cars', () => {
     expect(makeTestCar('sock-abcdef-1', def, 5).id).toBe(car.id);
     expect(makeTestCar('other-socket', def, 5).id).not.toBe(car.id);
     expect(makeTestCar('sock-abcdef-1', testCarDef('BMW', '3 Series')!, 5).id).toMatch(/^tester-[a-z0-9]+-bmw-3-series$/i);
+  });
+  it('a researched car is lent as itself: in a year its record covers, and any other as this year\'s', () => {
+    for (const r of RECORDS) { const def = TEST_CARS.find(c => recordFor(c)?.id === r.id)!, car = makeTestCar('sock-1', def, 1); expect(resolveVehicle(car), r.id).toMatchObject({ kind: 'record', recordId: r.id, ofYears: null }); expect(car.year, r.id).toBe(r.years[1]); }
+    expect(makeTestCar('sock-1', testCarDef('BMW', '3 Series')!, 1).year).toBe(2026);
   });
   it('one test car at a time: a new one replaces the old; returning it leaves the garage empty and the build on file', () => {
     const p = guestPlayer('sock-1', 'Pool', 1); grantTester(p);

@@ -1,10 +1,11 @@
 // Smoke test for the lap-race UI (race UI stage 1a), against a running server started as for strip.smoke.mjs.
 // A guest rents a car and starts Harbour GP. The test checks the five start lights, then teleports the car along the
 // route in short hops: the game is ~3 fps on software GL, far too slow to drive two laps. At 1440x900 it also times a
-// lap, pauses (the session card) and resumes. At 844x390 (a phone, landscape) it leaves the race from the pause menu
+// lap, pauses (the session card), resumes, and tries to close the tab. At 844x390 (a phone, landscape) it leaves the race from the pause menu
 // and checks free roam is back; at 390x844 (a phone, portrait, in Spanish) it stops after the HUD screenshot.
 // Screenshots are written to e2e/out/.
-// VIEW=results races both laps in 30 m hops (inside the game's 45 m progress window) to the results table.
+// VIEW=results races both laps in hops of up to 30 m (inside the game's 45 m progress window) to the results table: shorter
+// where the straight way there would cut a bend, as a checkpoint counts only when the car's way goes through it.
 //   BASE=http://localhost:3123/ VIEW=desktop|results|phone|portrait pnpm --filter @micar/sim exec node e2e/race.smoke.mjs
 // Exits 1 on any failed assertion or page error.
 import { chromium } from 'playwright';
@@ -75,11 +76,17 @@ try {
   ok((await ev()).timed, 'the race is timed');
 
   const HOP = VIEW === 'results' ? 30 : 15;
+  /** the next place to hop to: the straight way there stays within 4 m of the road's middle */
+  const ahead = (s) => {
+    for (let h = HOP; h > 5; h -= 5) { const a = at(s), b = at(s + h), d = Math.hypot(b.x - a.x, b.z - a.z) || 1; let off = 0; for (let k = s; k < s + h; k++) { const p = at(k); off = Math.max(off, Math.abs((p.x - a.x) * (b.z - a.z) - (p.z - a.z) * (b.x - a.x)) / d); } if (off <= 4) return s + h; }
+    return s + 5;
+  };
   const hop = async (to) => {
-    for (let s = (await ev()).pS; s < to; s += HOP) {
-      const p = at(s + HOP); await G(([x, z, r]) => window.__micar.place(x, z, r), [p.x * W, p.z * W, p.h + Math.PI]);
-      await g.waitForFunction(t => (window.__micar.event()?.pS ?? 1e9) >= t || window.__micar.event()?.state !== 'race', s + 10, { timeout: 15000, polling: 50 }).catch(() => {});
+    for (let s = (await ev()).pS, e; s < to; s = e) {
+      e = ahead(s); const p = at(e); await G(([x, z, r]) => window.__micar.place(x, z, r), [p.x * W, p.z * W, p.h + Math.PI]);
+      const there = await g.waitForFunction(t => (window.__micar.event()?.pS ?? 1e9) >= t || window.__micar.event()?.state !== 'race', e - 3, { timeout: 45000, polling: 50 }).then(() => true, () => false);
       if ((await ev())?.state !== 'race') return;
+      if (!there) fail(`stuck ${Math.round(s)} m into the race, on the way to ${Math.round(e)}: ${JSON.stringify(await ev())}`);
     }
   };
   if (VIEW !== 'results') { await hop(LAP * 0.4); await shot(`hud-${VIEW}`); }
@@ -99,6 +106,9 @@ try {
     await shot('pause-desktop');
     await g.keyboard.press('Escape');
     await g.waitForFunction(() => !document.body.innerText.includes('Leave race'), null, { timeout: 30000 });
+    // the tab closed in the middle of a race (Ctrl, gear down, with W held does that on Windows and Linux): the browser asks first
+    const asked = new Promise(r => { g.once('dialog', async d => { r(d.type()); await d.dismiss(); }); setTimeout(() => r('nothing'), 20000); });
+    await g.close({ runBeforeUnload: true }); ok(await asked === 'beforeunload' && !g.isClosed() && (await ev()).state === 'race', 'closing the tab in a race asks first, and the race goes on');
   }
   if (VIEW === 'results') {
     await hop(LAP * 2 + 40);

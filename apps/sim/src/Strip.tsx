@@ -13,6 +13,16 @@ export const Key = ({ size = 22 }: { size?: number }) => (
 
 const LABEL: Record<string, string> = { 'Value a car': 'strip.value', 'Garage': 'strip.garage', 'World': 'strip.world', 'For dealers': 'strip.dealers', 'For shops': 'strip.shops', 'soon': 'strip.soon' };
 
+/** English or Spanish, as on every MiCar page. */
+export function LangSwitch({ className = '' }: { className?: string }) {
+  const lang = useLang();
+  return (
+    <div className={`mc-lang ${className}`} role="group" aria-label="Language / Idioma">
+      {(['en', 'es'] as Lang[]).map((l) => <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'en' ? 'EN' : 'ESP'}</button>)}
+    </div>
+  );
+}
+
 export function Strip({ current, right }: { current: Door; right?: ReactNode }) {
   const lang = useLang();
   const tr = (en: string) => t(lang, LABEL[en] ?? en);
@@ -23,9 +33,7 @@ export function Strip({ current, right }: { current: Door; right?: ReactNode }) 
         {DOORS.map((d) => <a key={d.id} href={d.href} aria-current={current === d.id ? 'page' : undefined}>{tr(d.label)}{d.soon && <em>{tr('soon')}</em>}</a>)}
       </nav>
       <div className="mc-right">
-        <div className="mc-lang" role="group" aria-label="Language / Idioma">
-          {(['en', 'es'] as Lang[]).map((l) => <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'en' ? 'EN' : 'ESP'}</button>)}
-        </div>
+        <LangSwitch />
         {right}
       </div>
     </div>

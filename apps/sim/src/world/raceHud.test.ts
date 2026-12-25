@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HUD_TXT, fitRoute, gapText, raceLayout, raceView, towerRows, type Box } from './raceHud';
+import { DONE_COL, HUD_TXT, NIGHT, PANEL, drawRaceHud, fitRoute, gapText, raceLayout, raceView, sectorText, towerRows, tree, type Box } from './raceHud';
 import type { HudState } from './hud';
 import { carParams, makeVehicle } from './physics';
 import { ARCHETYPES, STOCK_CFG, TUNE_DEF } from './data';
@@ -60,6 +60,12 @@ describe('race HUD view', () => {
     expect(v.lapTime).toBe('');
   });
 
+  it("a drag's tree: an amber a second, the green for two, the red for a start before it; dark until a challenge names its green", () => {
+    const at = (o: object) => tree({ type: 'drag', net: null, why: null, time: 0, t: 3.6, lastB: '3', state: 'count', ...o } as unknown as ActiveEvent);
+    expect([3.6, 3, 2.61, 2.6, 2, 1.6, .7].map(t => at({ t })!.amber)).toEqual([1, 1, 1, 2, 2, 3, 3]); expect(at({ t: 1 })!.go).toBe('off');
+    expect(at({ state: 'race', time: 1.9 })).toEqual({ amber: 0, go: 'green' }); expect(at({ state: 'race', time: 2.1 })).toBeNull(); expect(at({ state: 'done', why: 'foul' })!.go).toBe('red'); expect(at({ state: 'done', time: 14 })).toBeNull();
+    expect(at({ net: {}, lastB: undefined })!.amber).toBe(0); expect(at({ type: 'sprint' })).toBeNull();
+  });
   it('not a lap race: no view', () => {
     expect(raceView(state(event({ type: 'drag' }), field))).toBeNull();
     expect(raceView(state(event({ type: 'drift' }), field))).toBeNull();
@@ -191,6 +197,13 @@ describe('race HUD layout across real phones', () => {
     expect(towerRows(rows.map(r => ({ ...r, me: r.pos === 2 })), 3).map(r => r.pos)).toEqual([1, 2, 3]);
     expect(towerRows(rows, 9).length).toBe(6);
   });
+  it('sixteen racers: the leader, and the ones about the player', () => {
+    const on = (me: number, n: number) => towerRows(Array.from({ length: 16 }, (_, i) => ({ pos: i + 1, me: i + 1 === me })), n).map(r => r.pos);
+    expect(on(12, 8)).toEqual([1, 9, 10, 11, 12, 13, 14, 15]); // three ahead, three behind
+    expect(on(1, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]); expect(on(4, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(on(16, 8)).toEqual([1, 10, 11, 12, 13, 14, 15, 16]); expect(on(16, 7)).toEqual([1, 11, 12, 13, 14, 15, 16]);
+    for (let me = 1; me <= 16; me++) for (let n = 1; n <= 16; n++) { const r = on(me, n); expect(r).toHaveLength(n); if (n > 1 || me === 1) expect(r).toContain(me); expect([...r].sort((a, b) => a - b)).toEqual(r); }
+  });
 });
 
 describe('the race map: the route fitted to its box', () => {
@@ -215,5 +228,40 @@ describe('the race map: the route fitted to its box', () => {
     expect(Number.isFinite(one.s)).toBe(true); expect(X(one, 5)).toBeCloseTo(50); expect(Y(one, 5)).toBeCloseTo(60);
     const line = fitRoute([[0, 0], [0, 300]], 0, 0, 100, 100, 0);
     expect(line.s).toBeCloseTo(100 / 300); expect(X(line, 0)).toBeCloseTo(0); expect(Y(line, 150)).toBeCloseTo(0);
+  });
+});
+
+describe('sector gains without colour', () => {
+  it('a sign for faster and slower, the time itself the first time through, a star for the race\'s fastest', () => {
+    expect(sectorText(null, null, 'open')).toBe('');
+    expect(sectorText(23.44, null, 'pb')).toBe('23.4'); expect(sectorText(23.44, null, 'best')).toBe('★23.4');
+    expect(sectorText(23.1, -.31, 'pb')).toBe('−0.31'); expect(sectorText(23.1, -.31, 'best')).toBe('★−0.31'); expect(sectorText(23.8, .42, 'plain')).toBe('+0.42');
+    expect(sectorText(23.8, -.001, 'pb')).toBe('+0.00'); expect(sectorText(40, 12.34, 'plain')).toBe('+12.3'); // never "−0.00", never five digits
+  });
+  it('the words read on every colour a finished bar can have (WCAG AA, 4.5 to 1)', () => {
+    const lum = (h: string) => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+    for (const c of Object.values(DONE_COL)) expect((lum(c) + .05) / (lum(NIGHT) + .05), c).toBeGreaterThanOrEqual(4.5);
+  });
+  it('the view carries them for the driver\'s own lap, and the last sector for a moment after the line', () => {
+    const r = route(), T = new RaceTiming(r.len, true); T.step('me', 0, 0); T.step('me', r.len, 30);
+    const v = (time: number, pS: number) => raceView(state(event({ timing: T, time, pS }), field))!.sectors.map(x => x.txt);
+    expect(v(31, r.len * 1.01)).toEqual(['★10.0', '★10.0', '★10.0']); T.step('me', r.len * 4 / 3, 39.5); expect(v(40, r.len * 1.4)).toEqual(['★−0.50', '', '']);
+  });
+});
+
+describe("the car's card on a desktop", () => {
+  /** what is drawn: each filled box with its colour, and each word with where it stands */
+  const drawn = (parts: Partial<typeof STOCK_CFG.perf>, o: Partial<ActiveEvent> = {}) => {
+    const boxes: (Box & { c: string })[] = [], words: { txt: string; y: number }[] = [], c = { fillStyle: '' } as Record<string, unknown>;
+    const hx = new Proxy(c, { get: (o, k: string) => k === 'fillRect' ? (x: number, y: number, w: number, h: number) => boxes.push({ x, y, w, h, c: String(c.fillStyle) }) : k === 'fillText' ? (txt: string, _x: number, y: number) => words.push({ txt, y }) : k === 'measureText' ? () => ({ width: 10 }) : k in o ? o[k] : () => ({ addColorStop() {} }), set: (o, k: string, v) => { o[k] = v; return true; } });
+    const s = state(event(o), field, { PV: makeVehicle(carParams(ARCHETYPES.sedan, { ...STOCK_CFG.perf, ...parts }, TUNE_DEF)), carName: 'Ronin GT' }), L = raceLayout({ W: 1440, H: 836, small: false, insT: 0, insB: 0, inset: 0, cx: 720, cy: 736, leftTop: 0, rightTop: 0, rows: 3, laps: true });
+    drawRaceHud(hx as unknown as CanvasRenderingContext2D, raceView(s)!, s, L); const at = L.card!, card = boxes.filter(b => b.c === PANEL && b.x === at.x)[0];
+    return { card, foot: at.y + at.h, words: words.filter(w => w.y > card.y && w.y < card.y + card.h && /RONIN|NITRO|BOOST/i.test(w.txt)).map(w => w.txt), bars: boxes.filter(b => b.h === 5 && b.x === at.x + 12 && b.c === 'rgba(255,255,255,.12)') };
+  };
+  it('is as high as what it has to show: a car without a bottle or a turbo has its name and no empty panel under it', () => {
+    const none = drawn({}), nos = drawn({ nos: 2 }), both = drawn({ nos: 2, turbo: 2 }), turbo = drawn({ turbo: 2 }), noneX = drawn({ nos: 2 }, { type: 'streetx' });
+    expect([none, nos, both, turbo, noneX].map(d => d.bars.length)).toEqual([0, 1, 2, 1, 0]); expect([none, nos, both, turbo, noneX].map(d => d.words.length)).toEqual([1, 2, 3, 2, 1]);
+    for (const d of [none, nos, both, turbo, noneX]) { expect(d.card.y + d.card.h).toBe(d.foot); for (const b of d.bars) expect(b.y + b.h).toBeLessThanOrEqual(d.foot - 7); }
+    expect(none.card.h).toBeLessThan(40); expect(noneX.card.h).toBe(none.card.h); expect(nos.card.h).toBe(turbo.card.h); expect(both.card.h).toBe(80); expect(nos.card.h).toBeLessThan(both.card.h);
   });
 });

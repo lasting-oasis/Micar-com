@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGameStore, loadSession, testerKeyFor, forgetTester, apiBase } from '../store';
 import { useLang, t } from '../i18n';
+import { LangSwitch } from '../Strip';
 import { useGoogleSignIn, useEmailLink } from './useSignIn';
 import { KEY_FIELD_MAX, NAME_MAX, clipTyped, splitTesterName } from '../world/tester';
 import { raceCode, withRace } from '../route';
+import { RACE_MAX } from '../world/race';
+import { say } from '../world/words';
+import { usePadKeys } from '../world/useMenuKeys';
 import { carLabel, raceLabel } from './challengeCopy';
 
 // The Strip's front door (/strip): join as a guest with the starting cash, or sign in. Reads the store only.
@@ -13,7 +17,7 @@ const NAME_KEY = 'micar.name';
 const readName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
 const writeName = (v: string) => { try { localStorage.setItem(NAME_KEY, v); } catch { /* storage blocked */ } };
 /** What a challenge link's room said of itself: still being asked, could not be asked, gone, or the invitation. */
-type Invite = null | 'asking' | 'unknown' | 'gone' | { host: string; eventId: string; car: string; full: boolean };
+type Invite = null | 'asking' | 'unknown' | 'gone' | { host: string; eventId: string; car: string; count: number; max: number };
 const BTN = 'w-full min-h-[48px] px-4 rounded-lg font-cond font-black italic uppercase tracking-wider text-base transition-all focus:outline-none focus:ring-4 focus:ring-market/30 disabled:opacity-60';
 
 export function StripEntry() {
@@ -66,7 +70,7 @@ export function StripEntry() {
         }
         const j = r.ok ? await r.json() : null;
         setInvite(j && j.ok === true && typeof j.eventId === 'string' && typeof j.car === 'string'
-          ? { host: typeof j.host === 'string' ? j.host : '', eventId: j.eventId, car: j.car, full: Number(j.count) >= Number(j.max) }
+          ? { host: typeof j.host === 'string' ? j.host : '', eventId: j.eventId, car: j.car, count: Number(j.count), max: Number(j.max) }
           : 'unknown');
       }).catch(() => setInvite('unknown')); // could not ask: joining will find out
     }
@@ -82,8 +86,7 @@ export function StripEntry() {
       });
       return;
     }
-    const session = loadSession();
-    if (session) { setBusy(true); connect({ mode: 'session', session }); }
+    if (loadSession()) { setBusy(true); connect({ mode: 'session' }); }
   }, [connect, loadCaps, setHoldCard]);
 
   const race = () => {
@@ -102,29 +105,34 @@ export function StripEntry() {
   const g = useGoogleSignIn(joinGuest);
   const mail = useEmailLink(joinGuest);
   const challenged = invite !== null && invite !== 'asking' && invite !== 'gone';
+  usePadKeys();
 
   return (
     <div className="h-[100dvh] overflow-y-auto overscroll-contain bg-night text-ink font-sans grid place-items-center px-4 py-8"
       style={{ backgroundImage: 'radial-gradient(ellipse 60% 50% at 50% 20%, #121a2a 0%, #0e1217 70%)' }}>
-      <div aria-label={t(lang, 'strip.title')}
+      <div data-menu aria-label={t(lang, 'strip.title')}
         className="rounded-2xl border border-white/10 bg-night-2/90 backdrop-blur-xl shadow-2xl p-6 md:p-7 flex flex-col gap-5 w-full max-w-md">
-        <h1 className="font-cond italic font-black uppercase leading-[0.9] tracking-tight text-5xl">
-          <span className="text-market">{t(lang, 'strip.title')}</span>
-        </h1>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="font-cond italic font-black uppercase leading-[0.9] tracking-tight text-5xl">
+            <span className="text-market">{t(lang, 'strip.title')}</span>
+          </h1>
+          <LangSwitch className="flex-none [&>button]:min-h-[38px]" />
+        </div>
         {challenged && (
           <div role="status" className="rounded-lg border border-market/40 bg-market/10 px-4 py-3">
             <p className="font-cond italic font-black uppercase text-2xl leading-tight text-market break-words">
               {invite !== 'unknown' && invite.host ? t(lang, 'strip.ch.invited').replace('{host}', () => invite.host) : t(lang, 'strip.ch.invitedPlain')}
             </p>
-            {invite !== 'unknown' && <p className="font-cond text-lg text-ink">{[raceLabel(invite.eventId), carLabel(invite.car)].filter(Boolean).join(' · ')}</p>}
-            {invite !== 'unknown' && invite.full && <p className="mt-1 text-sm text-red-300">{t(lang, 'strip.ch.full')}</p>}
+            {invite !== 'unknown' && <p className="font-cond text-lg text-ink">{[say(lang, raceLabel(invite.eventId)), carLabel(invite.car)].filter(Boolean).join(' · ')}</p>}
+            {invite !== 'unknown' && invite.max > RACE_MAX && <p className="font-sans text-sm text-ink/80">{t(lang, 'strip.ch.inOf').replace('{n}', String(invite.count)).replace('{max}', String(invite.max))}</p>}
+            {invite !== 'unknown' && invite.count >= invite.max && <p className="mt-1 text-sm text-red-300">{t(lang, 'strip.ch.full')}</p>}
           </div>
         )}
         {invite === 'gone' && <p role="status" className="font-cond text-lg text-red-300">{t(lang, 'strip.ch.gone')}</p>}
         {elsewhere && (
           <div className="flex flex-col gap-3" role="status">
             <p className="font-cond text-market text-xl leading-tight">{t(lang, 'strip.elsewhere')}</p>
-            <button type="button" onClick={() => useGameStore.getState().continueHere()} className={`${BTN} bg-transparent text-[#c3cad8] border border-line hover:border-haze`}>
+            <button type="button" data-first onClick={() => useGameStore.getState().continueHere()} className={`${BTN} bg-transparent text-[#c3cad8] border border-line hover:border-haze`}>
               {t(lang, 'strip.continueHere')}
             </button>
           </div>
@@ -133,7 +141,7 @@ export function StripEntry() {
           // Enter (and the focused default) signs in here: another tab is signed in only when this one picks it
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); useGameStore.getState().chooseLinkTarget('here'); }}>
             <p className="font-cond text-ink text-xl leading-tight break-words">{t(lang, 'strip.linkChoice').replace('{email}', choice.email)}</p>
-            <button type="submit" autoFocus className={`${BTN} bg-market text-[#0b0d12] hover:brightness-110`}>{t(lang, 'strip.signHere')}</button>
+            <button type="submit" autoFocus data-first className={`${BTN} bg-market text-[#0b0d12] hover:brightness-110`}>{t(lang, 'strip.signHere')}</button>
             <button type="button" onClick={() => useGameStore.getState().chooseLinkTarget('requester')} className={`${BTN} bg-transparent text-[#c3cad8] border border-line hover:border-haze`}>
               {t(lang, 'strip.signThatTab')}
             </button>
@@ -152,7 +160,7 @@ export function StripEntry() {
             <button type="button" onClick={() => { forgetTester(); refresh(x => x + 1); }} className="min-h-[32px] px-2 underline underline-offset-2 hover:text-ink">{t(lang, 'strip.testerForget')}</button>
           </p>
         )}
-        <button type="submit" disabled={busy && !joined} className={`${BTN} bg-market text-[#0b0d12] hover:brightness-110`}>
+        <button type="submit" data-first disabled={busy && !joined} className={`${BTN} bg-market text-[#0b0d12] hover:brightness-110`}>
           {busy && !joined ? t(lang, 'strip.joining') : joined ? t(lang, 'strip.continue') : challenged ? t(lang, 'strip.ch.join') : t(lang, 'strip.guest')}
         </button>
         </form>

@@ -46,6 +46,11 @@ try {
   await p.keyboard.down('KeyW'); await p.waitForTimeout(3000); await p.keyboard.up('KeyW');
   const b = await pose();
   ok(Math.hypot(b.x - a.x, b.z - a.z) > 0.5, `W moved the car (${Math.hypot(b.x - a.x, b.z - a.z).toFixed(1)} units)`);
+  // E gets out of the car and in again: the town reads E and R itself, beside the driving keys (which are the driver's to change)
+  const tapE = async () => { await p.keyboard.down('KeyE'); await p.waitForTimeout(600); await p.keyboard.up('KeyE'); };
+  await tapE(); await p.waitForFunction(() => !window.__micar.pose().driving, null, { timeout: 20000 });
+  await tapE(); await p.waitForFunction(() => window.__micar.pose().driving, null, { timeout: 20000 });
+  ok(true, 'E got out of the car, and in again');
 
   // 4. the gate, then the Strip
   ok(await M(() => window.__micar.place(0, 1715, Math.PI)), 'placed the car on the gate ring');
@@ -98,8 +103,15 @@ try {
   await p.waitForFunction(c => window.__micar.money() < c, cash0);
   const cash1 = await M(() => window.__micar.money());
   ok(cash1 < cash0, `buying the nitrous kit took money ($${cash0} -> $${cash1})`);
-  await nitrous.getByText('4.0 s', { exact: true }).waitFor();
-  ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows 4.0 s');
+  await nitrous.getByText(/^\+\d+ hp$/).waitFor();
+  ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows its power');
+  // a paint bought here is on the car outside too
+  const mine = await M(() => window.__micar.cars()[0]), paint = () => M(id => window.__micar.paint(id), mine), paint0 = await paint();
+  await p.keyboard.press('Escape'); await option('Nitrous').waitFor(); await p.keyboard.press('Escape');
+  for (const l of ['Visual', 'Paint', 'Paint color', 'Midnight Purple']) await option(l).click();
+  await option('Midnight Purple').getByText('Equipped', { exact: true }).waitFor();
+  await p.waitForFunction(([id, was]) => window.__micar.paint(id) !== was, [mine, paint0]);
+  ok(paint0 !== '#3b1f6b' && await paint() === '#3b1f6b', `the paint bought in the Garage is on the car outside (${paint0} -> ${await paint()})`);
 
   // 8. the guest path: /strip -> "Race as guest" -> rent at the counter -> drag -> "Rental returned" -> no car left
   await p.close(); // one renderer at a time: swiftshader is slow
@@ -124,6 +136,13 @@ try {
   await g.waitForTimeout(1500);
   const gotCar = await g.waitForFunction(() => window.__micar.drive(), null, { timeout: 60000, polling: 1000 }).then(() => true, () => false);
   ok(gotCar, 'got into the rental');
+  const lines = await g.waitForFunction(() => { // the controls stand there for 8 s, and App's fuel pill has the same corner of the screen
+    const h = document.querySelector('[data-help]'), c = document.querySelector('[data-car-panel]'); if (!h || !c || getComputedStyle(h).opacity < .5) return false;
+    const a = h.getBoundingClientRect(), b = c.getBoundingClientRect(); return { clear: a.top >= b.bottom, whole: h.scrollWidth <= h.clientWidth, txt: h.innerText };
+  }, null, { timeout: 20000 }).then(h => h.jsonValue());
+  ok(lines.clear && lines.whole && /hand ?brake/i.test(lines.txt) && !/nitrous/i.test(lines.txt), `the first controls can be read, under the car panel, and name no bottle the rental does not have (${lines.txt.slice(0, 60)}…)`);
+  const gauge = want => g.waitForFunction(v => getComputedStyle(document.querySelector('[data-car-box]')).visibility === v, want, { timeout: 15000 }).then(() => true, () => false);
+  await g.keyboard.press('KeyM'); const away = await gauge('hidden'); await g.keyboard.press('KeyM'); ok(away && await gauge('visible'), 'the fuel gauge makes room for the big map, and is back when it closes');
   ok(await G(() => window.__micar.startEvent('royal_drag')), 'started the guest drag (royal_drag)');
   await g.setViewportSize({ width: 480, height: 270 });
   await g.waitForTimeout(1000);
@@ -161,6 +180,8 @@ try {
     const t = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     t.setDefaultTimeout(60000);
     await t.addInitScript(() => { try { localStorage.setItem('cds.graphics', 'low'); } catch {} });
+    // the page's connection, kept once a message has come over it: what is put into it, the page takes for the server's
+    await t.addInitScript(() => { const Native = window.WebSocket; window.WebSocket = class extends Native { constructor(...a) { super(...a); this.addEventListener('message', e => { if (String(e.data).startsWith('4')) window.__heard = this; }); } }; });
     t.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push('tester console.error: ' + m.text().split(KEY).join('<key>')); });
     t.on('pageerror', e => errs.push('tester pageerror: ' + e.message.split(KEY).join('<key>')));
     const T = (fn, arg) => t.evaluate(fn, arg);
@@ -173,6 +194,21 @@ try {
     ok(true, 'the key after the name made a tester: $1,000,000 at the counter');
     ok(await T(() => localStorage.getItem('micar.name')) === 'TestBot', 'the key did not become part of the name');
     ok(!(await t.content()).includes(KEY), 'the key is nowhere on the page');
+    // money paid back is told once, just as the counter opens: all of the note must be readable there, however the phone is held
+    const pointsClear = amount => T(async a => {
+      window.__heard?.dispatchEvent(new MessageEvent('message', { data: `42["parts_refunded",{"amount":${a}}]` }));
+      for (let i = 0; i < 200; i++) {
+        const note = [...document.querySelectorAll('[role=status]')].find(e => e.textContent.includes('$' + a.toLocaleString('en-US')));
+        if (note) { const r = note.firstElementChild.getBoundingClientRect(); note.style.pointerEvents = 'auto'; let n = 0; for (const x of [.02, .5, .98]) for (const y of [.1, .5, .9]) n += note.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)) ? 1 : 0; note.style.pointerEvents = ''; return n; }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return -1;
+    }, amount);
+    for (const [held, width, height] of [['upright', 390, 844], ['on its side', 750, 342]]) {
+      await t.setViewportSize({ width, height }); let clear = -1; for (let n = 1; clear < 0 && n <= 5; n++) clear = await pointsClear(width * 100 + n); // (one that has just lost its connection hears nothing: say it again)
+      ok(clear === 9, `the note about money paid back is readable over the counter, the phone held ${held} (${clear} of 9 points clear)`);
+    }
+    await t.setViewportSize({ width: 390, height: 844 });
     await counter.getByRole('button', { name: /Chevy Corvette/i }).click();
     await t.waitForFunction(() => window.__micar.pose().driving === true, null, { timeout: 120000 });
     ok(true, 'took a Corvette from the list and is driving it');
@@ -185,9 +221,20 @@ try {
     await t.waitForTimeout(500);
     await t.locator('[role=option]', { hasText: 'Engine' }).first().click();
     await t.waitForTimeout(500);
+    await t.setViewportSize({ width: 750, height: 342 }); // an iPhone on its side, between its margins
+    const side = await T(() => { const d = document.querySelector('[role=dialog][aria-label="Garage"]'), list = d.querySelector('[role=listbox]').getBoundingClientRect(), panel = d.querySelector('h3').parentElement.getBoundingClientRect(); return { list: Math.round(list.height), panel: Math.round(panel.height), apart: list.right <= panel.left && panel.right <= innerWidth && panel.bottom <= innerHeight }; });
+    ok(side.apart && side.list >= 48 && side.panel >= 150, `on a phone on its side the parts (${side.list} px of them) stand beside what they do (${side.panel} px)`);
+    await t.setViewportSize({ width: 390, height: 844 });
     await t.locator('[role=option]', { hasText: '$9,800' }).first().click(); // Engine, extreme tier: a stage 3 part
     await t.locator('[role=option]', { hasText: 'Extreme' }).filter({ hasText: 'Equipped' }).waitFor({ timeout: 30000 });
     ok(true, 'the pause menu opened the Garage, and the top engine ($9,800, stage 3) went on');
+    // a phone's only way back is the button under the list: on the page a browser's own bars leave, whichever row is chosen (two lines are said of some)
+    await t.setViewportSize({ width: 390, height: 664 });
+    const G = '[role=dialog][aria-label="Garage"]'; await t.locator(G).getByRole('button', { name: '‹ Back' }).click(); await t.locator('[role=option]', { hasText: 'Dyno' }).first().click();
+    if (!(await t.locator(G + ' h2').innerText()).startsWith('Dyno')) await t.locator('[role=option]', { hasText: 'Dyno' }).first().click();
+    const hidden = await T(G => { const all = () => [...document.querySelectorAll(G + ' [role=option]')], out = []; for (let i = 0; i < all().length; i++) { if (all()[i].getAttribute('aria-selected') !== 'true') all()[i].click(); const b = [...document.querySelectorAll(G + ' button')].find(x => x.innerText.startsWith('‹')), r = b.getBoundingClientRect(), on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (on !== b) out.push(all()[i].innerText.split('\n')[0]); } return { rows: all().length, title: document.querySelector(G + ' h2').innerText, out }; }, G);
+    ok(hidden.rows >= 5 && !hidden.out.length, `on a low phone "Back" can be pressed whichever of the ${hidden.rows} rows of "${hidden.title}" is chosen${hidden.out.length ? ': not with ' + hidden.out.join(', ') : ''}`);
+    await t.setViewportSize({ width: 390, height: 844 });
     await t.getByRole('button', { name: 'Drive' }).first().click();
     await t.waitForSelector('[role=dialog][aria-label="Garage"]', { state: 'detached' });
     ok(await T(() => window.__micar.pose().driving === true), '"Drive" left the Garage: back in the car');
@@ -197,6 +244,10 @@ try {
     await counter.waitFor({ timeout: 120000 });
     await t.waitForFunction(() => window.__micar.money() === 1000000, null, { timeout: 30000 });
     ok(true, '"Swap car" is back at the counter, the money full again');
+    // the road is given a car with its model year: a new Mustang is the researched one, whose published 7,150 rev/min of peak power puts its red line at 7,508
+    ok(await T(() => window.__micar.testCar('Ford', 'Mustang')), 'took a Mustang of this year');
+    await t.waitForFunction(() => window.__micar.pose().driving === true, null, { timeout: 120000 });
+    ok(await T(() => window.__micar.pose().redline) === 7508, `it drives as the car of its year (redline ${await T(() => window.__micar.pose().redline)})`);
   }
 
   // 10. the phone's stick controls: a guest on a phone-sized touch screen rents a car and drives it with the sticks
@@ -211,6 +262,15 @@ try {
     await m.getByRole('button', { name: /Race as guest/i }).click();
     const counter = m.locator('[aria-label="Rental counter"]');
     await counter.waitFor({ timeout: 90000 });
+    // a tap beside the Options card closes it, and is not a tap on the car to rent that is under it (844 x 390: the counter is wider than the card)
+    const size = m.viewportSize(); await m.setViewportSize({ width: 844, height: 390 });
+    await counter.getByRole('button', { name: /^Options$/i }).click();
+    const card = m.getByRole('dialog', { name: 'Options' }), row = counter.getByRole('button', { name: /Ronin GT/i }); await card.waitFor(); await row.evaluate(e => e.scrollIntoView({ block: 'center' }));
+    const car = await row.boundingBox(), side = await card.boundingBox(), had = await m.evaluate(() => window.__micar.money()), x = (side.x + side.width + car.x + car.width) / 2, y = car.y + car.height / 2;
+    ok(x > side.x + side.width + 4 && x < car.x + car.width && y > 0 && y < 390, `a car to rent shows beside the Options card (${Math.round(x)}, ${Math.round(y)})`);
+    await m.touchscreen.tap(x, y); await card.waitFor({ state: 'hidden' }); await m.waitForTimeout(3000);
+    ok(await m.evaluate(() => window.__micar.money()) === had && !(await m.evaluate(() => window.__micar.pose().driving)), 'a tap there closes the card and rents nothing');
+    await m.setViewportSize(size);
     await counter.getByRole('button', { name: /Ronin GT/i }).click(); // by name: the counter's first row is "Challenge a friend"
     await m.waitForFunction(() => window.__micar.pose().driving === true, null, { timeout: 120000 });
     ok(await m.getByRole('slider', { name: 'Steering' }).isVisible() && await m.getByRole('slider', { name: 'Gas and brake' }).isVisible(), 'a phone drives with the steering and gas sticks');

@@ -3,6 +3,7 @@ import { disposeCarAtlas, getCarAtlas, stepCarAtlas } from './car/carAtlas';
 import { disposeStyleGeometries, getStyleGeometry, isStyleBuilt, stepStyle } from './car/carStyles';
 import { HALO_HEAD, HALO_TAIL, type StyleGeometry } from './car/carGeometry';
 import { carMeshes, disposeMeshDarkMaterial, meshDarkMaterial, type MeshGeometry } from './car/carMeshes';
+import { whenCompiled } from './whenCompiled';
 
 // Car models and paint (colour names, rust, mud, smoke), lamps and the per-frame car
 // upkeep (far versions, contact shadows, headlight beam).
@@ -27,17 +28,7 @@ export const carColorHex = (c?: string) => {
     if (c === 'Rusted Scrap') return '#6e5446';
     return c || '#4b5563';
 };
-// Fallback body style for legacy/customer cars that have no bodyStyle set.
-export const deriveStyle = (model: string) => {
-    const m = (model || '').toLowerCase();
-    if (/f-150|silverado|tacoma|tundra|ranger|colorado|ridgeline|truck|pickup/.test(m)) return 'truck';
-    if (/rav4|cr-v|explorer|tahoe|x5|x3|pilot|equinox|escape|suv/.test(m)) return 'suv';
-    if (/mustang|camaro|corvette|supra|\bz4\b|sport/.test(m)) return 'sports';
-    if (/\bm4\b|4 series|coupe/.test(m)) return 'coupe';
-    if (/prius|\bfit\b|focus|hatch/.test(m)) return 'hatchback';
-    if (/sienna|odyssey|\bvan\b/.test(m)) return 'van';
-    return 'sedan';
-};
+export { deriveStyle } from '../world/vehicle';
 
 // ---------------------------------------------------------------------------------
 // Shared materials (one set for all cars)
@@ -636,7 +627,7 @@ export const updateCars = (camPos: THREE.Vector3, high: boolean, driven: THREE.O
  * up joining: call once per frame from a second or two after the first frame. Builds the
  * shared atlas and the sedan in steps, then one hidden car with every variant shown (body,
  * trim, both glasses, wheels, far version, glow, smoke, beam, contact shadows), compiles
- * the scene with compileAsync (off the main thread where the GPU driver supports it), and
+ * the scene (whenCompiled: off the main thread where the GPU driver supports it), and
  * in a later frame draws it once into a single pixel: some drivers, and software
  * rendering, only finish a shader (and upload textures) on its first draw.
  */
@@ -647,7 +638,7 @@ const FAR_AWAY = 1e5; // the probe waits out of sight (and its contact shadow wi
 export const precompileCarsTick = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) => {
     if (pre.state === 'done') return;
     if (pre.state === 'compiling') {
-        // a slow compile is waited for however long it takes; a lost context never finishes it (compileAsync never settles)
+        // a slow compile is waited for however long it takes; a lost context never finishes it
         if (renderer.getContext?.()?.isContextLost?.()) giveUpPrecompile(new Error('the WebGL context was lost'));
         return;
     }
@@ -681,10 +672,10 @@ const precompileStep = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camer
         scene.add(g);
         ensureShadowMesh(1);
         pre.probe = g as THREE.Group; pre.broken = broken; pre.state = 'compiling';
-        const r = renderer as THREE.WebGLRenderer & { compileAsync?: (o: THREE.Object3D, c: THREE.Camera, t?: THREE.Scene) => Promise<unknown> };
-        const next = () => { if (pre.probe === g) { pre.state = 'draw'; pre.idleFrames = 0; } }; // (unless the world closed meanwhile)
-        if (r.compileAsync) r.compileAsync(scene, camera).then(next, err => { if (pre.probe === g) giveUpPrecompile(err); });
-        else { renderer.compile(scene, camera); next(); }
+        whenCompiled(renderer, scene, camera, err => {
+            if (pre.probe !== g) return; // the world closed meanwhile
+            if (err) giveUpPrecompile(err); else { pre.state = 'draw'; pre.idleFrames = 0; }
+        });
         return;
     }
     // 'draw': wait for a quiet frame (no car building this frame), then draw the probe once
@@ -715,6 +706,84 @@ const heldFits: [THREE.Object3D, MeshGeometry][] = [];
 /** Put the held models in now: when the precompile is done, and when the player leaves the town before it (the
  *  precompile runs in the town only, so it would not come). */
 export const releaseHeldCarBodies = () => { for (const [car, mg] of heldFits.splice(0)) if (meshBodiesOn && cars.includes(car) && !partsOf(car)!.mesh) setBody(car, mg); };
+
+// ---------------------------------------------------------------------------------
+/** The other cars of a race of people: up to `cap` of one car, each in a colour of its own, drawn together (one draw a part,
+ *  however many cars). begin(), then put() and wheel() for every car, then end(): what was not put this frame is not drawn. */
+export type CarField = {
+    group: THREE.Group;
+    /** a rolling wheel's radius (world units): the model's own once it has loaded */
+    wheelR(): number;
+    begin(): void;
+    /** one car at `at`: whole, as its far version, or see-through (its browser has gone quiet) */
+    put(look: 'near' | 'far' | 'ghost', at: THREE.Matrix4, color: THREE.Color): void;
+    /** wheel `i` (FL, FR, RL, RR) of the car at `at`, steered by `steer`, rolled to `spin`; `fast`: with the blurred rim */
+    wheel(i: number, at: THREE.Matrix4, steer: THREE.Quaternion, spin: number, fast: boolean): void;
+    end(high: boolean): void;
+    dispose(): void;
+};
+const AXLE = new THREE.Vector3(1, 0, 0), LIFT = new THREE.Matrix4().makeTranslation(0, CAR_LIFT, 0), WHITE = new THREE.Color(0xffffff);
+export const buildCarField = (style: string, meshId: string | null, cap: number): CarField => {
+    const S = getShared(), loft = getStyleGeometry(style), group = new THREE.Group();
+    group.userData.dynamic = true;
+    // one paint for every car (white: the colour is the instance's), and see-through copies for the quiet ones
+    const paint = makePaintMaterial(); paint.metalness = 0.45; paint.roughness = 0.28;
+    const ghostPaint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.2, roughness: 0.5, transparent: true, opacity: 0.35, depthWrite: false });
+    const ghostDark = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.75, transparent: true, opacity: 0.35, depthWrite: false });
+    const buf = (n: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); a.setUsage(THREE.DynamicDrawUsage); return a; };
+    const part = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], at: THREE.InstancedBufferAttribute, tinted = false) => {
+        const m = new THREE.InstancedMesh(geo, mat, at.count);
+        m.instanceMatrix = at; m.count = 0; m.visible = false; m.frustumCulled = false; // they span the circuit: what is out of view is a few hundred triangles
+        if (tinted) { for (let i = 0; i < at.count; i++) m.setColorAt(i, WHITE); m.instanceColor!.setUsage(THREE.DynamicDrawUsage); }
+        group.add(m);
+        return m;
+    };
+    // the parts of one look share one set of matrices (one upload), and are drawn as many times as cars have that look
+    const nearAt = buf(cap), farAt = buf(cap), ghostAt = buf(cap);
+    const body = part(loft.paint, paint, nearAt, true), trim = part(loft.trim, S.trimLit, nearAt), glass = part(loft.glass, S.glass, nearAt), lamps = part(NO_LAMPS, S.lens.on, nearAt);
+    const farBody = part(loft.farPaint, paint, farAt, true), farTrim = part(loft.farTrim, S.trimLit, farAt), farLamps = part(NO_LAMPS, S.trimLit, farAt);
+    const ghostBody = part(loft.farPaint, ghostPaint, ghostAt, true), ghostTrim = part(loft.farTrim, ghostDark, ghostAt);
+    const wheels = part(loft.wheel, S.trim, buf(cap * 4)), blurred = part(loft.wheelBlur, S.trim, buf(cap * 4));
+    const plane = new THREE.PlaneGeometry(1, 1); plane.rotateX(-Math.PI / 2);
+    const shadow = part(plane, S.shadow, buf(cap)); shadow.renderOrder = -1;
+    body.castShadow = wheels.castShadow = blurred.castShadow = true;
+    body.receiveShadow = trim.receiveShadow = lamps.receiveShadow = wheels.receiveShadow = blurred.receiveShadow = true;
+    const looks = { near: { at: nearAt, tint: body, all: [body, trim, glass, lamps], n: 0 }, far: { at: farAt, tint: farBody, all: [farBody, farTrim, farLamps], n: 0 }, ghost: { at: ghostAt, tint: ghostBody, all: [ghostBody, ghostTrim], n: 0 } };
+    let wheelPos = loft.wheelPos as THREE.Vector3[], wheelScale = loft.wheelPos.map(() => 1), wheelR = anchorR(loft), size = { w: loft.width, l: loft.length }, gone = false, still = 0, fast = 0;
+    const fit = (mg: MeshGeometry) => {
+        if (gone || !meshBodiesOn) return;
+        body.geometry = mg.paint; trim.geometry = mg.dark; glass.geometry = mg.glass; farBody.geometry = ghostBody.geometry = mg.farPaint; farTrim.geometry = ghostTrim.geometry = mg.farDark;
+        trim.material = farTrim.material = meshDarkMaterial(); trim.castShadow = true;
+        paint.side = THREE.DoubleSide; paint.needsUpdate = true;
+        lamps.geometry = mg.lamps ?? NO_LAMPS; farLamps.geometry = mg.farLamps ?? mg.lamps ?? NO_LAMPS;
+        wheels.geometry = mg.wheel; blurred.geometry = mg.wheelBlur;
+        wheelPos = mg.wheelPos; wheelScale = mg.wheelScale; wheelR = mg.wheelR; size = { w: mg.width, l: mg.length };
+    };
+    if (meshId && meshBodiesOn) { const mg = carMeshes().request(meshId); if (mg) fit(mg); else void carMeshes().when(meshId).then(m => { if (m) fit(m); }); }
+    const at = new THREE.Matrix4(), wq = new THREE.Quaternion(), wp = new THREE.Vector3(), ws = new THREE.Vector3(), sp = new THREE.Vector3(), sq = new THREE.Quaternion();
+    return {
+        group, wheelR: () => wheelR,
+        begin: () => { looks.near.n = looks.far.n = looks.ghost.n = still = fast = 0; shadow.count = 0; },
+        put: (look, m, color) => {
+            const L = looks[look]; if (L.n >= cap) return;
+            at.multiplyMatrices(m, LIFT).toArray(L.at.array, L.n * 16); L.tint.setColorAt(L.n++, color);
+            sp.setFromMatrixPosition(m); sp.y = SHADOW_Y; sq.setFromRotationMatrix(m);
+            shadow.setMatrixAt(shadow.count++, at.compose(sp, sq, ws.set(size.w + 0.7, 1, size.l + 0.9)));
+        },
+        wheel: (i, m, steer, spin, quick) => {
+            wq.copy(steer).multiply(sq.setFromAxisAngle(AXLE, spin)); if (wheelPos[i].x < 0) wq.multiply(FLIP);
+            at.compose(wp.copy(wheelPos[i]).setY(wheelPos[i].y + CAR_LIFT), wq, ws.setScalar(wheelScale[i])).premultiply(m);
+            if (quick) blurred.setMatrixAt(fast++, at); else wheels.setMatrixAt(still++, at);
+        },
+        end: () => {
+            for (const L of Object.values(looks)) { for (const x of L.all) { x.count = L.n; x.visible = L.n > 0 && x.geometry !== NO_LAMPS; } L.at.needsUpdate = true; L.tint.instanceColor!.needsUpdate = true; }
+            wheels.count = still; blurred.count = fast; wheels.visible = still > 0; blurred.visible = fast > 0; shadow.visible = shadow.count > 0;
+            wheels.instanceMatrix.needsUpdate = blurred.instanceMatrix.needsUpdate = shadow.instanceMatrix.needsUpdate = true;
+        },
+        dispose: () => { gone = true; group.removeFromParent(); for (const m of group.children as THREE.InstancedMesh[]) m.dispose(); plane.dispose(); paint.dispose(); ghostPaint.dispose(); ghostDark.dispose(); },
+    };
+};
+const anchorR = (g: StyleGeometry) => g.wheelPos[0].y;
 
 /** Remove a car and free what belongs to it alone (shared geometry/materials stay). */
 export const disposeCarModel = (group: THREE.Object3D) => {

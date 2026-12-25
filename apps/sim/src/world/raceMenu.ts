@@ -4,7 +4,12 @@
 import tracksJson from './strip/tracks.json';
 import { EVENTS, EV_COL, TRACK_NAMES, stageOf, type EventDef, type EventType, type StripRecord } from './data';
 import type { TrackId } from './strip/district';
+import { awardFor, raceQuote } from './prizes';
 import { t, type Lang } from '../i18n';
+import { bestsFor } from './bests';
+import { fmtTime } from './fmtTime';
+import { physicsChosen } from './core/switch';
+import { stampNow } from './rules';
 
 /** src/world/strip/circuitMaps.json (tools/blender/circuit_maps.py): outlines in game metres, from the start line */
 export type CircuitMaps = {
@@ -43,36 +48,57 @@ const INDEX = tracksJson.tracks as unknown as { id: string; lenM: number; events
 export const eventsOf = (id: TrackId): EventDef[] => EVENTS.filter(e => e.track === id);
 const locked = (ev: EventDef, rec: StripRecord) => ev.stage > stageOf(rec.rep);
 
-/** a time in seconds as the race HUD and the results card show it: m:ss.hh from a minute, else seconds to the
- *  hundredth; rounded once to the hundredth, so 119.997 reads 2:00.00 (never 1:60.00) */
-export const fmtTime = (s: number): string => {
-  const c = Math.round(s * 100), m = Math.floor(c / 6000), r = (c - m * 6000) / 100;
-  return m ? `${m}:${r.toFixed(2).padStart(5, '0')}` : r.toFixed(2);
-};
 const dist = (m: number, units: Units): string => units === 'mph' ? (m / 1609.344).toFixed(1) + ' mi' : (m / 1000).toFixed(1) + ' km';
 const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
-export type CircuitView = { id: TrackId; n: number; of: number; name: string; country: string; cc: string; blurb: string; length: string; corners: number; events: number; best: string | null; locked: boolean };
+export type CircuitView = { id: TrackId; n: number; of: number; name: string; country: string; cc: string; blurb: string; length: string; corners: number; events: number; best: string | null; bestLabel: string; locked: boolean };
 export function circuitView(id: TrackId, lang: Lang, rec: StripRecord, units: Units, maps: CircuitMaps): CircuitView {
   const i = CIRCUITS.findIndex(c => c.id === id), c = CIRCUITS[i], evs = eventsOf(id);
-  const bests = evs.filter(e => e.loop && rec.best[e.id] != null).map(e => rec.best[e.id]);
+  const all = evs.filter(e => e.loop).map(e => bestsFor(rec, e, stampNow(e, physicsChosen()))), now = all.flatMap(b => b.now?.t ?? []), bests = now.length ? now : all.flatMap(b => b.earlier.flatMap(x => x.t ?? []));
   return {
     id, n: i + 1, of: CIRCUITS.length, name: TRACK_NAMES[id as keyof typeof TRACK_NAMES][lang], country: c.country[lang], cc: c.cc, blurb: c.blurb[lang],
     length: dist(INDEX.find(x => x.id === id)!.lenM, units), corners: maps.circuits[id]?.corners.length ?? 0, events: evs.length,
-    best: bests.length ? fmtTime(Math.min(...bests)) : null, locked: evs.every(e => locked(e, rec)),
+    best: bests.length ? fmtTime(Math.min(...bests)) : null, bestLabel: t(lang, bests.length && !now.length ? 'races.oldBest' : 'races.best'), locked: evs.every(e => locked(e, rec)),
   };
 }
 
-export type EventView = { id: string; type: EventType; name: string; col: string; detail: string; prize: string; best: string | null; locked: boolean; stage: number };
-export function eventViews(id: TrackId, lang: Lang, rec: StripRecord, units: Units): EventView[] {
+export type EventView = { id: string; type: EventType; name: string; col: string; detail: string; prize: string; best: string | null; /** whose best that is: yours, or one of earlier rules */ bestLabel: string; locked: boolean; stage: number };
+/** The best a card shows for an event: this rules' own, a drift's in points; without one, the latest of earlier rules, and it says so. */
+export function bestView(ev: EventDef, lang: Lang, rec: StripRecord): { best: string | null; bestLabel: string } {
+  const { now, earlier } = bestsFor(rec, ev, stampNow(ev, physicsChosen())), b = now ?? earlier[0], drift = ev.type === 'drift';
+  const best = !b ? null : drift && b.p != null ? b.p.toLocaleString('en-US') : b.t != null ? fmtTime(b.t) : null;
+  return { best, bestLabel: t(lang, best != null && !now ? 'races.oldBest' : drift ? 'races.bestScore' : 'races.best') };
+}
+/** The number the Garage's quick race line shows for each event: this rules' best, a drift's in points; an old drift time is not a score and is left out. */
+export function quickBests(rec: StripRecord): Record<string, number> {
+  return Object.fromEntries(EVENTS.flatMap(e => { const { now, earlier } = bestsFor(rec, e, stampNow(e, physicsChosen())), b = now ?? earlier.find(x => e.type !== 'drift' || x.p != null), v = e.type === 'drift' ? b?.p : b?.t; return v != null ? [[e.id, v]] : []; }));
+}
+/** The stage an event's prize is shown at: the driver's own, or for one still locked the stage that opens it. */
+const paysAt = (e: EventDef, rec: StripRecord) => Math.max(stageOf(rec.rep), e.stage);
+/** `prize`: what a win pays at the driver's stage in a car of this `style` (prizes.ts: the rule the server pays by). */
+export function eventViews(id: TrackId, lang: Lang, rec: StripRecord, units: Units, style = 0): EventView[] {
   const lens = INDEX.find(x => x.id === id)!.routeLenM;
   return eventsOf(id).map(e => {
     const len = lens[e.id] ?? 0;
     const detail = e.type === 'drag'
       ? (units === 'mph' ? (len > 600 ? '1/2 mi' : '1/4 mi') : Math.round(len) + ' m')
       : e.loop && e.laps ? `${e.laps} ${t(lang, e.laps === 1 ? 'races.lap' : 'races.laps')} · ${dist(len, units)}` : dist(len, units);
-    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(e.prize), best: rec.best[e.id] != null ? fmtTime(rec.best[e.id]) : null, locked: locked(e, rec), stage: e.stage };
+    return { id: e.id, type: e.type, name: e.name, col: EV_COL[e.type], detail, prize: money(awardFor(e, 1, paysAt(e, rec), style).cash), ...bestView(e, lang, rec), locked: locked(e, rec), stage: e.stage };
   });
+}
+
+/** An event's prize table: a line that says what the figures are, and for each place what it pays and what is on hand
+ *  after it (null where that cannot be said: the event is locked, the rental costs more than there is, or `wallet` is
+ *  null). `wallet`: null for a driver whose money moves by more than the race (a dealer's business, a tester's refill).
+ *  `price`: in a practice car, what renting that car for a paid race costs. */
+export type PrizeView = { line: string; places: { pos: number; prize: string; hand: string | null }[] };
+export function prizeView(e: EventDef, lang: Lang, rec: StripRecord, o: { style: number; wallet: number | null; price?: number }): PrizeView {
+  const q = raceQuote(e, { stage: paysAt(e, rec), style: o.style, wallet: o.wallet ?? 0, price: o.price }), shut = locked(e, rec);
+  const line = shut ? t(lang, 'races.then').replace('{n}', String(e.stage))
+    : o.price === undefined ? t(lang, 'races.now').replace('{n}', String(stageOf(rec.rep))) + (o.wallet === null ? '' : ' ' + t(lang, 'races.have').replace('{money}', money(o.wallet)))
+    : q.short ? t(lang, 'races.rentShort').replace('{price}', money(q.price)).replace('{short}', money(q.short))
+    : t(lang, 'races.rentFirst').replace('{price}', money(q.price));
+  return { line, places: q.places.map(p => ({ pos: p.pos, prize: p.award.cash ? money(p.award.cash) : '—', hand: shut || q.short || o.wallet === null ? null : money(p.wallet) })) };
 }
 
 /** The circuit to show first: the one last raced, else the first with an unwon unlocked lapped event, else the first. */
@@ -111,16 +137,16 @@ export function startAction(ev: EventDef, rec: StripRecord, canDrive: boolean): 
 
 const BY_KEY: Record<string, MenuKey> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter', Escape: 'back', Backspace: 'back' };
 const BY_CODE: Record<string, MenuKey> = { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' };
-/** A keydown while the menu is open. The menu is modal: no keydown but T (the game's key, which closes it) reaches
- *  the game (`stop`). The browser's default is taken (`prevent`) for the menu's own keys and for those the game would
+/** A keydown while the menu is open. The menu is modal: no keydown but the game's own key for it (T, which closes it) reaches
+ *  the game (`stop`). `own`: the codes bound to the race menu; one the menu is worked with (an arrow, Enter, WASD) opens it and
+ *  then works it like the rest. The browser's default is taken (`prevent`) for the menu's own keys and for those the game would
  *  have taken itself (Space would click a button behind the menu, Tab would move behind it, Alt would open the
  *  browser's menu bar on Windows, a letter could start Find); not for the browser's shortcuts or F-keys. `down`
  *  holds the keys pressed since it opened: a repeat counts only for one of them (a steering key held while opening
  *  must not spin the cards), and Enter and Esc never repeat. Keyups are not the menu's: they reach the game, so a key
  *  held when it opened is let go. */
-export function menuKeydown(e: { key: string; code: string; repeat: boolean; ctrlKey?: boolean; metaKey?: boolean }, down: Set<string>): { stop: boolean; prevent: boolean; key?: MenuKey } {
-  if (e.code === 'KeyT') return { stop: false, prevent: false };
-  const k = BY_KEY[e.key] ?? BY_CODE[e.code];
+export function menuKeydown(e: { key: string; code: string; repeat: boolean; ctrlKey?: boolean; metaKey?: boolean }, down: Set<string>, own: readonly string[] = ['KeyT']): { stop: boolean; prevent: boolean; key?: MenuKey } {
+  const k = BY_KEY[e.key] ?? BY_CODE[e.code]; if (!k && own.includes(e.code)) return { stop: false, prevent: false };
   if (!k) return { stop: true, prevent: !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Tab' || e.key === 'Alt') };
   if (e.repeat) { if (k === 'enter' || k === 'back' || !down.has(e.code)) return { stop: true, prevent: true }; }
   else down.add(e.code);

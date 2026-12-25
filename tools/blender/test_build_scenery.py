@@ -15,6 +15,7 @@ for name in ('bpy', 'mathutils', 'mathutils.geometry'):
 sys.modules['mathutils'].Vector = lambda v: v
 sys.modules['mathutils.geometry'].interpolate_bezier = lambda *a: []
 import build_strip as bs  # noqa: E402
+import trackside as ts  # noqa: E402
 
 IDS = ['spa', 'monza', 'silverstone', 'suzuka', 'nurburgring', 'monaco', 'interlagos', 'cota', 'laguna', 'bathurst']
 # what a circuit exports: flat colours share palettes, the two tree species one atlas (one draw call each)
@@ -199,6 +200,19 @@ def test_the_gantry_legs_boards_and_posts_stand_behind_the_barrier_line(tid):
     for x, y in legs: assert abs(-(x - px) * ty + (y - py) * tx) >= e - 0.3, (x, y)
     for m in ('trk_brake', 'trk_marshal', 'trk_orange'):
         for x, y, z in B.parts.get(m, ([], [], []))[0]: assert not G.near((x, y), e - 0.3), (m, x, y, z)
+
+
+@pytest.mark.parametrize('tid', ['suzuka', 'monaco'])
+def test_the_barriers_are_drawn_up_to_where_the_walls_end(tid):
+    """Where the ends of two barriers cross both stop there, the drawn ones like the walls a car meets."""
+    pts, w = load(tid); parts = built(tid).parts; feet = {(x, y) for m in ('trk_solid', 'trk_wall', 'trk_tyres') for x, y, z in parts[m][0]}; short = 0
+    for side in (1, -1):
+        d = side * (w / 2 + ts.WALL_GAP); off = ts.offset_polyline(pts, d, True)
+        for (ix, c), (run, _c) in zip(ts.wall_run_idx(pts, True, d, w), ts.wall_runs(pts, True, d, w)):
+            assert set(run) <= feet
+            for e in (0, -1):
+                if not c and run[e] != off[ix[e]]: assert off[ix[e]] not in feet; short += 1
+    assert short == {'suzuka': 8, 'monaco': 2}[tid]
 
 
 @pytest.mark.parametrize('tid', IDS)

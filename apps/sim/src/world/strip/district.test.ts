@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import hubJson from './hub.json';
 import { HUB, TRACKS, forgetTrack, markerFor, offsetOf, routeFor, trackOfEvent, type Pt, type TrackData } from './district';
 import { readTrackSync, setTrackDir } from './districtNode';
 import { routePoint } from './routes';
@@ -36,6 +37,13 @@ describe('district data', () => {
       for (const e of t.events) { expect(data[t.id].routes[e], e).toBeDefined(); expect(trackOfEvent(e)).toBe(t.id); }
     }
     expect(() => trackOfEvent('nope')).toThrow();
+  });
+  it('the paddock\'s roads never double back, and run where the exported ones do', () => {
+    for (const [i, r] of HUB.roads.entries()) {
+      const was = hubJson.roads[i], n = r.pts.length, line = r.loop ? [...r.pts, r.pts[0]] : r.pts; expect({ ...r, pts: 0 }).toEqual({ ...was, pts: 0 });
+      const old = r.loop ? [...was.pts, was.pts[0]] as Pt[] : was.pts as Pt[]; for (const q of r.pts) expect(wallDist(q, [old]), `${r.id} at ${q}`).toBeLessThan(2.5); for (const q of was.pts as Pt[]) expect(wallDist(q, [line]), `${r.id} at ${q}`).toBeLessThan(3.5); // (the exported line shoots over in the four corners)
+      for (let k = r.loop ? 0 : 1; k < (r.loop ? n : n - 1); k++) { const a = r.pts[(k + n - 1) % n], b = r.pts[k], c = r.pts[(k + 1) % n], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]]; expect((u[0] * v[0] + u[1] * v[1]) / Math.hypot(u[0], u[1]) / Math.hypot(v[0], v[1]), `${r.id} at ${b}`).toBeGreaterThan(.7); }
+    }
   });
   it('no circuit overlaps the hub (its bounds plus 200 m)', () => {
     const M = 200, h = { minX: HUB.bounds.minX - M, minZ: HUB.bounds.minZ - M, maxX: HUB.bounds.maxX + M, maxZ: HUB.bounds.maxZ + M };
@@ -143,6 +151,14 @@ describe('district data', () => {
     await d.loadTrack('bathurst', f);
     expect(calls).toBe(1); expect(a).toBe(b); expect(url).toBe('/strip/tracks/bathurst.json');
     expect(d.trackLoaded('bathurst')).toBe(a);
+  });
+  it('a road that is never answered is given up, and the next one who asks for it asks anew', async () => {
+    vi.resetModules(); const d = await import('./district'), { SILENT_MS } = await import('./download'), urls: string[] = [], file = fs.readFileSync(path.join(dir(), 'bathurst.json'), 'utf8'); let good = false; vi.useFakeTimers();
+    vi.stubGlobal('fetch', (u: string, o?: { signal?: AbortSignal }) => { urls.push(u); return good ? Promise.resolve(new Response(file)) : new Promise((_, no) => { o?.signal?.addEventListener('abort', () => no(new Error('dropped'))); }); });
+    try {
+      let how = 'waits'; const a = d.loadTrack('bathurst'); void a.then(() => { how = 'came'; }, () => { how = 'given up'; }); expect(d.loadTrack('bathurst')).toBe(a); // (one request for all who ask meanwhile)
+      await vi.advanceTimersByTimeAsync(SILENT_MS + 10); expect(how).toBe('given up'); good = true; vi.useRealTimers(); expect((await d.loadTrack('bathurst')).id).toBe('bathurst'); expect(urls).toEqual(['/strip/tracks/bathurst.json', '/strip/tracks/bathurst.json']);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
   it('forgetTrack drops the track and its cached routes', () => {
     routeFor('royal_gp');

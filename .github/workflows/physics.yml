@@ -1,0 +1,33 @@
+name: Physics
+
+# The physics package's own checks. Nothing here builds, serves or deploys the game.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['packages/physics/**', 'packages/engine/**', '.github/workflows/physics.yml']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @micar/physics typecheck
+      - run: pnpm --filter @micar/physics test
+
+  # one state hash in Node, Chromium, Firefox and WebKit
+  runtimes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @micar/sim exec playwright install --with-deps chromium firefox webkit
+      - run: node packages/physics/scripts/runtimes.mjs

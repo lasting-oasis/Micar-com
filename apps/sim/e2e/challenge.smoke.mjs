@@ -57,6 +57,7 @@ try {
   await host.p.fill('input[type=text]', 'HostBot');
   await host.p.getByRole('button', { name: /Race as guest/i }).click();
   await host.p.waitForSelector('[aria-label="Rental counter"]', { timeout: 120000 });
+  await host.p.click('[data-way="online"]'); // the counter opens on free practice
   await host.p.getByRole('button', { name: 'Challenge a friend' }).click();
   await host.p.getByRole('button', { name: /Drag: Royal Park Quarter/ }).click();
   await host.p.getByRole('button', { name: 'Get the link' }).click();

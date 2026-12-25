@@ -1,9 +1,11 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { EVENTS } from './data';
+import { raceFloor, scoreCap } from './payout';
 import { TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
 import {
-  GO_LEAD_MS, GRID_SIZES, LOAD_TIMEOUT_MS, QUICK_CAR, QUICK_WAIT_MS, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, makeCode, markReady, mergeQuick, missedLoad,
+  GO_LEAD_MS, GRID_SIZES, LOAD_TIMEOUT_MS, QUICK_CAR, QUICK_WAIT_MS, SLOT_COLORS, claimFinish, createRoom, findQuick, holdsLoan, invitation, joinRoom, leaveRoom, makeCode, markReady, mergeQuick, missedLoad, onRecordIn,
   normalizeCode, quickEventOf, quickWaiting, quitRace, roomMaxFrom, roomSizeFor, roomView, roundPose, setRace, startRace, sweep, tick, type Room,
 } from './race';
 
@@ -15,7 +17,7 @@ const who = (id: string) => ({ id, name: id.toUpperCase() });
 const m = (room: Room, id: string) => room.members.find(x => x.id === id)!;
 const states = (room: Room) => room.members.map(x => x.state);
 
-/** A waiting room on the Royal Park Quarter (a 402 m drag: its floor is 402 / 50 = 8.04 s) with a (the host), b and c. */
+/** A waiting room on the Royal Park Quarter (a 402 m drag: its floor is 6.68 s, payout.ts raceFloor) with a (the host), b and c. */
 function open3(eventId = 'royal_drag') {
   const rooms = new Map<string, Room>();
   const made = createRoom(rooms, who('a'), { eventId, car: 'ronin' }, 1, () => 0.3);
@@ -189,6 +191,45 @@ describe('the start', () => {
   });
 });
 
+describe('a finish the server followed (runCheck.ts)', () => {
+  /** what was seen: at the line at `home` (ms), every stretch of it or not */
+  const seen = (home: number | null, whole = true) => ({ home, fits: (at: number) => home !== null && Math.abs(at - home) <= 250, whole: (at: number) => whole && home !== null && Math.abs(at - home) <= 250 });
+  const say = (room: Room, id: string, time: unknown, now: number, s?: ReturnType<typeof seen>) => claimFinish(room, id, { time, score: 0, failed: false }, now, s);
+  it('one that was three seconds on its way keeps its time, and still wins', () => {
+    const { room } = racing3(0);
+    expect(say(room, 'b', 21, 21_050, seen(21_010))).toEqual({ ok: true });
+    expect(say(room, 'a', 20.1, 23_100, seen(20_080))).toEqual({ ok: true });
+    leaveRoom(room, 'c', 23_200, false);
+    expect(room.last!.rows.map(r => [r.id, r.time, !!r.seen])).toEqual([['a', 20.1, true], ['b', 21, true], ['c', null, false]]);
+  });
+  it('a time the poses do not show is replaced by the one they do, not by when the word came', () => {
+    const { room } = racing3(0);
+    say(room, 'a', 19.7, 23_100, seen(20_080)); expect(m(room, 'a').time).toBe(20.08);
+    say(room, 'b', 'junk', 23_100, seen(20_500)); expect(m(room, 'b').time).toBe(20.5);
+    say(room, 'c', 23, 23_100, seen(6_600)); expect(room.last!.rows.find(r => r.id === 'c')!.time).toBe(Math.round(raceFloor(EVENTS.find(e => e.id === 'royal_drag')!) * 1000) / 1000); // never under the floor of the track
+  });
+  it('nobody followed, or followed to the line: the old bounds, and not marked as seen', () => {
+    for (const s of [undefined, seen(null)]) {
+      const { room } = racing3(0);
+      say(room, 'a', 19.9, 20_300, s); say(room, 'b', 19.7, 20_300, s);
+      expect([m(room, 'a').time, m(room, 'b').time]).toEqual([19.9, 20.3]); expect(m(room, 'a').seen).toBeUndefined();
+    }
+  });
+  it('one that was followed with gaps stands, and is not marked', () => {
+    const { room } = racing3(0); say(room, 'a', 20.1, 23_100, seen(20_080, false));
+    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 20.1 }); expect(m(room, 'a').seen).toBeUndefined();
+  });
+  it('said again, it is answered with the row it has; a race the room does not hold has none', () => {
+    const { room } = racing3(0); say(room, 'a', 20.1, 20_200, seen(20_080));
+    const row = onRecordIn(room, 'a', 1); expect(row).toMatchObject({ id: 'a', time: 20.1, seen: true });
+    expect(say(room, 'a', 8.1, 20_300, seen(8_100))).toEqual({ ok: false, why: 'state' }); expect(onRecordIn(room, 'a', 1)).toEqual(row);
+    expect(onRecordIn(room, 'b', 1)).toBeNull(); expect(onRecordIn(room, 'a', 2)).toBeNull();
+    leaveRoom(room, 'b', 21_000, false); leaveRoom(room, 'c', 21_000, false);
+    expect(onRecordIn(room, 'a', 1)).toMatchObject({ time: 20.1, pos: 1 });
+    startRace(room, 'a', 22_000); expect(m(room, 'a').seen).toBeUndefined();
+  });
+});
+
 describe('the finish', () => {
   /** a's time after claiming `time` when the server's own clock says 20.3 s */
   const claimed = (time: unknown) => { const { room } = racing3(0); finish(room, 'a', time, 20_300); return m(room, 'a').time; };
@@ -198,18 +239,18 @@ describe('the finish', () => {
     expect(claimed(20.35)).toBe(20.35);    // a hair over: the two clocks do not agree to the millisecond
     expect(claimed(19.7)).toBe(20.3);      // 0.6 s under: the server's figure
     expect(claimed(20.5)).toBe(20.3);      // 0.2 s over
-    expect(claimed(7.04)).toBe(20.3);
+    expect(claimed(6.64)).toBe(20.3);
     for (const junk of ['20', NaN, Infinity, -Infinity, null, undefined, {}]) expect(claimed(junk)).toBe(20.3);
     expect(claimed(20.1234567)).toBe(20.123); // to the millisecond
   });
   it('a claim under the floor of the track never stands, even inside the tolerance', () => {
     const { room } = racing3(0);
-    expect(finish(room, 'a', 7.94, 8_240)).toEqual({ ok: true }); // the server saw 8.24 s; nobody covers 402 m in 7.94
-    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 8.24 });
+    expect(finish(room, 'a', 6.55, 6_850)).toEqual({ ok: true }); // the server saw 6.85 s; nobody covers 402 m in 6.55
+    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 6.85 });
   });
   it('a finish before the floor has passed is refused', () => {
     const { room } = racing3(0);
-    expect(finish(room, 'a', 20, 7_040)).toEqual({ ok: false, why: 'state' });
+    expect(finish(room, 'a', 20, 6_640)).toEqual({ ok: false, why: 'state' });
     expect(m(room, 'a')).toMatchObject({ state: 'racing', time: null });
     expect(room.closesAt).toBeNull();
     expect(finish(room, 'd', 20, 20_000)).toEqual({ ok: false, why: 'state' }); // not in the room
@@ -262,7 +303,7 @@ describe('the finish', () => {
     expect(room.last!.rows.map(r => [r.id, r.pos, r.score, r.time])).toEqual([['c', 1, 3400, 42], ['b', 2, 3400, 45], ['a', 3, 1200, 40]]);
     const junk = racing3(0, 'harbour_drift').room;
     finish(junk, 'a', 40, 40_000, -5); finish(junk, 'b', 41, 41_000, NaN); finish(junk, 'c', 42, 42_000, 1e12);
-    expect(junk.last!.rows.map(r => [r.id, r.score])).toEqual([['c', 9_999_999], ['a', 0], ['b', 0]]);
+    expect(junk.last!.rows.map(r => [r.id, r.score])).toEqual([['c', scoreCap(EVENTS.find(e => e.id === 'harbour_drift')!)], ['a', 0], ['b', 0]]);
     const frac = racing3(0, 'harbour_drift').room;
     finish(frac, 'a', 40, 40_000, 1234.6);
     expect(m(frac, 'a').score).toBe(1235);

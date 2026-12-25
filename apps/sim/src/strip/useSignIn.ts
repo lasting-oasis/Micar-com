@@ -83,6 +83,9 @@ export function useEmailLink(ensureGuest?: () => void) {
   const linkSent = useGameStore(s => s.linkSent);
   const driveNotice = useGameStore(s => s.driveNotice);
 
+  // the address is its driver's: whoever has the page after them (the account panel is there all along) finds the form empty
+  const whose = useGameStore(s => s.account?.id);
+  useEffect(() => { setEmail(''); setNote(''); }, [whose]);
   useEffect(() => () => { cancel.current?.(); }, []);
   useEffect(() => {
     if (!busy) return;

@@ -9,53 +9,54 @@ export type CarSpec = {
   zeroToSixty: number;   // seconds
   topSpeedMph: number;   // governed / rated top speed
   drive: 'FWD' | 'RWD' | 'AWD' | '4WD';
+  heldAt70?: number;     // what holds it back as it coasts at 70 mph, lbf: the middle one of the cars like it in the EPA's lists (world/lab/coastDowns.tsv)
 };
 
-const S = (engine: string, hp: number, weightLb: number, zeroToSixty: number, topSpeedMph: number, drive: CarSpec['drive']): CarSpec =>
-  ({ engine, hp, weightLb, zeroToSixty, topSpeedMph, drive });
+const S = (engine: string, hp: number, weightLb: number, zeroToSixty: number, topSpeedMph: number, drive: CarSpec['drive'], heldAt70?: number): CarSpec =>
+  ({ engine, hp, weightLb, zeroToSixty, topSpeedMph, drive, ...(heldAt70 && { heldAt70 }) });
 
 const MODEL_SPECS: Record<string, CarSpec> = {
   // Toyota
-  'Toyota Camry':     S('2.5L I4', 203, 3340, 7.6, 135, 'FWD'),
-  'Toyota Corolla':   S('1.8L I4', 139, 2900, 9.8, 115, 'FWD'),
-  'Toyota RAV4':      S('2.5L I4', 203, 3450, 8.1, 120, 'AWD'),
-  'Toyota Tacoma':    S('3.5L V6', 278, 4400, 7.5, 112, '4WD'),
-  'Toyota Tundra':    S('5.7L V8', 381, 5500, 6.3, 112, '4WD'),
-  'Toyota Prius':     S('1.8L I4 Hybrid', 121, 3050, 10.0, 112, 'FWD'),
-  'Toyota Sienna':    S('3.5L V6', 296, 4500, 7.4, 115, 'FWD'),
-  'Toyota Supra':     S('3.0L Turbo I6', 382, 3400, 3.9, 155, 'RWD'),
+  'Toyota Camry':     S('2.5L I4', 203, 3340, 7.6, 135, 'FWD', 119),
+  'Toyota Corolla':   S('1.8L I4', 139, 2900, 9.8, 115, 'FWD', 125),
+  'Toyota RAV4':      S('2.5L I4', 203, 3450, 8.1, 120, 'AWD', 160),
+  'Toyota Tacoma':    S('3.5L V6', 278, 4400, 7.5, 112, '4WD', 230),
+  'Toyota Tundra':    S('5.7L V8', 381, 5500, 6.3, 112, '4WD', 288),
+  'Toyota Prius':     S('1.8L I4 Hybrid', 121, 3050, 10.0, 112, 'FWD', 107),
+  'Toyota Sienna':    S('3.5L V6', 296, 4500, 7.4, 115, 'FWD', 184),
+  'Toyota Supra':     S('3.0L Turbo I6', 382, 3400, 3.9, 155, 'RWD', 148),
   // Ford
-  'Ford F-150':       S('2.7L EcoBoost V6', 325, 4700, 6.2, 107, '4WD'),
-  'Ford Ranger':      S('2.3L EcoBoost I4', 270, 4150, 6.9, 112, '4WD'),
-  'Ford Mustang':     S('5.0L V8', 460, 3800, 4.3, 155, 'RWD'),
-  'Ford Explorer':    S('2.3L EcoBoost I4', 300, 4350, 7.0, 120, 'AWD'),
-  'Ford Escape':      S('1.5L EcoBoost I3', 181, 3300, 8.7, 115, 'FWD'),
-  'Ford Focus':       S('2.0L I4', 160, 2950, 8.4, 125, 'FWD'),
-  'Ford Fusion':      S('2.5L I4', 175, 3450, 8.6, 125, 'FWD'),
+  'Ford F-150':       S('2.7L EcoBoost V6', 325, 4700, 6.2, 107, '4WD', 216),
+  'Ford Ranger':      S('2.3L EcoBoost I4', 270, 4150, 6.9, 112, '4WD', 212),
+  'Ford Mustang':     S('5.0L V8', 460, 3800, 4.3, 155, 'RWD', 161),
+  'Ford Explorer':    S('2.3L EcoBoost I4', 300, 4350, 7.0, 120, 'AWD', 184),
+  'Ford Escape':      S('1.5L EcoBoost I3', 181, 3300, 8.7, 115, 'FWD', 153),
+  'Ford Focus':       S('2.0L I4', 160, 2950, 8.4, 125, 'FWD', 132),
+  'Ford Fusion':      S('2.5L I4', 175, 3450, 8.6, 125, 'FWD', 131),
   // Honda
-  'Honda Civic':      S('2.0L I4', 158, 2900, 8.2, 125, 'FWD'),
-  'Honda Accord':     S('1.5L Turbo I4', 192, 3150, 7.3, 125, 'FWD'),
-  'Honda CR-V':       S('1.5L Turbo I4', 190, 3450, 8.0, 120, 'AWD'),
-  'Honda Pilot':      S('3.5L V6', 280, 4300, 7.0, 112, 'AWD'),
-  'Honda Odyssey':    S('3.5L V6', 280, 4500, 7.2, 115, 'FWD'),
-  'Honda Fit':        S('1.5L I4', 130, 2600, 9.0, 115, 'FWD'),
-  'Honda Ridgeline':  S('3.5L V6', 280, 4450, 6.9, 112, 'AWD'),
+  'Honda Civic':      S('2.0L I4', 158, 2900, 8.2, 125, 'FWD', 117),
+  'Honda Accord':     S('1.5L Turbo I4', 192, 3150, 7.3, 125, 'FWD', 133),
+  'Honda CR-V':       S('1.5L Turbo I4', 190, 3450, 8.0, 120, 'AWD', 162),
+  'Honda Pilot':      S('3.5L V6', 280, 4300, 7.0, 112, 'AWD', 189),
+  'Honda Odyssey':    S('3.5L V6', 280, 4500, 7.2, 115, 'FWD', 167),
+  'Honda Fit':        S('1.5L I4', 130, 2600, 9.0, 115, 'FWD', 129),
+  'Honda Ridgeline':  S('3.5L V6', 280, 4450, 6.9, 112, 'AWD', 198),
   // Chevrolet
-  'Chevy Silverado':  S('5.3L V8', 355, 4900, 6.4, 105, '4WD'),
-  'Chevy Colorado':   S('3.6L V6', 308, 4300, 6.6, 112, '4WD'),
-  'Chevy Camaro':     S('6.2L V8', 455, 3700, 4.0, 165, 'RWD'),
-  'Chevy Corvette':   S('6.2L V8', 490, 3550, 3.0, 184, 'RWD'),
-  'Chevy Equinox':    S('1.5L Turbo I4', 170, 3300, 9.2, 115, 'FWD'),
-  'Chevy Tahoe':      S('5.3L V8', 355, 5600, 7.0, 112, '4WD'),
-  'Chevy Malibu':     S('1.5L Turbo I4', 160, 3150, 8.3, 120, 'FWD'),
+  'Chevy Silverado':  S('5.3L V8', 355, 4900, 6.4, 105, '4WD', 233),
+  'Chevy Colorado':   S('3.6L V6', 308, 4300, 6.6, 112, '4WD', 214),
+  'Chevy Camaro':     S('6.2L V8', 455, 3700, 4.0, 165, 'RWD', 166),
+  'Chevy Corvette':   S('6.2L V8', 490, 3550, 3.0, 184, 'RWD', 149),
+  'Chevy Equinox':    S('1.5L Turbo I4', 170, 3300, 9.2, 115, 'FWD', 153),
+  'Chevy Tahoe':      S('5.3L V8', 355, 5600, 7.0, 112, '4WD', 236),
+  'Chevy Malibu':     S('1.5L Turbo I4', 160, 3150, 8.3, 120, 'FWD', 128),
   // BMW
-  'BMW 3 Series':     S('2.0L Turbo I4', 255, 3550, 5.4, 130, 'RWD'),
-  'BMW 5 Series':     S('2.0L Turbo I4', 248, 3800, 6.0, 130, 'RWD'),
-  'BMW X5':           S('3.0L Turbo I6', 335, 4900, 5.3, 130, 'AWD'),
-  'BMW X3':           S('2.0L Turbo I4', 248, 4100, 6.0, 130, 'AWD'),
-  'BMW M4':           S('3.0L Twin-Turbo I6', 473, 3800, 3.8, 155, 'RWD'),
-  'BMW 4 Series':     S('2.0L Turbo I4', 255, 3650, 5.5, 130, 'RWD'),
-  'BMW Z4':           S('2.0L Turbo I4', 255, 3300, 5.2, 155, 'RWD'),
+  'BMW 3 Series':     S('2.0L Turbo I4', 255, 3550, 5.4, 130, 'RWD', 135),
+  'BMW 5 Series':     S('2.0L Turbo I4', 248, 3800, 6.0, 130, 'RWD', 138),
+  'BMW X5':           S('3.0L Turbo I6', 335, 4900, 5.3, 130, 'AWD', 197),
+  'BMW X3':           S('2.0L Turbo I4', 248, 4100, 6.0, 130, 'AWD', 171),
+  'BMW M4':           S('3.0L Twin-Turbo I6', 473, 3800, 3.8, 155, 'RWD', 168),
+  'BMW 4 Series':     S('2.0L Turbo I4', 255, 3650, 5.5, 130, 'RWD', 135),
+  'BMW Z4':           S('2.0L Turbo I4', 255, 3300, 5.2, 155, 'RWD', 144),
   // MiCar fleet (the Strip rentals; figures from the driving model)
   'Civet R': S('2.0L I4', 157, 2600, 8.2, 130, 'FWD'),
   'Kanjo S': S('1.6L I4', 168, 2250, 7.4, 135, 'FWD'),
@@ -82,10 +83,13 @@ export function getCarSpec(car: { make?: string; model?: string; bodyStyle?: str
   return MODEL_SPECS[`${make} ${car.model}`] || STYLE_SPECS[car.bodyStyle || fallbackStyle] || STYLE_SPECS.sedan;
 }
 
-export function hasModelSpec(car: { make?: string; model?: string }): boolean {
-  const make = MAKE_ALIASES[car.make || ''] || car.make || '';
-  return `${make} ${car.model}` in MODEL_SPECS;
+/** The name a model with figures of its own goes by in this table; null for any other. */
+export function modelKey(car: { make?: string; model?: string }): string | null {
+  const key = `${MAKE_ALIASES[car.make || ''] || car.make || ''} ${car.model}`; return Object.prototype.hasOwnProperty.call(MODEL_SPECS, key) ? key : null;
 }
+export const hasModelSpec = (car: { make?: string; model?: string }): boolean => modelKey(car) !== null;
 
-/** "2.5L I4 · 203 hp · 0–60 7.6s" */
-export const specLine = (s: CarSpec) => `${s.engine} · ${s.hp} hp · 0–60 ${s.zeroToSixty.toFixed(1)}s`;
+/** "0–60 mph 7.6 s": a time to a speed means nothing without its unit. */
+export const sixtyText = (s: CarSpec) => `0–60 mph ${s.zeroToSixty.toFixed(1)} s`;
+/** "2.5L I4 · 203 hp · 0–60 mph 7.6 s" */
+export const specLine = (s: CarSpec) => `${s.engine} · ${s.hp} hp · ${sixtyText(s)}`;

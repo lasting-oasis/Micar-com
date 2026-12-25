@@ -71,6 +71,10 @@ export type PhysicsSheet = {
   transmissionType: Sourced<TransmissionType> | null;
   /** Forward ratios, first gear first. For a cvt or ecvt: the lowest and the highest ratio. */
   gearRatios: Sourced<number[]> | null;
+  /** Forward gears of a stepped box whose ratios are not on file: the resolver spaces that many. Left out by a sheet that does not say. */
+  gearCount?: Sourced<number>;
+  /** Engine rpm per mph of road speed in top gear, as measured on a test car (EPA's N/V ratio): used when no ratios are on file. */
+  topGearRpmPerMph?: Sourced<number>;
   finalDriveRatio: N;
   diffFront: Sourced<DiffKind> | null; diffRear: Sourced<DiffKind> | null;
 
@@ -124,6 +128,10 @@ export type TyreParams = {
   rollRes: number;
   /** Pneumatic trail at small slip, m. */
   trail0: number;
+  /** Grip over a touring tyre's on a fully wet road, on loose ground and on snow (surfaces.ts). */
+  wetGrip: number; looseGrip: number; snowGrip: number;
+  /** The tread temperature this tyre grips best at and how far off it costs the first few percent, C; the sliding work, J, that wears it out (wear.ts). */
+  tempBest: number; tempSpread: number; wearEnergy: number;
 };
 
 /** What the engine's tables were built from. A part changes these and the tables are rebuilt: see engine.ts. */
@@ -224,6 +232,8 @@ export type ChassisModel = {
   rollCentreFront: number; rollCentreRear: number;
   /** Share of the pitching moment carried by the links at once, not through the springs: braking (front), driving (rear). 0 to 1. */
   antiDive: number; antiSquat: number;
+  /** How far a wheel can move up and down from rest before its stops, m (ride.ts). */
+  bumpTravel: number; droopTravel: number;
   /** Steer angle of the front wheels at full lock, rad; turns of the steering wheel per radian at the road wheels. */
   maxSteer: number; steerRatio: number;
 };
@@ -233,6 +243,8 @@ export type BrakeModel = {
   maxTorqueFront: number; maxTorqueRear: number;
   /** N m at one rear wheel at full handbrake. */
   handbrakeTorque: number;
+  /** Disc temperature where fade starts, C, and the heat one front or rear disc takes per degree, J/K (wear.ts). */
+  fadeTemp: number; heatFront: number; heatRear: number;
 };
 
 export type AeroModel = {
@@ -278,6 +290,8 @@ export type SurfaceSample = {
   height: number; gradX: number; gradY: number;
   /** Multiplies tyre friction (1 on dry asphalt) and rolling resistance (1 on asphalt). */
   grip: number; rolling: number;
+  /** How wet, how loose and how snowy the surface is, 0 to 1 (none when left out): each tyre copes in its own way (surfaces.ts). */
+  wet?: number; loose?: number; snow?: number;
 };
 export type WorldQuery = { surfaceAt(x: number, y: number, out: SurfaceSample): void };
 
@@ -347,11 +361,24 @@ export type VehicleState = {
   tcsActive: number; escActive: number; limiterActive: number;
   /** Controller memory for ABS (per wheel), TCS and ESC. */
   absHold: Float64Array;         // length 4
+  /** How much more of the brake pedal one front wheel may have than the other on split grip, 0 to 1 (brakes.ts). */
+  absSplit: number;
   tcsCut: number;
+  /** N m of brake traction control holds on each driven wheel that spins past its partner on the axle. */
+  tcsBrake: Float64Array;        // length 4
   /** kg of nitrous left. */
   nitrousLeft: number;
   /** m driven, kg of fuel (or J of battery energy for an electric car) used. */
   distance: number; energyUsed: number;
+  /** The pedal (0 to 1) as the gearbox controller reads it, through its filter (systems.ts shiftPedalStep): the next substep's gear choice reads it. */
+  shiftPedal: number;
+  /** The wheels and the body on an uneven road (ride.ts holds the layout). */
+  ride: Float64Array;            // length 19
+  /** Heat and wear: 0 is off (wear.ts setWear). Then per wheel the tread's temperature, C, the tyre's life left (1 to 0) and the disc's temperature, C. */
+  wearRate: number;
+  tyreTemp: Float64Array; tyreLife: Float64Array; brakeTemp: Float64Array;
+  /** How deep the car runs in another's tow, 0 to 1 (contact.ts draftBehind): the game sets it. */
+  draft: number;
 };
 
 export type Telemetry = {
@@ -368,6 +395,8 @@ export type Telemetry = {
   wheelUse: Float64Array;
   absActive: boolean; tcsActive: boolean; escActive: boolean; limiterActive: boolean;
   nitrousLeft: number;
+  /** How far each wheel's suspension is pressed in, m, and the body's height on an uneven road, m. */
+  wheelTravel: Float64Array; rideHeight: number;
 };
 
 /* ------------------------------------------------------------------ the bench */
@@ -418,9 +447,15 @@ export type Setup = {
   aeroFront?: number; aeroRear?: number;
   /** Tyre pressure as a multiple of the recommended one, front and rear. */
   pressureFront?: number; pressureRear?: number;
-  /** Degrees of negative camber front and rear. */
+  /** Degrees of negative camber front and rear (a car is delivered with about 0.8). */
   camberFront?: number; camberRear?: number;
   /** Locking of a limited-slip differential as a multiple of the part's own. */
   diffLock?: number;
+  /** A boosted engine's full-boost gauge pressure as a multiple of what its parts give (still held by the knock and airflow limits). */
+  boostTarget?: number;
+  /** A turbo's spool time (its lag) as a multiple of what its parts give: a bigger figure builds boost more slowly. */
+  spoolTime?: number;
+  /** A nitrous kit's shot as a multiple of the kit's own; the same bottle empties as much faster. */
+  nitrousPower?: number;
 };
 export type Build = { parts: readonly FittedPart[]; setup: Setup };

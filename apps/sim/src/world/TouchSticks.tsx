@@ -3,6 +3,9 @@
 // stick or button follows one finger from the moment it lands until it lifts or the browser takes it back, and writes
 // into `touchSticks`, which InputMap reads. Moves change the DOM directly: no React render per touch.
 import { useEffect, useRef } from 'react';
+import { useLang, t } from '../i18n';
+import { TC } from './hudLayout';
+import type { TouchHold } from './options';
 import { FingerSlot, onSticksReleased, releaseSticks, setSteerStick, touchSticks } from './sticks';
 
 /** degrees the drawn wheel turns at full lock */
@@ -95,26 +98,29 @@ const Tap = ({ label, aria, onTap }: { label: string; aria: string; onTap: () =>
 
 const steerMove = (x: number) => { setSteerStick(x); };
 const gasMove = (_x: number, y: number) => { touchSticks.gasY = y; };
-const setDrift = (on: boolean) => { touchSticks.drift = on; };
-const setNos = (on: boolean) => { touchSticks.nos = on; };
+const SET: Readonly<Record<TouchHold, (on: boolean) => void>> = { nos: on => { touchSticks.nos = on; }, drift: on => { touchSticks.drift = on; }, handbrake: on => { touchSticks.hb = on; }, lookBack: on => { touchSticks.look = on; } };
 
-export function TouchSticks({ gears }: { gears: boolean }) {
+export function TouchSticks({ gears, holds: [a, b], left = false }: { gears: boolean; holds: readonly [TouchHold | null, TouchHold | null]; left?: boolean }) {
+  const lang = useLang();
   const wheel = useRef<HTMLDivElement>(null);
   const steer = useStick((x) => { steerMove(x); if (wheel.current) wheel.current.style.transform = `rotate(${x * WHEEL_MAX}deg)`; });
   // the gas stick moves only up and down: its knob stays on the line, its sideways travel is never read
   const gas = useStick((_x, y) => { gasMove(0, y); if (gas.knob.current) gas.knob.current.style.transform = `translate(0px, ${-y * ((gas.pad.current?.offsetWidth ?? 140) / 2 - 10)}px)`; });
   useEffect(() => () => releaseSticks(), []);
-  const bottom = { bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' };
+  const bottom = { bottom: `calc(${TC.bottom}px + env(safe-area-inset-bottom, 0px))` };
+  // the wheel's side and the pedals' side: swapped, and each row turned round, for a left-handed driver
+  const at = (side: 'left' | 'right') => ({ ...bottom, [side]: `max(${TC.side}px, calc(env(safe-area-inset-${side}, 0px) + 12px))` });
+  const wheelSide = left ? 'right' : 'left', pedalSide = left ? 'left' : 'right';
   return (
     <>
-      <div className="fixed flex flex-col items-start gap-3" style={{ ...bottom, left: 'max(20px, calc(env(safe-area-inset-left, 0px) + 12px))' }}>
+      <div className={`fixed flex flex-col gap-3 ${left ? 'items-end' : 'items-start'}`} style={at(wheelSide)}>
         {gears && (
-          <div className="flex gap-2.5">
-            <Tap label="▼ Gear" aria="Shift down" onTap={() => { touchSticks.shiftDn = true; }} />
-            <Tap label="▲ Gear" aria="Shift up" onTap={() => { touchSticks.shiftUp = true; }} />
+          <div className={`flex gap-2.5 ${left ? 'flex-row-reverse' : ''}`}>
+            <Tap label={t(lang, 'ctl.gearDn')} aria={t(lang, 'ctl.gearDn.aria')} onTap={() => { touchSticks.shiftDn++; }} />
+            <Tap label={t(lang, 'ctl.gearUp')} aria={t(lang, 'ctl.gearUp.aria')} onTap={() => { touchSticks.shiftUp++; }} />
           </div>
         )}
-        <div ref={steer.pad} className={stickBox} role="slider" aria-label="Steering">
+        <div ref={steer.pad} className={stickBox} role="slider" aria-label={t(lang, 'ctl.steer')}>
           <div ref={steer.knob} className="absolute left-1/2 top-1/2 -ml-[30px] -mt-[30px] w-[60px] h-[60px] rounded-full bg-night border-2 border-white/80 shadow-lg will-change-transform">
             <div ref={wheel} className="absolute inset-1">
               <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full h-full block">
@@ -128,15 +134,17 @@ export function TouchSticks({ gears }: { gears: boolean }) {
           </div>
         </div>
       </div>
-      <div className="fixed flex flex-col items-end gap-3" style={{ ...bottom, right: 'max(20px, calc(env(safe-area-inset-right, 0px) + 12px))' }}>
-        <div className="flex gap-2.5 w-[140px]">
-          <Hold label="NOS" aria="Nitrous (hold)" set={setNos} className="flex-1" />
-          <Hold label="Drift" aria="Drift (hold)" set={setDrift} className="flex-[1.35]" />
-        </div>
-        <div ref={gas.pad} className={stickBox} role="slider" aria-label="Gas and brake">
+      <div className="fixed flex flex-col items-end gap-3" style={at(pedalSide)}>
+        {(a || b) && (
+          <div className={`flex gap-2.5 w-[140px] ${left ? 'flex-row-reverse' : ''}`}>
+            {a && <Hold key={a} label={t(lang, 'ctl.' + a)} aria={t(lang, 'ctl.' + a + '.aria')} set={SET[a]} className="flex-1 min-w-0" />}
+            {b && <Hold key={b} label={t(lang, 'ctl.' + b)} aria={t(lang, 'ctl.' + b + '.aria')} set={SET[b]} className="flex-[1.35] min-w-0" />}
+          </div>
+        )}
+        <div ref={gas.pad} className={stickBox} role="slider" aria-label={t(lang, 'ctl.pedals')}>
           <div className="absolute left-1/2 top-3 bottom-3 -ml-[11px] w-[22px] rounded-full bg-white/10" />
-          <span className="absolute top-2 inset-x-0 text-center text-[11px] font-semibold text-white/50">GAS</span>
-          <span className="absolute bottom-2 inset-x-0 text-center text-[11px] font-semibold text-white/50">BRAKE / R</span>
+          <span className="absolute top-2 inset-x-0 text-center text-[11px] font-semibold text-white/50">{t(lang, 'ctl.gas')}</span>
+          <span className="absolute bottom-2 inset-x-0 text-center text-[11px] font-semibold text-white/50">{t(lang, 'ctl.brakeR')}</span>
           <div ref={gas.knob} className="absolute left-1/2 top-1/2 -ml-[30px] -mt-[30px] w-[60px] h-[60px] rounded-full bg-night border-2 border-white/80 shadow-lg will-change-transform" />
         </div>
       </div>

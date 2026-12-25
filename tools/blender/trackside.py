@@ -17,6 +17,14 @@ STRAIGHT_K = 1 / 250    # ...that end a straight (|curvature| below this for 160
 START_AHEAD = 150.0     # concrete walls from the line this far ahead...
 START_BEHIND = 250.0    # ...and this far behind it (the start straight)
 GRID_CLEAR = (60.0, 20.0)   # no kerbs from this far behind the line to this far past it: the grid has walls, not kerbs
+KERB_BLOCK = 1.5        # a kerb is red and white blocks this long...
+KERB_IN, KERB_OUT = 0.05, 0.9   # ...from this far inside the road's edge to this far outside it
+KERB_REACH = 0.3        # a kerb block or edge-line piece reaching further than this inside its own inner edge is left
+                        # out: the inside of a bend tighter than it is wide folds it across the road, a kink cuts a chord
+FOLD_PTS = 15           # a barrier's pieces that cross within this many points: its line folds over itself (45 m of road)
+FOLD_END = 3.0          # a fold reaching further than this is the closed end of a barrier between a hairpin's two legs: it stays
+MIN_PIECE = 1.1         # a barrier's pieces are at least this long (1 m in the game's file, whose points are rounded to 0.1 m)
+TIP = 0.4               # a corner's tip may stand out this far past where its two sides would meet: further, and it catches a car's nose
 MARSHAL_BACK = 3.0      # marshal posts stand this far behind the barrier
 TREE_CLEAR = 25.0       # no tree nearer the centreline than this
 K_SMOOTH = 6            # curvature averaged over 2 * 6 + 1 points (about 40 m)
@@ -127,13 +135,66 @@ class Grid:
         return math.sqrt(best)
 
 
+def crossing(a, b, c, d):
+    """Where the pieces a-b and c-d cross, or None."""
+    rx, ry = b[0] - a[0], b[1] - a[1]; sx, sy = d[0] - c[0], d[1] - c[1]; den = rx * sy - ry * sx
+    if abs(den) < 1e-9: return None
+    u = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den; v = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
+    return (a[0] + rx * u, a[1] + ry * u) if 0 < u < 1 and 0 < v < 1 else None
+
+def on(p, q):
+    """The end of the piece p-q if it ran on by MIN_PIECE."""
+    return lerp(p, q, 1 + MIN_PIECE / (dist(p, q) or 1))
+
+def spur(P, k):
+    """Whether P[k] is the tip of a corner whose other side stops short of it by less than MIN_PIECE: where the two sides
+    would meet if that one ran on, when the tip stands out past there by more than TIP. Else None."""
+    for s in (1, -1):
+        if not (0 <= k - 2 * s < len(P) and 0 <= k + s < len(P)): continue
+        a, b, c, d = P[k - 2 * s], P[k - s], P[k], P[k + s]; x = crossing(a, on(a, b), c, d) if dist(b, c) <= FOLD_END else None
+        if x and dist(x, c) > TIP: return x
+    return None
+
+def cut(P, i, j, x):
+    """What unfold puts in a loop's place: from point a up to point b of P, these points. Here none: the pieces that crossed at x become one."""
+    return i + 1, j + 1, []
+
+def drop(P, k):
+    """Takes the piece from point k to the next out of P: of the two points the one that is missed less (never an end of the line)."""
+    def missed(q):
+        a, b, p = P[q - 1], P[q + 1], P[q]; L = dist(a, b) or 1e-9
+        return abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / L
+    del P[min((q for q in (k, k + 1) if 0 < q < len(P) - 1), key=missed)]
+
+def unfold(P, corner=cut, join=drop, least=MIN_PIECE, end=FOLD_END):
+    """A barrier's line (points that begin with x, y) without the loops it makes on the inside of a bend that is tighter
+    than the line is off the road's middle: a car sliding along the wall ran into them nose-on. The closed end of a
+    barrier between a hairpin's legs crosses itself too: that one stays, turned round. Then the tips that stand out past
+    their corner go (spur), and the pieces under `least` m."""
+    P = list(P); i = 0
+    while i < len(P) - 3:
+        j = next((j for j in range(min(len(P) - 2, i + FOLD_PTS), i + 1, -1) if crossing(P[i], P[i + 1], P[j], P[j + 1])), None)
+        if j is None: i += 1; continue
+        x = crossing(P[i], P[i + 1], P[j], P[j + 1]); a, b, put = i + 1, j + 1, P[j:i:-1]
+        if max(dist(p, x) for p in put) <= end: a, b, put = corner(P, i, j, x)
+        P[a:b] = put; i = max(0, a - FOLD_PTS)
+    for k in range(len(P) - 2, 0, -1):
+        x = spur(P, k)
+        if x: a, b, put = corner(P, k - 1, k, x); P[a:b] = put
+    while len(P) > 3:
+        k = min(range(len(P) - 1), key=lambda q: dist(P[q], P[q + 1]))
+        if dist(P[k], P[k + 1]) >= least: break
+        join(P, k)
+    return P
+
 def wall_run_idx(pts, closed, d, width):
     """The barrier runs at offset d as point indices. An offset point within width/2 + 2 of a centreline point is
     dropped. Near another part of the track (more than 15 points away: a crossing or a close approach) that opens the
     barrier, as it always has. Where only its own stretch of road is that near (the inside of a bend tighter than |d|
     folds the offset line back over the road) the run bridges the fold instead, straight from the last point before
     it to the first after it, when that chord keeps width/2 + 1 off every part of the centreline. So no barrier stands
-    on the road, and a fold leaves no hole a car fits through."""
+    on the road, and a fold leaves no hole a car fits through. What still folds further out is left out too (unfold). A
+    barrier that closes begins at the start line, which is straight: unfold does not look over its joint."""
     off = offset_polyline(pts, d, closed); n = len(pts); lim = width / 2 + 2; road = width / 2 + 1
     G = Grid([(p[0], p[1], j) for j, p in enumerate(pts)], cell=max(8.0, lim))
     far = [False] * n; own = [False] * n
@@ -148,9 +209,9 @@ def wall_run_idx(pts, closed, d, width):
                     else: own[i] = True
     keep = [not (far[i] or own[i]) for i in range(n)]
     order = list(range(n))
-    if closed:
-        if all(keep): return [(list(range(n)), True)]
-        start = keep.index(False); order = [(start + k) % n for k in range(n)]
+    clear = lambda ix, loop: [p[2] for p in unfold([(*off[i], i) for i in ix + ix[:loop]])][:-1 if loop else None]
+    if closed and all(keep): return [(clear(order, True), True)]
+    if closed: start = keep.index(False); order = [(start + k) % n for k in range(n)]
     runs = []; cur = []
     for i in order:
         if keep[i]: cur.append(i)
@@ -172,7 +233,7 @@ def wall_run_idx(pts, closed, d, width):
     if closed and bridge(groups[-1][-1], groups[0][0]):        # the hole that holds the first dropped point
         if len(groups) == 1: loop = True
         else: groups[0] = groups.pop() + groups[0]
-    return [(g, loop) for g in groups if len(g) >= 3]
+    return [(clear(sorted(g) if loop else g, loop), loop) for g in groups if len(g) >= 3]
 
 def clear_runs(P, closed, G, need):
     """The runs of polyline P whose points and segment middles all keep `need` off every point in G: [(indices, True)]
@@ -195,9 +256,16 @@ def clear_runs(P, closed, G, need):
     return runs
 
 def wall_runs(pts, closed, d, width):
-    """Offset polyline split into runs, dropping points that would fall on another part of the track."""
-    off = offset_polyline(pts, d, closed)
-    return [([off[i] for i in ix], c) for ix, c in wall_run_idx(pts, closed, d, width)]
+    """Offset polyline split into runs (a point for each index of wall_run_idx), dropping points that would fall on another
+    part of the track. Where the end of one runs over the end of another, on either side of the road (at a crossing's
+    corners, where a hairpin's legs part), both stop there: the tips stood in the way of a car sliding along the other."""
+    L = [(s, [off[i] for i in ix], c) for s in (d, -d) for off in [offset_polyline(pts, s, closed)] for ix, c in wall_run_idx(pts, closed, s, width)]
+    ends = [(P, e, n) for _, P, c in L if not c for e, n in ((0, 1), (-1, -2))]
+    for k, (P, e, n) in enumerate(ends):
+        for Q, f, m in ends[:k]:
+            x = crossing(P[n], P[e], Q[m], Q[f])
+            if x: P[e] = Q[f] = x
+    return [(P, c) for s, P, c in L if s == d]
 
 def longest_straight(pts, cum, total, need):
     """(s0, s1) of the window of length `need` whose points deviate least from its chord."""
@@ -338,6 +406,27 @@ def barrier_kind(pts, width, closed, i, side):
 def runoff_kind(pts, closed, i, side):
     """Gravel on the outside of tight bends, grass elsewhere."""
     return 'gravel' if _bend_flags(pts, closed, side, GRAVEL_K)[i] else 'grass'
+
+def kerb_blocks(pts, width, closed=True):
+    """The kerbs, block by block, as (s0, s1, side, its number in the bend): the inside of every bend, the outside of
+    tighter ones. None beside the grid (it has walls either side), and none that folds or cuts a chord over the road."""
+    a = _an(pts, closed); n = len(pts); cum, total, k, G = a['cum'], a['total'], a['k'], a['grid']; half = width / 2; out = []
+    def at(s, d):
+        p, t = point_at(pts, cum, total, s, closed); return (p[0] - t[1] * d, p[1] + t[0] * d)
+    for i0, i1, sign in bend_spans(pts, closed, KERB_K):
+        peak = max(abs(k[q % n]) for q in range(i0, i1))
+        s0 = cum[i0 % n]; L = (cum[i1 % n] if i1 % n > i0 % n else cum[i1 % n] + total) - s0
+        if i1 - i0 >= n: L = total
+        for side in (1, -1):
+            if side != sign and peak <= 1 / 100: continue
+            q = 0; s = s0
+            while s < s0 + L - 0.2:
+                s1 = min(s + KERB_BLOCK, s0 + L)
+                c = [at(s, side * (half - KERB_IN)), at(s, side * (half + KERB_OUT)), at(s1, side * (half + KERB_OUT)), at(s1, side * (half - KERB_IN))]
+                c.append((sum(p[0] for p in c) / 4, sum(p[1] for p in c) / 4))
+                if not on_grid(s, s1, total) and not any(G.near(p, half - KERB_IN - KERB_REACH) for p in c): out.append((s, s1, side, q))
+                q += 1; s = s1
+    return out
 
 def fence_runs(pts, width, closed=True):
     """Catch fences, 1.5 m behind the barrier (0.1 m along the start straight, on its wall): (point indices, side)

@@ -1,0 +1,36 @@
+# The driving lab's long form, once a week and by hand: every car, stage and seed. The short form of each suite runs with
+# the unit tests on every push (ci.yml). The numbers of a run are kept with it, to set beside those of another week.
+name: Driving lab
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 9 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rules, suites: cars records clock controls nitrous endings gates races routes ground cuts walls }
+          - { name: rivals, suites: rivals }
+          - { name: traffic, suites: traffic }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @micar/sim lab ${{ matrix.suites }} --full
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: lab-${{ matrix.name }}
+          path: apps/sim/lab-out

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, raceHandlers } from './store';
+import { useGameStore, ORDER_TIMEOUT_MS, accountChanged, deniedText, NO_CAPS, raceHandlers, refundText } from './store';
 import type { RoomView } from './world/race';
 import { remotes } from './world/raceNet';
 import type { GameState } from './types';
+import { carState, freshStrip } from './world/data';
 
 describe('openGarage', () => {
   const withCars = (cars: { id: string; rental?: boolean }[]) =>
@@ -79,6 +80,26 @@ describe('an unanswered order', () => {
   });
 });
 
+// socket.io keeps what is said without a connection and sends all of it on the next one, before the page has joined: hours of it, from a page left open
+describe('what is told many times a minute', () => {
+  afterEach(() => { useGameStore.setState({ socket: null, strip: null }); });
+  it('is told only over a connection: the tank and the dyno have a newer value by the time there is one', () => {
+    const sent: unknown[] = [], line = { connected: false, emit: (ev: string) => { sent.push(ev); } }, st = useGameStore.getState(), { tune } = carState(freshStrip(), 'c1');
+    useGameStore.setState({ socket: line as never, strip: freshStrip() }); for (let i = 0; i < 100; i++) { st.consumeFuel('c1', 100 - i); st.setStripTune('c1', tune); }
+    expect(sent).toEqual([]); expect(useGameStore.getState().strip!.cars.c1.tune).toEqual(tune); // (the page itself goes on)
+    line.connected = true; st.consumeFuel('c1', 1); st.setStripTune('c1', tune); expect(sent).toEqual(['consume_fuel', 'strip_tune']);
+  });
+});
+
+describe('what the server refuses or pays back, in the visitor\'s words', () => {
+  it('a refusal is said by its code; one without, or with a code this page does not know, by its sentence, and a sentence it does not know as the server put it', () => {
+    const d = { reason: 'That part does not fit an electric car.', code: 'part.notElectric' }; expect(deniedText(d, 'en')).toBe('Does not fit an electric car'); expect(deniedText(d, 'es')).toBe('No es compatible con un auto eléctrico');
+    expect(deniedText({ reason: 'Not enough money' }, 'es')).toBe('No le alcanza el dinero'); expect(deniedText({ reason: 'New rule.', code: 'part.notHereYet' }, 'es')).toBe('New rule.');
+    for (const junk of [undefined, null, {}, { reason: 5, code: 7 }, { code: 'part.notHereYet' }]) expect(deniedText(junk as never, 'en')).toBe('The Strip refused that.');
+  });
+  it('parts paid back are named with the amount', () => { expect(refundText(8800, 'en')).toBe('We refunded $8,800 for parts that do not fit an electric car.'); expect(refundText(8800, 'es')).toContain('$8,800'); for (const junk of [undefined, 0, -5, NaN, 'x']) expect(refundText(junk, 'en')).toBeNull(); });
+});
+
 describe('accountChanged', () => {
   it('tells a new account from a reconnect', () => {
     expect(accountChanged(null, undefined)).toBe(false);
@@ -86,6 +107,23 @@ describe('accountChanged', () => {
     expect(accountChanged({ id: 'a' }, null)).toBe(true);
     expect(accountChanged({ id: 'a' }, { id: 'a' })).toBe(false);
     expect(accountChanged({ id: 'a' }, { id: 'b' })).toBe(true);
+  });
+});
+
+describe('what the server can do, and how big a grid it allows', () => {
+  const answer = (caps: unknown) => vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => caps }));
+  beforeEach(() => { vi.stubGlobal('window', { location: { port: '', hostname: 'localhost' } }); });
+  afterEach(() => { vi.unstubAllGlobals(); useGameStore.setState({ caps: NO_CAPS }); });
+  it('is four until the server says more, and four when it says nothing that is a number', async () => {
+    expect(NO_CAPS.raceMax).toBe(4);
+    for (const [said, kept] of [[16, 16], [8, 8], [undefined, 4], ['16', 4], [null, 4]] as const) { answer({ google: false, magic: false, raceMax: said }); await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax, String(said)).toBe(kept); }
+  });
+  it('a server from before runs were settled by name, before practice cars, or before it answered a start, has not got the words for them', async () => {
+    for (const [said, kept] of [[{ runs: true, practice: true, entries: true }, [true, true, true]], [{ runs: true, practice: true }, [true, true, false]], [{}, [false, false, false]]] as const) { answer({ google: false, magic: false, ...said }); await useGameStore.getState().loadCaps(); const { runs, practice, entries } = useGameStore.getState().caps; expect([runs, practice, entries]).toEqual(kept); }
+  });
+  it('stays as it was when the server cannot be asked', async () => {
+    useGameStore.setState({ caps: { ...NO_CAPS, raceMax: 12 } }); vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    await useGameStore.getState().loadCaps(); expect(useGameStore.getState().caps.raceMax).toBe(12);
   });
 });
 
@@ -181,11 +219,12 @@ describe('a challenge room', () => {
     expect(s.probes()).toBe(5); // someone joined: nothing to measure
     h.race_pose(['x', 10, 1, 2, .5, 30, 100, 7]);
     expect(remotes.size).toBe(1);
-    h.race_room(view({ phase: 'loading', raceNo: 1 })); vi.advanceTimersByTime(5000);
+    const racing = (state: 'loading' | 'racing') => ['h', 'p1', 'x'].map(id => member(id, state));
+    h.race_room(view({ phase: 'loading', raceNo: 1, members: racing('loading') })); vi.advanceTimersByTime(5000);
     expect(s.probes()).toBe(10);
     expect(remotes.size).toBe(0);
     h.race_pose(['x', 10, 1, 2, .5, 30, 100, 7]);
-    h.race_room(view({ phase: 'racing', raceNo: 1, goAt: 9000 })); vi.advanceTimersByTime(5000);
+    h.race_room(view({ phase: 'racing', raceNo: 1, goAt: 9000, members: racing('racing') })); vi.advanceTimersByTime(5000);
     expect(s.probes()).toBe(10);
     expect(remotes.size).toBe(1); // the same race: its poses stay
   });
@@ -193,8 +232,9 @@ describe('a challenge room', () => {
     const s = stub();
     useGameStore.setState({ socket: s as never, raceDenied: 'pick' });
     const st = useGameStore.getState();
-    st.createRace('royal_drag', 'ronin'); st.joinRace('K7M2QX'); st.setRace('harbour_gp', 'civet'); st.startRace();
-    expect(s.sent()).toEqual([['race_create', { eventId: 'royal_drag', car: 'ronin' }], ['race_join', { code: 'K7M2QX' }], ['race_set', { eventId: 'harbour_gp', car: 'civet' }], ['race_start']]);
+    st.createRace('royal_drag', 'ronin', 4); st.joinRace('K7M2QX'); st.setRace('harbour_gp', 'civet', 16); st.startRace();
+    // the size always: without one the server gives its ceiling, and the owner may raise that (race.ts roomSizeFor)
+    expect(s.sent()).toEqual([['race_create', { eventId: 'royal_drag', car: 'ronin', size: 4 }], ['race_join', { code: 'K7M2QX' }], ['race_set', { eventId: 'harbour_gp', car: 'civet', size: 16 }], ['race_start']]);
     expect(useGameStore.getState()).toMatchObject({ raceCode: 'K7M2QX', raceDenied: null });
   });
   it('quickRace sends the circuit the server reads, and clears a refusal', () => {

@@ -14,6 +14,8 @@ export const DELAY_MIN = 80, DELAY_MAX = 600, DELAY_START = 150;
 export const KEEP = 32;
 /** when poses stop, the carry runs on freely for this long past the delay, then eases out over FADE_MS */
 export const STALE_MS = 250, FADE_MS = 500;
+/** a racer nobody has heard from for this long is marked as out of touch and drawn see-through; for this long, not at all */
+export const QUIET_MS = 1000, LOST_MS = 4000;
 /** the most a car is taken to cover along the route, m/s (324 km/h) */
 export const RATE_MAX = 90;
 
@@ -36,6 +38,9 @@ export class RemoteCar {
     const target = clamp(clamp(now - sample.t, 0, 2000) + SEND_MS, DELAY_MIN, DELAY_MAX);
     this.delay += (target - this.delay) * (target > this.delay ? 0.5 : 0.05);
   }
+
+  /** How long ago (ms) the newest pose was made, by its sender's reading of the shared clock; null before the first. */
+  quiet(now: number): number | null { const b = this.buf; return b.length ? Math.max(0, now - b[b.length - 1].t) : null; }
 
   /** Where the car is at `now`; null before its first pose. The object returned is reused by the next call. */
   pose(now: number, route: Route | null): Sample | null {

@@ -1,9 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
-import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
+import { LINK_BUSY, LINK_IP_BUSY, LINK_WINDOW_MS, TabKeys, allowSend, clientIp, newSendLog, ALLOWANCE, signMagic, verifyMagic, signSession, verifySession, verifyGoogle, linkGuest, claimAllowance, saveRecord, applyRecord, attachAccount, liveHolder, identityKey, bootState, utcDay } from './accounts';
 import { lend } from './rental';
+import { HOLD_MS, onRecord, withRun, type SettledRun } from './settle';
 const S = 'test-secret';
 const guest = (money = 1350) => ({ id: 's1', name: 'Pool', money, octane: 40, stamps: ['strip:first-win'], strip: { rep: 150, cars: {}, wins: { dr1: 1 }, best: { dr1: 9.8 } }, inventory: [{ id: 'rental-1', rental: true }, { id: 'own-1' }] } as any);
+describe("an account's settled runs", () => {
+  const run = (key: string): SettledRun => ({ key, ev: 'royal_drag', at: 5, outcome: 'finished', pos: 1, time: 9, score: 0, rules: '', cash: 1800, octane: 38, rep: 60, stamps: [] });
+  it('are kept through a save; an account from before there were any has none, and takes its first', () => {
+    const old: any = linkGuest({}, { kind: 'email', email: 'p@x.y' }, guest(), 1).account; delete old.runs;
+    expect(onRecord(old.runs, 'aaaaaaaaaaaa')).toBeUndefined(); old.runs = withRun(old.runs, run('aaaaaaaaaaaa'));
+    const read = JSON.parse(JSON.stringify(old)); expect(onRecord(read.runs, 'aaaaaaaaaaaa')).toEqual(run('aaaaaaaaaaaa'));
+    read.player = saveRecord(guest(9000)); expect(read.runs).toHaveLength(1); expect(read.player.runs).toBeUndefined(); // the player's own record, which the page is shown, knows nothing of them
+  });
+});
 describe('magic links', () => {
   it('round-trips, lowercases, expires at 15 minutes and is single use', () => {
     const used = new Set<string>(); const t = signMagic('Pool@Example.com', 0, S);
@@ -36,6 +46,18 @@ describe('sessions', () => {
     const t = signSession('acct-1', 0, S);
     expect(verifySession(t, 29 * 86_400_000, S)).toBe('acct-1');
     expect(verifySession(t, 30 * 86_400_000 + 1, S)).toBeUndefined();
+  });
+});
+describe("the key a mail link's own tab is given when it signed in the tab that asked", () => {
+  it('opens that account, as often as it is asked, for as long as a link is good; and no other word does', () => {
+    const k = new TabKeys(), key = k.give('acct-1', 0), other = k.give('acct-2', 0); expect(other).not.toBe(key);
+    expect([k.open(key, 1), k.open(key, 15 * 60_000), k.open(other, 1)]).toEqual(['acct-1', 'acct-1', 'acct-2']); expect(k.open(key, 15 * 60_000 + 1)).toBeUndefined();
+    for (const junk of [undefined, null, '', 'acct-1', 7, {}, signSession('acct-1', 0, S)]) expect(k.open(junk, 1)).toBeUndefined();
+    expect(verifySession(key, 1, S)).toBeUndefined(); // it is no sign-in: there is nothing to keep in it
+  });
+  it('is gone once the account is signed out, and when a newer link gives another', () => {
+    const k = new TabKeys(), key = k.give('acct-1', 0), other = k.give('acct-2', 0); k.drop('acct-1'); expect([k.open(key, 1), k.open(other, 1)]).toEqual([undefined, 'acct-2']);
+    const newer = k.give('acct-2', 2); expect([k.open(other, 3), k.open(newer, 3)]).toEqual([undefined, 'acct-2']);
   });
 });
 describe('google', () => {
@@ -74,6 +96,7 @@ describe('linking and the allowance', () => {
   });
   it('saveRecord drops rentals; a live account cannot attach twice; boot keeps accounts and drops players', () => {
     expect(saveRecord(guest()).inventory).toEqual([{ id: 'own-1' }]);
+    const lent = guest(); lent.inventory.push({ id: 'rental-1-civet', rental: true, practice: true } as any); expect(saveRecord(lent).inventory).toEqual([{ id: 'own-1' }]); // nor a practice car
     const live = guest(), rec = saveRecord(live); live.stamps.push('x'); live.strip.rep = 999; live.inventory[1].id = 'changed';
     expect(rec.stamps).toEqual(['strip:first-win']); expect(rec.strip?.rep).toBe(150); expect(rec.inventory).toEqual([{ id: 'own-1' }]);
     expect(attachAccount('acct-1', [{ accountId: 'acct-1' } as any])).toEqual({ ok: false, reason: 'already signed in' });
@@ -81,6 +104,11 @@ describe('linking and the allowance', () => {
     const st = bootState({ players: { a: 1 }, accounts: { x: { id: 'x' } as any } });
     expect(st.players).toEqual({}); expect(Object.keys(st.accounts)).toEqual(['x']);
     expect(bootState({ players: {} } as any).accounts).toEqual({});
+  });
+  it('lets go of the runs that no page can ask for any more, of each account; the race it was in is settled when it comes back', () => {
+    const T = 1_800_000_000_000, row = (key: string, at: number) => ({ key, at }), entry = (key: string, startedAt: number) => ({ key, startedAt, eventId: 'royal_drag', until: startedAt + 1 }), long = T - HOLD_MS - 1;
+    const st = bootState({ players: {}, accounts: { x: { id: 'x', runs: [row('old', long), row('new', T - 1000)], aside: [entry('old', long), entry('new', T - 1000)], openRun: entry('open', long) }, y: { id: 'y', runs: [row('old', long)], aside: [entry('old', long)] }, z: { id: 'z' }, junk: null } as any }, T).accounts as any;
+    expect(st.x.runs.map((r: any) => r.key)).toEqual(['new']); expect(st.x.aside.map((r: any) => r.key)).toEqual(['new']); expect(st.x.openRun.key).toBe('open'); expect(st.y).toEqual({ id: 'y' }); expect(st.z).toEqual({ id: 'z' }); expect(st.junk).toBeNull();
   });
 });
 

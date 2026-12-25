@@ -2,8 +2,10 @@ node_modules/
 site/
 apps/*/dist/
 apps/*/e2e/out/
+apps/*/lab-out/
 packages/*/dist-demo/
 .DS_Store
+__pycache__/
 
 # Blender backups
 *.blend1

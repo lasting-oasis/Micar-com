@@ -3,14 +3,19 @@
    start line), the ten circuits as cards along the bottom; Enter (or a second tap) shows its events, Enter again
    starts one through the Garage's quick path (useDriveUi.quick). The model is raceMenu.ts; the maps come from
    circuitMaps.json (tools/blender/circuit_maps.py), loaded on first open. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDriveUi } from './driveUi';
 import { useGameStore } from '../store';
-import { EVENTS, EV_NAME, freshStrip } from './data';
+import { EVENTS, EV_NAME, freshStrip, visualRating } from './data';
+import { runsOf, withDevice } from './ghostStore';
 import { getOptions } from './options';
+import { menuNames, resolve } from './bindings';
+import { eventName, goalLine } from './words';
+import { useKit } from './useKit';
 import { t, useLang, type Lang } from '../i18n';
-import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState } from './raceMenu';
+import { CIRCUITS, circuitView, eventViews, eventsOf, firstCircuit, labelRadiusPx, menuKey, menuKeydown, prizeView, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuKey, type MenuState, type PrizeView } from './raceMenu';
+import { fleetOf, isVisitor } from './rental';
 
 /** the map's sector colours: yellow, red, blue */
 export const SECTOR_COL = ['#ffd23f', '#ff4d5e', '#3d7bff'];
@@ -41,11 +46,18 @@ const EMPTY: CircuitMaps = { version: 1, circuits: {}, events: {} };
 function Menu() {
   const lang = useLang();
   const stored = useGameStore(s => s.strip);
-  const rec = stored ?? freshStrip();
+  const who = useGameStore(s => runsOf(s.playerId ? s.gameState?.players[s.playerId] : null));
+  const rec = useMemo(() => withDevice(stored ?? freshStrip(), who), [stored, who]); // a guest's bests are on this device only
   const driving = useDriveUi(s => s.driving);
   const last = useDriveUi(s => s.lastEvent);
   const eventLive = useDriveUi(s => s.eventLive);
-  const units = getOptions().units;
+  // the prizes shown are the ones paid to this driver, in the car being driven: its style counts, and in a practice car
+  // the wallet is what is left once the same car is rented
+  const me = useGameStore(s => (s.playerId ? s.gameState?.players[s.playerId] : undefined));
+  const car = useGameStore(s => me?.inventory.find(c => c.id === s.drivingCarId));
+  const practice = !!car?.practice, cfg = car && rec.cars[car.id]?.cfg, style = cfg ? visualRating(cfg) : 0;
+  const units = getOptions().units, kit = useKit();
+  const device = useDriveUi(s => s.device), pad = useDriveUi(s => s.pad), keys = menuNames(device, pad, lang);
   // a short screen (a phone on its side) packs the layout tighter; a touch screen shows taps, not keys
   const short = useMedia('(max-height: 480px)'), coarse = useMedia('(pointer: coarse)');
   const [maps, setMaps] = useState<CircuitMaps | null>(mapsCache);
@@ -55,6 +67,8 @@ function Menu() {
   const close = () => useDriveUi.setState({ racesOpen: false });
   // an event that starts some other way (a challenge's start) closes the menu
   useEffect(() => { if (eventLive) close(); }, [eventLive]);
+  // a circuit is chosen: it is fetched while the driver picks the event
+  useEffect(() => { if (st.step === 'event') useDriveUi.setState({ ahead: CIRCUITS[st.circuit].id }); }, [st.step, st.circuit]);
   const go = (s: MenuState) => { setSt(s); setNote(null); };
   const start = (id: string) => {
     const ev = EVENTS.find(e => e.id === id)!, a = startAction(ev, rec, driving);
@@ -72,7 +86,7 @@ function Menu() {
   useEffect(() => {
     const down = new Set<string>();
     const kd = (e: KeyboardEvent) => {
-      const r = menuKeydown(e, down);
+      const r = menuKeydown(e, down, resolve('keys', getOptions().keys).races);
       if (r.stop) e.stopPropagation();
       if (r.prevent) e.preventDefault();
       if (r.key) actRef.current(r.key);
@@ -82,8 +96,9 @@ function Menu() {
     return () => { window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true); };
   }, []);
 
-  const c = CIRCUITS[st.circuit], v = circuitView(c.id, lang, rec, units, maps ?? EMPTY), evs = eventViews(c.id, lang, rec, units);
+  const c = CIRCUITS[st.circuit], v = circuitView(c.id, lang, rec, units, maps ?? EMPTY), evs = eventViews(c.id, lang, rec, units, style);
   const ev = st.step === 'event' ? evs[st.event] : null;
+  const prizes = ev && prizeView(EVENTS.find(e => e.id === ev.id)!, lang, rec, { style, wallet: me && isVisitor(me) && !me.tester ? me.money : null, price: practice ? fleetOf(car)?.price : undefined });
   const pickCircuit = (i: number) => go(i === st.circuit ? { step: 'event', circuit: i, event: 0 } : { step: 'circuit', circuit: i, event: 0 });
   const pickEvent = (i: number) => { if (i === st.event) start(evs[i].id); else go({ ...st, event: i }); };
   const map = maps?.circuits[c.id];
@@ -104,7 +119,7 @@ function Menu() {
   }, []);
 
   return (
-    <div ref={root} tabIndex={-1} className="fixed inset-0 z-[10000] text-ink font-sans select-none outline-none" role="dialog" aria-modal="true" aria-label={t(lang, 'races.title')} data-races={st.step}
+    <div ref={root} tabIndex={-1} className="fixed inset-0 z-[10000] text-ink font-sans select-none outline-none" role="dialog" aria-modal="true" aria-label={t(lang, 'races.title')} data-races={st.step} data-menu="own"
       onPointerDownCapture={() => { pressedHere.current = true; }}
       onClickCapture={e => { if (!pressedHere.current && e.detail > 0) { e.stopPropagation(); e.preventDefault(); } }}>
       {/* no backdrop blur: over the live 3D view it costs every frame on a phone */}
@@ -130,13 +145,13 @@ function Menu() {
               <span>{v.country}</span><span className="text-haze">·</span>
               <span className="text-haze">{t(lang, 'races.of').replace('{n}', String(v.n)).replace('{m}', String(v.of))}</span>
             </div>
-            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{v.blurb}</p>}
-            <dl className={`grid grid-cols-4 max-w-[560px] ${short ? 'mt-2.5 gap-2' : 'mt-3 md:mt-7 gap-2 md:gap-6'}`}>
+            {!short && <p className="mt-2 md:mt-4 max-w-[46ch] text-[12.5px] md:text-[15px] leading-snug text-ink/75">{ev ? goalLine(lang, ev.type, kit.gears) : v.blurb}</p>}
+            {prizes ? <Prizes v={prizes} lang={lang} short={short} /> : <dl className={`grid grid-cols-4 max-w-[560px] ${short ? 'mt-2.5 gap-2' : 'mt-3 md:mt-7 gap-2 md:gap-6'}`}>
               <Stat short={short} value={v.length} label={t(lang, 'races.length')} />
               <Stat short={short} value={v.corners ? String(v.corners) : '—'} label={t(lang, 'races.corners')} />
               <Stat short={short} value={String(v.events)} label={t(lang, 'races.events')} />
-              <Stat short={short} value={v.best ?? '—'} label={t(lang, 'races.best')} accent={!!v.best} />
-            </dl>
+              <Stat short={short} value={v.best ?? '—'} label={v.bestLabel} accent={!!v.best} />
+            </dl>}
           </div>
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <div className="relative flex-1 min-h-[110px] rounded-xl border border-line bg-night-2/70 overflow-hidden">
@@ -171,12 +186,12 @@ function Menu() {
                     className={`relative shrink-0 w-[178px] md:w-[230px] ${short ? 'h-[74px]' : 'h-[92px] md:h-[118px]'} rounded-lg border text-left px-3 py-2 flex flex-col overflow-hidden ${on ? 'bg-ink text-night border-ink' : 'bg-night/80 border-line hover:border-haze/60'}`}>
                     <span className="absolute left-0 top-0 right-0 h-1" style={{ background: e.col }} />
                     <div className="shrink-0 flex items-center justify-between gap-2 font-cond font-bold text-[10px] md:text-[11px] tracking-[.14em] uppercase opacity-80 mt-0.5">
-                      <span>{EV_NAME[e.type]}</span>
-                      {e.locked ? <span className="flex items-center gap-1"><Lock />{t(lang, 'races.stage').replace('{n}', String(e.stage))}</span> : <span className="tabular-nums">{e.prize}</span>}
+                      <span>{eventName(lang, EV_NAME[e.type])}</span>
+                      {e.locked ? <span className="flex items-center gap-1"><Lock />{t(lang, 'races.stage').replace('{n}', String(e.stage))}</span> : <span className="tabular-nums">{practice ? t(lang, 'strip.free') : e.prize}</span>}
                     </div>
                     <div className={`shrink-0 mt-1 font-cond italic font-black uppercase leading-none truncate ${short ? 'text-[16px]' : 'text-[15px] md:text-[19px]'}`}>{e.name}</div>
-                    <div className={`shrink-0 mt-1 truncate text-[11px] ${short ? '' : 'md:text-[12.5px]'} ${on ? 'text-night/70' : 'text-haze'}`}>{e.detail}{short && <span className="tabular-nums"> · {t(lang, 'races.best')} {e.best ?? '—'}</span>}</div>
-                    {!short && <div className={`shrink-0 mt-auto font-cond font-bold text-[11px] md:text-xs tabular-nums uppercase tracking-[.08em] ${on ? 'text-night/70' : 'text-ink/70'}`}>{t(lang, 'races.best')} {e.best ?? '—'}</div>}
+                    <div className={`shrink-0 mt-1 truncate text-[11px] ${short ? '' : 'md:text-[12.5px]'} ${on ? 'text-night/70' : 'text-haze'}`}>{e.detail}{short && <span className="tabular-nums"> · {e.bestLabel} {e.best ?? '—'}</span>}</div>
+                    {!short && <div className={`shrink-0 mt-auto font-cond font-bold text-[11px] md:text-xs tabular-nums uppercase tracking-[.08em] ${on ? 'text-night/70' : 'text-ink/70'}`}>{e.bestLabel} {e.best ?? '—'}</div>}
                   </button>
                 );
               })}
@@ -190,15 +205,15 @@ function Menu() {
           <div className="ml-auto flex items-center gap-3 md:gap-5">
           <span className={`items-center gap-4 ${coarse ? 'hidden' : 'hidden md:flex'}`}>
             <span><Key>◀ ▶</Key> {st.step === 'circuit' ? t(lang, 'races.circuit') : t(lang, 'races.event')}</span>
-            <span><Key>Enter</Key> {st.step === 'circuit' ? t(lang, 'races.confirm') : t(lang, 'races.start')}</span>
-            <span><Key>Esc</Key> {st.step === 'circuit' ? t(lang, 'races.close') : t(lang, 'races.back')}</span>
+            <span><Key>{keys.ok}</Key> {st.step === 'circuit' ? t(lang, 'races.confirm') : t(lang, practice ? 'races.practice' : 'races.start')}</span>
+            <span><Key>{keys.back}</Key> {st.step === 'circuit' ? t(lang, 'races.close') : t(lang, 'races.back')}</span>
           </span>
           <button type="button" onClick={() => act('enter')} data-races-go
             className={`min-h-[44px] px-5 rounded-lg flex items-center gap-1.5 font-cond italic font-black uppercase text-base tracking-wide ${blocked ? 'bg-night border border-line text-haze' : 'bg-market text-night'}`}>
             {st.step === 'circuit' ? t(lang, 'races.continue')
               : ev?.locked ? <><Lock />{t(lang, 'races.stage').replace('{n}', String(ev.stage))}</>
               : !driving ? t(lang, 'races.needCar')
-              : t(lang, 'races.start')}
+              : t(lang, practice ? 'races.practice' : 'races.start')}
           </button>
           </div>
         </footer>
@@ -215,6 +230,23 @@ function Stat({ value, label, accent, short }: { value: string; label: string; a
     <div className="min-w-0 flex flex-col-reverse">
       <dt className={`mt-1 font-cond font-bold uppercase text-haze truncate ${short ? 'text-[9.5px] tracking-[.08em]' : 'text-[9.5px] md:text-[11px] tracking-[.14em]'}`}>{label}</dt>
       <dd className={`font-cond italic font-black leading-none tabular-nums truncate ${short ? 'text-[19px]' : 'text-[clamp(18px,2.6vw,36px)]'} ${accent ? 'text-market' : ''}`}>{value}</dd>
+    </div>
+  );
+}
+/** An event's prizes by place, with what is on hand after each (raceMenu.ts prizeView). */
+function Prizes({ v, lang, short }: { v: PrizeView; lang: Lang; short: boolean }) {
+  const head = `font-cond font-bold uppercase text-haze text-left ${short ? 'text-[9.5px] tracking-[.08em]' : 'text-[9.5px] md:text-[11px] tracking-[.14em]'}`;
+  const cell = `font-cond italic font-black leading-none tabular-nums whitespace-nowrap ${short ? 'text-[17px] pt-1' : 'text-[clamp(16px,2vw,28px)] pt-1.5 md:pt-2'}`;
+  return (
+    <div className={`max-w-[560px] ${short ? 'mt-2' : 'mt-3 md:mt-7'}`} data-prizes>
+      <p className={`leading-snug text-ink/75 ${short ? 'text-[11.5px]' : 'text-[12.5px] md:text-[15px]'}`}>{v.line}</p>
+      <table className="w-full mt-1.5 border-collapse table-fixed">
+        <thead><tr><th className={`${head} w-[19%]`} aria-hidden />{v.places.map(p => <th key={p.pos} scope="col" className={head}>{t(lang, 'races.p' + p.pos)}</th>)}</tr></thead>
+        <tbody>
+          <tr><th scope="row" className={head}>{t(lang, 'races.prize')}</th>{v.places.map(p => <td key={p.pos} className={`${cell} ${p.pos === 1 ? 'text-market' : ''}`}>{p.prize}</td>)}</tr>
+          {v.places.some(p => p.hand) && <tr><th scope="row" className={head}>{t(lang, 'races.after')}</th>{v.places.map(p => <td key={p.pos} className={`${cell} text-ink/75`}>{p.hand}</td>)}</tr>}
+        </tbody>
+      </table>
     </div>
   );
 }

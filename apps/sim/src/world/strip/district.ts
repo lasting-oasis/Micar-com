@@ -1,7 +1,9 @@
 // The Strip's typed data: the hub and ten circuits (exported from Blender). Track files load on demand.
 import hubJson from './hub.json';
 import tracksJson from './tracks.json';
-import { buildRoute, offsetPts, type Pt, type RoadData, type Route } from './routes';
+import { buildRoute, offsetPts, tidy, type Pt, type RoadData, type Route } from './routes';
+import { download } from './download';
+import type { Range } from '../surface';
 
 export type { Pt, RoadData };
 export type TrackId = string;
@@ -17,11 +19,15 @@ export type TrackData = {
   version: number; id: string; name: string; offset: Pt; bounds: Bounds;
   lobby: { x: number; z: number; h: number }; return: Pt;
   centre: { pts: Pt[]; width: number; loop: boolean };
+  /** its kerbs and gravel, left of travel and then right, in metres along centre.pts (tools/tracks/surfaces.py) */
+  ground?: { kerb: Range[][]; gravel: Range[][] };
   routes: Record<string, TrackRoute>; walls: Pt[][]; markers: Record<string, Pt>;
 };
 export type TracksIndex = { version: number; tracks: { id: string; name: string; offset: Pt; lenM: number; events: string[]; routeLenM?: Record<string, number> }[] };
 
-export const HUB = hubJson as unknown as HubData;
+const hub = hubJson as unknown as HubData;
+/** The hub. Its loop is drawn with a knot of points in each of its four corners (the line runs back on itself there): `tidy` rounds them. */
+export const HUB: HubData = { ...hub, roads: hub.roads.map(r => r.loop ? { ...r, pts: tidy(r.pts, true) } : r) };
 export const TRACKS = (tracksJson as unknown as TracksIndex).tracks;
 export const SPAWN = HUB.spawn, EXIT = HUB.exit, RENTAL = HUB.rental, BOUNDS = HUB.bounds;
 
@@ -51,7 +57,7 @@ export function loadTrack(trackId: TrackId, fetcher?: (url: string) => Promise<T
   const hit = cache.get(trackId); if (hit) return Promise.resolve(hit);
   let p = pending.get(trackId);
   if (!p) {
-    const f = fetcher ?? ((url: string) => fetch(url).then(r => { if (!r.ok) throw new Error(`track ${trackId}: HTTP ${r.status}`); return r.json() as Promise<TrackData>; }));
+    const f = fetcher ?? (async (url: string) => JSON.parse(await (await download(url)).text()) as TrackData);
     p = f(assetBase + 'strip/tracks/' + trackId + '.json').then(d => { registerTrack(trackId, d); pending.delete(trackId); return d; },
       e => { pending.delete(trackId); throw e; });
     pending.set(trackId, p);
@@ -61,10 +67,15 @@ export function loadTrack(trackId: TrackId, fetcher?: (url: string) => Promise<T
 function need(eventId: string): TrackData {
   const id = trackOfEvent(eventId), t = cache.get(id); if (!t) throw new Error('track not loaded: ' + id); return t;
 }
+/** A checkpoint more, metres along the event's route: at the middle of Harbour's hairpin, whose inside has no wall. A car
+ *  is followed wherever on the route it drives (events.ts), and one that went straight across is up to 11 s sooner at the next
+ *  checkpoint of the export's even spacing, 350 m further on. The drift there needs none: a way across earns nothing (drift.ts),
+ *  and a slide that runs wide over the grass is still a run. */
+const CUT_CPS: Record<string, number[]> = { harbour_gp: [2000], harbour_x: [2000] };
 export function routeFor(eventId: string): Route {
   const c = routeCache.get(eventId); if (c) return c;
   const t = need(eventId), r = t.routes[eventId]; if (!r) throw new Error('no route: ' + eventId);
-  const route = buildRoute(offsetPts(r.pts, t.offset), r.loop, r.cps); routeCache.set(eventId, route); return route;
+  const route = buildRoute(offsetPts(r.pts, t.offset), r.loop, [...r.cps, ...CUT_CPS[eventId] ?? []].sort((p, q) => p - q)); routeCache.set(eventId, route); return route;
 }
 export function markerFor(eventId: string): Pt {
   const t = need(eventId), m = t.markers[eventId]; if (!m) throw new Error('no marker: ' + eventId);

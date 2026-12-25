@@ -1,6 +1,6 @@
 import type { Car, RepairDef } from '../types';
 import { CATS, getV, isOwned, okey, withV, type BodyStyle, type CarCfg, type PartValue } from '../world/data';
-import { partPrice } from '../world/payout';
+import { partPrice, unfitFor } from '../world/payout';
 import { PART_KEYS, repairJobFor } from './catalog';
 import { overallCondition } from './faults';
 import { SLOTS, stagesFor, type SlotId, type Stage } from './slots';
@@ -29,8 +29,8 @@ export function isWorkOrder(x: unknown): x is WorkOrder {
 
 export type OrderCtx = { car: Car; build: { cfg: CarCfg; owned: string[] }; style: BodyStyle; stage: number; partsInventory: Record<string, number>; hasMechanic: boolean };
 
-/** `replaces` and `needs` hold fault names. */
-export type QuoteLine = { line: OrderLine; slot: SlotId | null; n: string; price: number; status: 'ok' | 'held' | 'refused'; reason?: string; replaces?: string[]; needs?: string[] };
+/** `replaces` and `needs` hold fault names; `code` is a refusal the page has its own words for. */
+export type QuoteLine = { line: OrderLine; slot: SlotId | null; n: string; price: number; status: 'ok' | 'held' | 'refused'; reason?: string; code?: string; replaces?: string[]; needs?: string[] };
 export type Quote = { lines: QuoteLine[]; total: number; ok: boolean; stages: Stage[] };
 
 export type Outcome = 'done' | 'failed' | 'held';
@@ -125,7 +125,8 @@ function judge(c: OrderCtx, lines: OrderLine[]): Judged {
     const slot = price.ok ? PART_KEYS[key]?.slot ?? null : null;
     if (tooMany) { out[i] = refused(line, partName(key, v), slot, 'Too many lines.'); return; }
     if (!price.ok) { out[i] = refused(line, partName(key, v), slot, price.reason); return; }
-    const n = partName(key, v);
+    const n = partName(key, v), unfit = unfitFor(c.car, key, v);
+    if (unfit) { out[i] = { ...refused(line, n, slot, unfit.reason), code: unfit.code }; return; }
     if (getV(c.build.cfg, key) === v) { out[i] = refused(line, n, slot, 'Already fitted.'); return; }
     if (installsSeen.has(key)) { out[i] = refused(line, n, slot, 'One choice per part.'); return; }
     installsSeen.add(key);

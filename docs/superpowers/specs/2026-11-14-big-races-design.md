@@ -138,6 +138,8 @@ So:
 
 So draw calls are the limit, not triangles, and the player's own car already takes 64 of the 100. Fifteen others at today's 3 to 5 calls each cannot fit; drawn as one field they cost about seven.
 
+*Measured once it was built* (2026-12-23, the same view, `e2e/bigrace.smoke.mjs`): with sixteen cars, 43 to 47 draw calls and at most 45k triangles on the grid of each of the ten circuits, and 64 and 276k in the race; with a room of four, 46 on the grid and 58 in the race.
+
 - In a race of people, the other cars are not built as separate car models. One **field** holds six instanced meshes of the room's car: body (one paint material, per-instance colour), trim, glass and wheels (four instances per car) for near cars; the far body and trim for far cars. Each frame the field writes one matrix per car (four per car for the wheels) and splits the cars near/far by their distance to the camera, using the same distances as `updateCars` (45 m on Low graphics, 60 m on High). Instances not drawn are left out of the count, not hidden, so their triangles are not counted either.
 - At most a set number of cars are drawn near (call: 6 on Low, 10 on High); further near cars are drawn far. This caps the triangles of a grid start, where all fifteen are close.
 - The field's cars stand on their own instanced contact shadows (one more call), so the frame of a sixteen-car race is about scenery 20 + own car 64 + shadows 1 + field 7 = 92 calls at worst (estimate until the smoke measures it).
@@ -216,7 +218,7 @@ If the owner wants prizes for big races later, it needs, first: accounts on, one
 
 ## Owner steps
 
-- **Raise the ceiling** (`RACE_ROOM_MAX=16` under Environment in Render) only after Part 1's Task 6 (the batched relay) has landed and the paid server's load test has passed with rooms of 16. Until then the site behaves as today.
+- **Raise the ceiling** (`RACE_ROOM_MAX=16` under Environment in Render) only after Part 1's Task 6 (the batched relay) has landed and the paid server's load test has passed with rooms of 16. Until then the site behaves as today. Tasks 2 to 4 (the grid, the field and its labels, the lobby and the results card for sixteen) are built on the branch `claude/dreamy-clarke-73ekj7` (2026-12-23, not merged yet).
 - **Decide on prizes** for races of people, if ever (see Payouts).
 
 ## Risks and open items

@@ -9,7 +9,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude src/cost.test.ts && vitest run src/cost.test.ts",
     "typecheck": "bash scripts/check.sh"
   },
   "devDependencies": {

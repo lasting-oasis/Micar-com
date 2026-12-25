@@ -1,7 +1,7 @@
 /* What the 3D view needs from a challenge room's traffic, kept outside React and the store: fifteen poses a second
    from each other racer must re-render nothing. Two things: the clock the racers share (the server's, as this browser
    measured it), and each other racer's car. */
-import { RACE_MAX } from './race';
+import { ROOM_MAX_LIMIT, type RoomView } from './race';
 import { RemoteCar } from './strip/remote';
 import { unpackPoses } from './racePoses';
 
@@ -38,6 +38,19 @@ export function syncClock(socket: Emitter, probes = 5, gapMs = 300): void {
 
 /** The other racers of the race this page is in, by player id. */
 export const remotes = new Map<string, RemoteCar>();
+/** Who may have a car here: the race's other racers (raceRoster); null until a room has said. */
+let roster: ReadonlySet<string> | null = null;
+
+/** The racers of the race that is on, without `me`: everyone the room holds but those waiting for the next one. Null in an
+ *  open room: the race just over is still on the screen, and its cars keep their places. */
+export function raceRoster(room: Pick<RoomView, 'phase' | 'members'>, me: string | null): string[] | null {
+  return room.phase === 'open' ? null : room.members.filter(m => m.id !== me && m.state !== 'waiting').map(m => m.id);
+}
+/** One car for each of `ids` and no other: a racer who has gone takes their car (and its place in the count) with them. */
+export function setRoster(ids: readonly string[]): void {
+  roster = new Set(ids);
+  for (const id of remotes.keys()) if (!roster.has(id)) remotes.delete(id);
+}
 
 /** A pose the server relayed: [id, t, x, z, h, v, s, score]. Anything else is ignored. */
 export function takePose(msg: unknown, now: number = serverNow()): void {
@@ -46,7 +59,7 @@ export function takePose(msg: unknown, now: number = serverNow()): void {
   const [id, t, x, z, h, v, s, sc] = msg as [string, number, number, number, number, number, number, number];
   let car = remotes.get(id);
   if (!car) {
-    if (remotes.size >= RACE_MAX - 1) return; // a room is four people: there are never more others than three
+    if (roster ? !roster.has(id) : remotes.size >= ROOM_MAX_LIMIT - 1) return; // a race's own racers; before a room has named them, as many as the biggest room's
     car = new RemoteCar(); remotes.set(id, car);
   }
   car.push({ t, x, z, h, v, s, sc }, now);
@@ -57,4 +70,4 @@ export function takePoses(msg: unknown, goAt: number, idOfSlot: (slot: number) =
   for (const pose of unpackPoses(msg, goAt, idOfSlot)) takePose(pose, now);
 }
 
-export function dropRemotes(): void { remotes.clear(); }
+export function dropRemotes(): void { remotes.clear(); roster = null; }

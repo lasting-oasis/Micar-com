@@ -4,6 +4,7 @@ import type { Car, Player } from '../types';
 import { CAR_CATALOG } from '../carCatalog';
 import { STAGE_REP, freshStrip } from './data';
 import { RENTAL_FLEET } from './rental';
+import { recordFor } from './vehicleRecords';
 
 /** What a tester always has on hand, and the REP that opens every stage (every event, every part tier). */
 export const TESTER_MONEY = 1_000_000;
@@ -59,7 +60,7 @@ const testCarId = (ownerId: string, def: TestCarDef) => `tester-${ownerId.replac
 /** An owned car (not a rental: it is kept across events and the Garage opens on it), stock and full, worth nothing. */
 export function makeTestCar(ownerId: string, def: TestCarDef, now: number): Car {
   return {
-    id: testCarId(ownerId, def), make: def.make, model: def.model, year: 2026, bodyStyle: def.bodyStyle, color: def.color,
+    id: testCarId(ownerId, def), make: def.make, model: def.model, year: recordFor(def)?.years[1] ?? 2026, bodyStyle: def.bodyStyle, color: def.color, // (the last year the figures of a researched car are its own)
     condition: 100, bodyCondition: 100, mechanicCondition: 100, mileage: 0, buyPrice: 0,
     ownerId, daysOnLot: 0, titleStatus: 'Clean',
     vin: 'TESTCAR' + String(now % 1e10).padStart(10, '0'), // 17 characters, like a real VIN

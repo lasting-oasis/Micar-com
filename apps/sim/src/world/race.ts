@@ -2,10 +2,10 @@
    whose time stands, the result. Pure: the clock (`now`, in ms) and the random source are passed in, and nothing here
    touches a socket, a player record or a car. server.ts does the wiring; the page reads a RoomView. */
 import { EVENTS, type EventDef, type EventType } from './data';
-import { eventDistance, raceFloor } from './payout';
+import { eventDistance, raceFloor, scoreCap } from './payout';
 import { makeCode } from './raceCode';
+import { raceCapS } from './raceResult';
 import { RENTAL_FLEET, type RentalKey } from './rental';
-import { raceCapS } from './strip/events';
 
 export { CODE_ALPHABET, CODE_LEN, makeCode, normalizeCode } from './raceCode';
 
@@ -47,6 +47,8 @@ const NAME_MAX = 24;
 /** A browser's own time stands when it is at most this far under the server's figure (a slow connection), and at most
  *  CLAIM_LATE_S over it (two clocks never agree to the millisecond). */
 export const CLAIM_TOLERANCE_S = 0.5, CLAIM_LATE_S = 0.1;
+/** What the server saw of a racer's run (runCheck.ts RunCheck): when it was at the line, null if it has not been. */
+export type Seen = { readonly home: number | null; fits(at: number): boolean; whole(at: number): boolean };
 /** The lent car's colour, by grid place: the first four as a race of four always had them, then twelve more chosen to be
  *  as far as possible from those and from each other (race.test.ts holds every pair at least 20 apart in CIEDE2000), the
  *  most distinct first so that a smaller room gets them; none too dark to read on the HUD's night panel. */
@@ -54,7 +56,6 @@ export const SLOT_COLORS: readonly string[] = [
   '#ffd23f', '#2a9df4', '#e8463c', '#f3f6fb',
   '#117744', '#9900dd', '#00ff55', '#886600', '#ff77cc', '#00cccc', '#88aa00', '#994466', '#ee8800', '#ffaa99', '#5566aa', '#aa99ff',
 ];
-const SCORE_MAX = 9_999_999;
 /** Quick race (Part 2): every quick room races the Ronin GT, so nobody has to agree on a car. A quick room starts by
  *  itself this long after a second person is in it, or at once when a join fills it; after a race or a call-off it waits
  *  this long again, full or not, and nobody joining or coming back meanwhile ends that wait. */
@@ -82,8 +83,9 @@ export type MemberState = 'waiting' | 'loading' | 'ready' | 'racing' | 'finished
 export type Why = 'quit' | 'failed' | 'left' | 'timeout';
 /** Why the server said no. 'size': a grid the server does not make, or smaller than the room. */
 export type DenyWhy = 'gone' | 'full' | 'busy' | 'slow' | 'holding' | 'host' | 'few' | 'state' | 'pick' | 'size' | 'idle';
-export type Member = { id: string; name: string; slot: number; state: MemberState; time: number | null; score: number; why: Why | null };
-export type ResultRow = { id: string; name: string; pos: number; time: number | null; score: number; why: Why | null };
+export type Member = { id: string; name: string; slot: number; state: MemberState; time: number | null; score: number; why: Why | null; seen?: true };
+/** `seen`: the server followed the whole run to the line itself; without it the time is the racer's word, inside the bounds. */
+export type ResultRow = { id: string; name: string; pos: number; time: number | null; score: number; why: Why | null; seen?: true };
 export type LastRace = { raceNo: number; eventId: string; rows: ResultRow[] };
 export type Room = {
   code: string; eventId: string; car: RentalKey; hostId: string; phase: Phase; raceNo: number; members: Member[];
@@ -124,8 +126,8 @@ const eventOf = (room: Room): EventDef | undefined => EVENTS.find(e => e.id === 
 const nameOf = (raw: unknown): string => (typeof raw === 'string' ? raw.trim().slice(0, NAME_MAX) : '') || 'Racer';
 const member = (who: { id: string; name: string }): Member => ({ id: who.id, name: nameOf(who.name), slot: 0, state: 'waiting', time: null, score: 0, why: null });
 const setHost = (room: Room, m: Member | undefined): void => { room.hostId = m?.id ?? ''; if (m) room.hostName = m.name; };
-const row = (m: Member): ResultRow => ({ id: m.id, name: m.name, pos: 0, time: m.time, score: m.score, why: m.why });
-const toWaiting = (m: Member): void => { m.state = 'waiting'; m.time = null; m.score = 0; m.why = null; };
+const row = (m: Member): ResultRow => ({ id: m.id, name: m.name, pos: 0, time: m.time, score: m.score, why: m.why, ...(m.seen ? { seen: true as const } : {}) });
+const toWaiting = (m: Member): void => { m.state = 'waiting'; m.time = null; m.score = 0; m.why = null; delete m.seen; };
 const count = (room: Room, state: MemberState): number => room.members.filter(m => m.state === state).length;
 
 /** A race the host's stage has opened, and a car of the fleet. */
@@ -234,21 +236,30 @@ export function markReady(room: Room, id: string, now: number): Ok | Denied {
  * the same span on its own (`now - goAt`). The claim stands when no car could beat it, and it agrees with the server's
  * figure: at most CLAIM_TOLERANCE_S under, CLAIM_LATE_S over. Otherwise the server's figure is the time.
  */
-export function claimFinish(room: Room, id: string, claim: { time: unknown; score: unknown; failed: unknown }, now: number): Ok | Denied {
+export function claimFinish(room: Room, id: string, claim: { time: unknown; score: unknown; failed: unknown }, now: number, seen?: Seen): Ok | Denied {
   const m = find(room, id), ev = eventOf(room);
   if (room.phase !== 'racing' || room.goAt === null || !m || m.state !== 'racing' || !ev) return no('state');
   if (claim?.failed) { m.state = 'dnf'; m.why = 'failed'; settle(room, now); return OK; }
   const elapsed = (now - room.goAt) / 1000, floor = raceFloor(ev);
   if (elapsed < floor) return no('state'); // nothing covers the distance that fast: not a finish
   const t = claim?.time;
-  const stands = typeof t === 'number' && Number.isFinite(t) && t >= floor && t <= elapsed + CLAIM_LATE_S && elapsed - t <= CLAIM_TOLERANCE_S;
-  m.time = Math.round((stands ? t : elapsed) * 1000) / 1000;
+  const home = seen && seen.home !== null ? Math.max(floor, (seen.home - room.goAt) / 1000) : null;
+  const stands = typeof t === 'number' && Number.isFinite(t) && t >= floor && t <= elapsed + CLAIM_LATE_S && (home === null ? elapsed - t <= CLAIM_TOLERANCE_S : seen!.fits(room.goAt + t * 1000));
+  m.time = Math.round((stands ? t : home ?? elapsed) * 1000) / 1000;
+  if (seen?.whole(room.goAt + m.time * 1000)) m.seen = true;
   const s = claim?.score;
-  m.score = ev.type === 'drift' && typeof s === 'number' && Number.isFinite(s) ? Math.round(Math.min(SCORE_MAX, Math.max(0, s))) : 0;
+  m.score = ev.type === 'drift' && typeof s === 'number' && Number.isFinite(s) ? Math.round(Math.min(scoreCap(ev), Math.max(0, s))) : 0;
   m.state = 'finished';
   if (room.closesAt === null) room.closesAt = now + FINISH_WINDOW_MS;
   settle(room, now);
   return OK;
+}
+
+/** The row racer `id` already has in race `raceNo`, the one that is on or the last one: a finish said again is answered
+ *  with it. Null: none yet, or a race the room no longer holds. */
+export function onRecordIn(room: Room, id: string, raceNo: number): ResultRow | null {
+  if (room.phase === 'racing' && raceNo === room.raceNo) { const m = find(room, id); return m && (m.state === 'finished' || m.state === 'dnf') ? row(m) : null; }
+  return room.last?.raceNo === raceNo ? room.last.rows.find(r => r.id === id) ?? null : null;
 }
 
 /** Out of this race, still in the room: before the green light that costs nothing, after it it is a DNF. True when

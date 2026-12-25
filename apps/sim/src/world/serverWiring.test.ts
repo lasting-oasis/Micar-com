@@ -10,9 +10,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io as connect, type Socket } from 'socket.io-client';
-import { signMagic, signSession } from './accounts';
-import { EVENTS, freshStrip, stageOf } from './data';
+import { signMagic, signSession, verifySession } from './accounts';
+import { EVENTS, STOCK_CFG, TUNE_DEF, freshStrip, stageOf, withV } from './data';
 import { partPrice } from './payout';
+import { rulesStamp } from './rules';
+import { TRACKS, routeFor } from './strip/district';
+import { readTrackSync, setTrackDir } from './strip/districtNode';
 import { RENTAL_DENIED, STRIP_LIMIT, VISITOR_DENIED } from './stripFlow';
 import { CLAIM_LATE_S, SLOT_COLORS, type RoomView } from './race';
 import { TESTER_MONEY, TESTER_REFUSED, TESTER_REP } from './tester';
@@ -24,6 +27,9 @@ const ACCOUNT = 'acct-wiring';
 const BAY = 'acct-bay';
 const JUNK = 'acct-junk';
 const CASH = 'acct-cash';
+const BEST = 'acct-best';
+const EV = 'acct-ev';
+const EV_LINK = 'acct-ev-link';
 const TESTER = 'wiring-tester-key'; // a throwaway tester key for this child process, not a real secret
 let child: ChildProcess;
 let dir: string;
@@ -54,6 +60,9 @@ beforeAll(async () => {
   const bay = { name: 'Bay', money: 5000, octane: 0, stamps: [], strip: freshStrip(), inventory: [bayCar, hailCar] };
   const junk = { name: 'Junk', money: 100, octane: 0, stamps: [], strip: freshStrip(), inventory: [null, 'x', { ...hailCar, id: 'car-junk-ok' }] };
   const cash = { name: 'Cash', money: 900, octane: 0, stamps: [], strip: freshStrip(), inventory: [{ ...bayCar, id: 'car-cash', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] };
+  // Accounts with an electric car that was sold a turbo and nitrous when it still drove with an engine, and a wing.
+  const evCfg = [['perf.turbo', 2], ['perf.nos', 1], ['spoiler', 1]].reduce((c, [k, v]) => withV(c, k as string, v), STOCK_CFG);
+  const ev = (id: string) => ({ name: 'Volt', money: 9000, octane: 0, stamps: [], strip: { ...freshStrip(), rep: 5000, cars: { [id]: { cfg: evCfg, tune: TUNE_DEF, owned: ['perf.turbo=1', 'perf.turbo=2', 'perf.nos=1', 'spoiler=1'] } } }, inventory: [{ ...bayCar, id, make: 'Tezla', model: 'Modell 3', year: 2024, condition: 100, mechanicCondition: 100, activeRepairs: [] }] });
   // The auction's cars, saved so the dealer tests do not depend on the random market: one with two faults on two different
   // parts, one to finance, one to split into shares, and three with their papers done, ready to sell.
   const auctionCar = { ...bayCar, id: 'car-auction', condition: 90, bodyCondition: 100, mechanicCondition: 80, buyPrice: 3000, activeRepairs: [
@@ -65,6 +74,9 @@ beforeAll(async () => {
   writeFileSync(path.join(dir, 'data', 'gameState.json'), JSON.stringify({ market, accounts: {
     [JUNK]: { id: JUNK, identities: [{ kind: 'email', email: 'junk@example.com' }], player: junk, createdAt: 1 },
     [CASH]: { id: CASH, identities: [{ kind: 'email', email: 'cash@example.com' }], player: cash, createdAt: 1 },
+    [BEST]: { id: BEST, identities: [{ kind: 'email', email: 'best@example.com' }], player: { ...cash, name: 'Best', strip: { ...freshStrip(), best: { harbour_drift: 52.4 } }, inventory: [{ ...bayCar, id: 'car-best', condition: 100, bodyCondition: 100, mechanicCondition: 100, activeRepairs: [] }] }, createdAt: 1 },
+    [EV]: { id: EV, identities: [{ kind: 'email', email: 'ev@example.com' }], player: ev('car-ev'), createdAt: 1 },
+    [EV_LINK]: { id: EV_LINK, identities: [{ kind: 'email', email: 'ev-link@example.com' }], player: ev('car-ev-link'), createdAt: 1 },
     [ACCOUNT]: { id: ACCOUNT, identities: [{ kind: 'email', email: 'saved@example.com' }], player: saved, createdAt: 1 },
     [BAY]: { id: BAY, identities: [{ kind: 'email', email: 'bay@example.com' }], player: bay, createdAt: 1 },
   } }));
@@ -120,6 +132,20 @@ const rentOne = async (s: Socket, id: string) => {
 };
 
 describe('server wiring', () => {
+  it('a run that runs out of time pays nothing, saves no time and hands the rental back once, from an old page and a new one', async () => {
+    for (const [name, msg] of [['WireOut1', { eventId: 'royal_drag', outcome: 'timedOut', pos: 4, time: null, score: 0, failed: true }], ['WireOut2', { eventId: 'royal_drag', pos: 4, time: 700, score: 0, failed: false }]] as const) {
+      const g = client(), gi = await join(g, { mode: 'guest', name }); g.emit('sync_player_pos', { x: 0, z: 0, district: 'strip' });
+      const rental = await rentOne(g, gi.id); let gone = 0, had = true; g.on('update', (u: any) => { const has = !!u.players[gi.id]?.inventory.some((c: any) => c.id === rental.id); if (had && !has) gone++; had = has; });
+      g.emit('sync_car_pos', { carId: rental.id, district: 'strip' }); g.emit('enter_event', { eventId: 'royal_drag' });
+      g.emit('enter_event', { eventId: 'no-such-event' }); // leaves the live entry, and so the rental's way back, alone
+      const paid = next<any>(g, 'event_result'), back = next<any>(g, 'update', u => !u.players[gi.id].inventory.length);
+      g.emit('finish_event', msg); const r = await paid, after = (await back).players[gi.id];
+      expect(r).toMatchObject({ cash: 0, octane: 0, rep: 0, stamps: [] }); expect(after.strip.best).toEqual({}); expect(after.strip.wins).toEqual({}); expect(after.money).toBe(0); // what the rental left them with
+      const again = next<any>(g, 'strip_denied'); g.emit('finish_event', msg); expect((await again).reason).toMatch(/could not be verified/);
+      g.emit('quit_event', { eventId: 'royal_drag' }); await new Promise(r2 => setTimeout(r2, 200)); expect(gone).toBe(1);
+      await close(g);
+    }
+  });
   it("a guest's dealer events are refused and change nothing; nobody can monetise a rental", async () => {
     const g = client();
     const gi = await join(g, { mode: 'guest', name: 'WireGuest' });
@@ -212,6 +238,20 @@ describe('server wiring', () => {
     await close(g);
   }, 30_000);
 
+  it("a drift's best points are kept with the account, under their rules, and shown to nobody else", async () => {
+    setTrackDir(path.join(APP, 'public', 'strip', 'tracks')); for (const t of TRACKS) readTrackSync(t.id);
+    const ev = EVENTS.find(e => e.id === 'harbour_drift')!, rules = rulesStamp(ev, routeFor(ev.id)), sec = [4000, 6000, 5000], mine = [{ r: rules, p: 15000, sec, car: 'Toyota Camry' }];
+    const s = client(), g = client(), si = await join(s, { mode: 'session', session: signSession(BEST, Date.now(), SECRET) }), gi = await join(g, { mode: 'guest', name: 'Watcher' });
+    s.emit('sync_car_pos', { carId: 'car-best', district: 'strip' }); s.emit('enter_event', { eventId: ev.id });
+    await new Promise(r => setTimeout(r, 17_500)); // the countdown and the least time the road takes
+    const paid = next<any>(s, 'event_result'), seen = next<any>(s, 'update', u => !!u.players?.[si.id]?.strip?.bests), other = next<any>(g, 'update', u => !!u.players?.[si.id]?.strip?.wins?.harbour_drift);
+    s.emit('finish_event', { eventId: ev.id, pos: 1, time: 14.5, score: 15000, failed: false, rules, sec });
+    await paid; expect((await seen).players[si.id].strip.bests).toEqual({ harbour_drift: mine }); expect((await other).players[si.id].strip.bests).toBeUndefined(); expect(gi.id).not.toBe(si.id);
+    await close(s, g);
+    const s2 = client(), again = await join(s2, { mode: 'session', session: signSession(BEST, Date.now(), SECRET) }); expect(again.state.players[again.id].strip.bests).toEqual({ harbour_drift: mine }); expect(again.state.players[again.id].strip.best).toEqual({ harbour_drift: 52.4 }); // the old time stays what it was
+    await close(s2);
+  }, 60_000);
+
   it('a good session for an account this server lost joins as a guest, with a notice', async () => {
     const g = client();
     const denied = next<any>(g, 'strip_denied');
@@ -260,16 +300,23 @@ describe('server wiring', () => {
     await new Promise(r => setTimeout(r, 200));
     expect(reqLinked).toBe(false);
     await close(req, clk);
-    // 2. 'requester': the asking tab is signed in, the clicker is told to go back to it (with a session to continue here)
-    const req2 = client(); await join(req2, { mode: 'guest', name: 'GameTab2' });
-    const token2 = await requestLink(req2, 'chooser2@example.com');
-    const clk2 = client(); await join(clk2, { mode: 'guest', name: 'MailTab2' });
-    const theirs = next<any>(req2, 'account_linked');
-    const told = next<any>(clk2, 'account_linked_elsewhere');
-    clk2.emit('link_account', { magic: token2, target: 'requester' });
-    const a = await theirs, e = await told;
-    expect(typeof a.session).toBe('string'); expect(e.session).toBe(a.session);
-    await close(req2, clk2);
+    // 2. 'requester': the asking tab is signed in, the clicker is told to go back to it, with a key to go on here instead. It is not a sign-in: it is over with the account's sign-out, said by its page or by one that was offline then
+    for (const [n, signOut] of [(s: Socket) => s.emit('sign_out', {}), (_: Socket, session: string) => { client().emit('sign_out', { session }); }].entries()) {
+      const from = { extraHeaders: { 'x-forwarded-for': `203.0.113.${50 + n}` } }, tab = () => { const s = connect(url, { transports: ['websocket'], forceNew: true, ...from }); open.push(s); return s; };
+      const req2 = tab(); await join(req2, { mode: 'guest', name: 'GameTab2' });
+      const token2 = await requestLink(req2, `chooser-${n}@example.com`);
+      const clk2 = tab(); await join(clk2, { mode: 'guest', name: 'MailTab2' });
+      const theirs = next<any>(req2, 'account_linked');
+      const told = next<any>(clk2, 'account_linked_elsewhere');
+      clk2.emit('link_account', { magic: token2, target: 'requester' });
+      const a = await theirs, e = await told;
+      expect(verifySession(a.session, Date.now(), SECRET)).toBe(a.account.id); expect(Object.keys(e)).toEqual(['key']); expect(verifySession(e.key, Date.now(), SECRET)).toBeUndefined();
+      const gone = next(req2, 'disconnect'), i = await join(clk2, { mode: 'guest', name: 'MailTab2', key: e.key }); await gone; // the account goes on here, with a sign-in of its own
+      expect(i.account.id).toBe(a.account.id); expect(i.state.players[i.id]).toMatchObject({ name: 'GameTab2', guest: false }); expect(verifySession(i.session, Date.now(), SECRET)).toBe(a.account.id);
+      signOut(clk2, i.session); await new Promise(r => setTimeout(r, 200));
+      const late = tab(), l = await join(late, { mode: 'guest', name: 'MailTab2', key: e.key }); expect([l.account, l.session]).toEqual([undefined, undefined]); expect(l.state.players[l.id]).toMatchObject({ name: 'MailTab2', guest: true });
+      await close(req2, clk2, late);
+    }
   }, 30_000);
 
   // ---- the tester key (TESTER_KEY in the server's environment) ----
@@ -472,6 +519,26 @@ describe('server wiring', () => {
     expect(p.inventory.find((c: any) => c.id === 'car-auction').activeRepairs).toEqual([]);
     await close(d);
   }, 30_000);
+  const cost = (key: string, v: number): number => { const q = partPrice(key, v, 5); return q.ok ? q.price : NaN; }, back = cost('perf.turbo', 1) + cost('perf.turbo', 2) + cost('perf.nos', 1); // what the two electric cars were sold
+  it('an electric car is paid back once for the parts that do nothing for it, and sold none of them again', async () => {
+    const session = signSession(EV, Date.now(), SECRET);
+    const s = client(), told = next<any>(s, 'parts_refunded'), si = await join(s, { mode: 'session', session }), id = si.id, me = si.state.players[id]; expect((await told).amount).toBe(back);
+    expect(me.money).toBe(9000 + back); expect(me.strip.cars['car-ev'].cfg.perf).toMatchObject({ turbo: 0, nos: 0 }); expect(me.strip.cars['car-ev'].cfg.spoiler).toBe(1); expect(me.strip.cars['car-ev'].owned).toEqual(['spoiler=1']);
+    const refused = async (event: string, msg: object) => { const d = next<any>(s, 'strip_denied'), u = mineAfter(s, id); s.emit(event, msg); expect(await d, event).toEqual({ reason: 'That part does not fit an electric car.', code: 'part.notElectric' }); const p = await u; expect(p.money, event).toBe(9000 + back); expect(p.strip.cars['car-ev'].cfg.perf, event).toMatchObject({ turbo: 0, trans: 0, nos: 0 }); expect(p.strip.cars['car-ev'].owned, event).toEqual(['spoiler=1']); };
+    await refused('strip_buy_part', { carId: 'car-ev', key: 'perf.turbo', v: 1, price: cost('perf.turbo', 1) }); await refused('strip_equip', { carId: 'car-ev', key: 'perf.trans', v: 1 });
+    await refused('bay_order', { carId: 'car-ev', door: 'garage', lines: [{ kind: 'install', key: 'perf.nos', v: 1 }, { kind: 'install', key: 'perf.tires', v: 1 }], quote: cost('perf.nos', 1) + cost('perf.tires', 1) });
+    const bought = mineAfter(s, id, p => p.strip.cars['car-ev'].cfg.perf.tires === 1); s.emit('strip_buy_part', { carId: 'car-ev', key: 'perf.tires', v: 1, price: cost('perf.tires', 1) }); expect((await bought).money).toBe(9000 + back - cost('perf.tires', 1)); await close(s);
+    const again = client(); let twice = false; again.on('parts_refunded', () => { twice = true; }); const ai = await join(again, { mode: 'session', session }); await new Promise(r => setTimeout(r, 200)); expect(twice).toBe(false); expect(ai.state.players[ai.id].money).toBe(9000 + back - cost('perf.tires', 1)); await close(again);
+  }, 30_000);
+  it('a guest who signs in to such an account is paid back as well, once, and the tab that is signed in is told', async () => {
+    const g = client(), gi = await join(g, { mode: 'guest', name: 'VoltGame' }), sent = next(g, 'link_sent'); g.emit('request_link', { email: 'ev-link@example.com' }); await sent;
+    const mailTab = client(); await join(mailTab, { mode: 'guest', name: 'VoltMail' }); const heard: string[] = []; g.onAny((event: string) => { heard.push(event); });
+    const linked = next<any>(g, 'account_linked'), told = next<any>(g, 'parts_refunded'), shown = mineAfter(g, gi.id, p => p.accountId === EV_LINK), other = quiet(mailTab, 'parts_refunded', 1500);
+    mailTab.emit('link_account', { magic: linkFor('ev-link@example.com'), target: 'requester' });
+    expect((await told).amount).toBe(back); expect(await other).toBe(true); expect(heard.indexOf('account_linked')).toBeLessThan(heard.indexOf('parts_refunded')); const me = await shown, session = (await linked).session;
+    expect(me.money).toBe(9000 + back); expect(me.strip.cars['car-ev-link'].cfg.perf).toMatchObject({ turbo: 0, nos: 0 }); expect(me.strip.cars['car-ev-link'].owned).toEqual(['spoiler=1']); await close(g, mailTab);
+    const again = client(), twice = quiet(again, 'parts_refunded', 1500), ai = await join(again, { mode: 'session', session }); expect(await twice).toBe(true); expect(ai.state.players[ai.id].money).toBe(9000 + back); await close(again);
+  }, 30_000);
   it('a rental takes no order', async () => {
     const g = client(), gi = await join(g, { mode: 'guest', name: 'BayGuest' }), rental = await rentOne(g, gi.id);
     const d = next<any>(g, 'strip_denied'); g.emit('bay_order', { carId: rental.id, door: 'garage', lines: [{ kind: 'install', key: 'spoiler', v: 1 }], quote: 900 });
@@ -590,6 +657,11 @@ describe('server wiring', () => {
     let d = next<any>(s, 'strip_denied'); s.emit('strip_buy_part', { carId: 'car-bay', key: 'constructor', v: 1, price: 0 }); expect((await d).reason).toBe('Unknown part.');
     d = next<any>(s, 'strip_denied'); s.emit('bay_order', { carId: 'car-bay', door: 'garage', lines: [{ kind: 'install', key: '__proto__', v: 1 }], quote: 0 }); expect((await d).reason).toBe('Unknown part.');
     expect(si.id).toBeTruthy(); await close(s);
+  });
+  it("a dealer's name is text and short like a visitor's, and the lot is one there is, whatever the join says: every other page draws both", async () => {
+    for (const [name, is] of [[{ toString: 1 }, /^Dealer_/], ['  ' + 'x'.repeat(900), /^x{24}$/], [7, /^Dealer_/]] as const) {
+      const d = client(), di = await join(d, { name, lotScale: { of: 'my own' } }), me = di.state.players[di.id]; expect(me.name).toMatch(is); expect(me.lotScale).toBe('Small'); d.close();
+    }
   });
   it('a malformed message stops nobody', async () => {
     const g = client(); await join(g, { mode: 'guest', name: 'Malformed' });
@@ -867,6 +939,60 @@ describe('server wiring', () => {
     await close(s, h.s);
   }, 40_000);
 
+  it('a guest who has lost practises for free, and nothing driven in practice is paid', async () => {
+    const g = await guest('Practice'), refused = async (ev: string, msg?: unknown) => { const d = next<any>(g.s, 'strip_denied'); g.s.emit(ev, msg); return (await d).reason as string; };
+    const worth = (p: any) => ({ money: p.money, octane: p.octane, stamps: p.stamps, strip: p.strip }), holds = (n: number) => mineAfter(g.s, g.id, p => p.inventory.length === n);
+    let upd = holds(1); g.s.emit('rent_car', { key: 'civet' }); const rental = (await upd).inventory[0];
+    g.s.emit('sync_car_pos', { carId: rental.id, district: 'strip' }); g.s.emit('enter_event', { eventId: 'royal_drag' });
+    expect(await refused('practice_car', { key: 'civet' })).toBe('Finish or quit the event first.');
+    upd = holds(0); g.s.emit('finish_event', { eventId: 'royal_drag', pos: 4, time: null, score: 0, failed: true }); const lost = await upd;
+    expect(lost.money).toBe(200); expect(await refused('rent_car', { key: 'civet' })).toBe('Not enough money');
+    // any car of the five, whatever it costs to rent
+    upd = holds(1); g.s.emit('practice_car', { key: 'brute' }); const p = await upd, car = p.inventory[0];
+    expect(car).toMatchObject({ make: 'Brute', practice: true, rental: true }); expect(worth(p)).toEqual(worth(lost));
+    g.s.emit('sync_car_pos', { carId: car.id, district: 'strip' });
+    expect(await refused('enter_event', { eventId: 'royal_drag' })).toBe('Rent a car to race for a prize.');
+    expect(await refused('finish_event', { eventId: 'royal_drag', pos: 1, time: 8.2, score: 0, failed: false })).toBe('That run could not be verified, so it paid nothing.');
+    // an outrun and a fill are answered with nothing at all: no prize, no charge, and no refusal for a clock to lift
+    const quiets = [quiet(g.s, 'event_result'), quiet(g.s, 'strip_denied')];
+    g.s.emit('consume_fuel', { carId: car.id, fuel: 95 }); g.s.emit('finish_outrun', { won: true }); g.s.emit('finish_outrun', { won: false }); g.s.emit('refuel', { carId: car.id }); /* 5 units: $45, which they have */ expect(await Promise.all(quiets)).toEqual([true, true]);
+    for (const [ev, msg] of [['strip_buy_part', { carId: car.id, key: 'perf.engine', v: 1, price: 900 }], ['strip_equip', { carId: car.id, key: 'tint', v: 1 }], ['strip_tune', { carId: car.id, tune: {} }]] as const) expect(await refused(ev, msg), ev).toBe(RENTAL_DENIED);
+    expect(await refused('scrap_car', car.id)).toBe(VISITOR_DENIED); expect(await refused('test_car', { make: 'Chevy', model: 'Corvette' })).toBe('That car is not for rent.');
+    // one at a time, and nothing is rented until it is handed back
+    expect(await refused('practice_car', { key: 'civet' })).toBe('You already have a rental'); expect(await refused('rent_car', { key: 'civet' })).toBe('You already have a rental');
+    upd = holds(0); g.s.emit('practice_return'); expect(worth(await upd)).toEqual(worth(lost));
+    for (const junk of [undefined, null, 7, {}, { key: 'coupe' }]) expect(await refused('practice_car', junk)).toBe('That car is not for rent.');
+    // and as often as they like
+    for (let i = 0; i < 3; i++) { upd = holds(1); g.s.emit('practice_car', { key: 'civet' }); await upd; upd = holds(0); g.s.emit('practice_return'); expect(worth(await upd)).toEqual(worth(lost)); }
+    await close(g.s);
+  }, 30_000);
+
+  it('no car, no paid race: an entry needs a car of the player\'s, in hand and being driven', async () => {
+    const g = await guest('NoCar'), enter = () => { const d = next<any>(g.s, 'strip_denied'); g.s.emit('enter_event', { eventId: 'royal_drag' }); return d.then(x => x.reason); };
+    expect(await enter()).toBe('Rent a car to race for a prize.');
+    const paid = quiet(g.s, 'event_result'), silent = quiet(g.s, 'strip_denied'); g.s.emit('finish_outrun', { won: true }); expect([await paid, await silent]).toEqual([true, true]); // nor an outrun: not refused for its timing, not paid
+    const upd = mineAfter(g.s, g.id, p => p.inventory.length === 1); const car = await rentOne(g.s, g.id); expect((await upd).money).toBe(0); expect(await enter()).toBe('Rent a car to race for a prize.'); // rented, and nobody at its wheel yet
+    g.s.emit('sync_car_pos', { carId: 'someone-elses', district: 'strip' }); expect(await enter()).toBe('Rent a car to race for a prize.');
+    g.s.emit('sync_car_pos', { carId: car.id, district: 'strip' }); const none = quiet(g.s, 'strip_denied'); g.s.emit('enter_event', { eventId: 'royal_drag' }); expect(await none).toBe(true);
+    await close(g.s);
+  }, 30_000);
+
+  it('practice and a challenge keep apart, and a dealer practises in a car of their own', async () => {
+    const h = await guest('PracHost'), f = await guest('PracFriend'), refused = async (key: string) => { const d = next<any>(h.s, 'strip_denied'); h.s.emit('practice_car', { key }); return (await d).reason; };
+    // with a practice car in hand no room is made or joined
+    let upd = mineAfter(h.s, h.id, p => p.inventory.length === 1); h.s.emit('practice_car', { key: 'civet' }); await upd;
+    let no = raceDenied(h.s); h.s.emit('race_create', { eventId: 'royal_drag', car: 'ronin' }); expect((await no).why).toBe('holding');
+    upd = mineAfter(h.s, h.id, p => p.inventory.length === 0); h.s.emit('practice_return'); await upd;
+    // waiting in a room, or racing in its car: no practice car, and the loan is not what goes back
+    const code = (await makeRoom(h)).code; expect(await refused('civet')).toBe('Leave the challenge first.');
+    await joinRoomAs(f, code); upd = mineAfter(h.s, h.id, p => p.inventory.length === 1); h.s.emit('race_start'); const loan = (await upd).inventory[0]; expect(loan.loan).toBe(true);
+    expect(await refused('civet')).toBe('Leave the challenge first.');
+    h.s.emit('practice_return'); const still = next<any>(h.s, 'strip_denied'); h.s.emit('enter_event', { eventId: 'royal_drag' }); expect((await still).reason).toBe('Finish the challenge first.'); // only said with the lent car in hand
+    upd = mineAfter(h.s, h.id, p => p.inventory.length === 0); h.s.emit('race_leave'); await upd;
+    const d = client(), di = await join(d, { name: 'PracDealer', lotScale: 'Small' }), dealer = next<any>(d, 'strip_denied'); d.emit('practice_car', { key: 'civet' }); expect((await dealer).reason).toBe('That car is not for rent.'); expect(di.state.players[di.id].money).toBe(25000);
+    await close(h.s, f.s, d);
+  }, 40_000);
+
   it('five wrong keys from one address shut the key out, the right one included (this test must stay the last to use the key)', async () => {
     for (let i = 0; i < ATTEMPTS_PER_IP; i++) {
       const s = client(); const refused = next<any>(s, 'join_refused');
@@ -899,13 +1025,14 @@ describe('server wiring', () => {
 // pure function is tested in apps/value; this checks the mount itself: the route, the whole query reaching it, the
 // headers on every outcome, and that the answer is valueQuery's.
 describe('the valuation API on the server', () => {
+  let valueQuery: typeof import('../../../value/src/api/valueApi.ts').valueQuery;
+  beforeAll(async () => { ({ valueQuery } = await import('../../../value/src/api/valueApi.ts')); }, 60_000); // (bringing the calculator in takes seconds on a busy machine: not what a test should run out of time for)
   const get = async (q: string) => {
     const r = await fetch(`${url}/api/v1/value?${q}`);
     return { status: r.status, cors: r.headers.get('access-control-allow-origin'), cache: r.headers.get('cache-control'), type: r.headers.get('content-type') ?? '', body: await r.json() as Record<string, any> };
   };
 
   it('answers with valueQuery\'s valuation, CORS open and cacheable for an hour', async () => {
-    const { valueQuery } = await import('../../../value/src/api/valueApi.ts');
     const q = 'id=honda-civic&year=2019&mileage=60000&market=tight&urgency=this week&comps=15000, 17500&annual=20000';
     const r = await get(q);
     expect(r.status).toBe(200);

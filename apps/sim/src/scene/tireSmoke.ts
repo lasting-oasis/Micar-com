@@ -3,8 +3,9 @@ import { WORLD_PER_M } from '../world/units';
 
 const W = WORLD_PER_M;
 const PER_POINT = 48, LIFE = .9, RISE = 1.2 * W, BACK = .5 * W, EMIT = 40;
+const GREY = new THREE.Color(0x9aa0a6), DUST = new THREE.Color(0xb59f7a);
 
-/** Grey tyre smoke at the given contact points, in the parent car's local frame (the car faces -Z, so back is +Z). */
+/** Grey tyre smoke, or dust, at the given contact points, in the parent car's local frame (the car faces -Z, so back is +Z). */
 export class TireSmoke {
   private pts: THREE.Points;
   private geo = new THREE.BufferGeometry();
@@ -15,6 +16,8 @@ export class TireSmoke {
   private age: Float32Array;
   private acc: number[];
   private n: number;
+  /** how much of what comes off the tyres is dust, 0..1: the whole cloud is one colour, so it moves over to the next one gradually */
+  private tone = 0;
 
   constructor(private parent: THREE.Object3D, private points: THREE.Vector3[]) {
     this.n = points.length * PER_POINT;
@@ -26,7 +29,7 @@ export class TireSmoke {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('color', this.col);
     this.geo.setAttribute('psize', this.grow);
-    this.mat = new THREE.PointsMaterial({ color: 0x9aa0a6, size: 1.2 * W, transparent: true, opacity: .35, depthWrite: false, vertexColors: true });
+    this.mat = new THREE.PointsMaterial({ color: GREY, size: 1.2 * W, transparent: true, opacity: .35, depthWrite: false, vertexColors: true });
     this.mat.onBeforeCompile = sh => {
       sh.vertexShader = 'attribute float psize;\n' + sh.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * psize;');
       // a soft round puff instead of a square: alpha falls off with the distance from the centre
@@ -37,8 +40,10 @@ export class TireSmoke {
     parent.add(this.pts);
   }
 
-  update(dt: number, level: number): void {
+  /** `dust`: the share of the car that is on loose ground, 0..1. */
+  update(dt: number, level: number, dust = 0): void {
     const { pos, age, col, grow } = this;
+    if (level > 0 && this.tone !== dust) { this.tone += (dust - this.tone) * Math.min(1, dt * 8); if (Math.abs(this.tone - dust) < .002) this.tone = dust; this.mat.color.lerpColors(GREY, DUST, this.tone); }
     for (let p = 0; p < this.points.length; p++) {
       if (level > 0) this.acc[p] += level * EMIT * dt; else this.acc[p] = 0;
       const base = p * PER_POINT;

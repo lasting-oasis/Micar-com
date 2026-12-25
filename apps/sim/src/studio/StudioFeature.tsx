@@ -16,7 +16,7 @@ export function StudioFeature({ lang }: { lang: Lang }) {
         <div>
           <StudioSponsor es={es} />
           <h2 id="studio-title">MiCar <i>Studio</i></h2>
-          <p>{es ? 'Gira, pinta y compara cinco autos en 3D.' : 'Rotate, repaint and compare five cars in 3D.'}</p>
+          <p>{es ? 'Gire, pinte y compare cinco autos en 3D.' : 'Rotate, repaint and compare five cars in 3D.'}</p>
           <button type="button" aria-haspopup="dialog" onClick={() => {
             dialog.current!.showModal();
             setOpen(true);

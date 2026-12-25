@@ -4,6 +4,8 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+packageExtensionsChecksum: sha256-dXhO3DA1+AIOFPxVy1q/DaGsUFQXIXa0FQYavYVZDHs=
+
 importers:
 
   .: {}
@@ -16,6 +18,9 @@ importers:
       '@micar/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@micar/physics':
+        specifier: workspace:*
+        version: link:../../packages/physics
       express:
         specifier: 4.22.1
         version: 4.22.1
@@ -24,7 +29,7 @@ importers:
         version: 11.18.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lucide-react:
         specifier: 0.294.0
-        version: 0.294.0(react@18.3.1)
+        version: 0.294.0(@types/react@18.3.28)(react@18.3.1)
       react:
         specifier: 18.3.1
         version: 18.3.1
@@ -2224,6 +2229,7 @@ packages:
   lucide-react@0.294.0:
     resolution: {integrity: sha512-V7o0/VECSGbLHn3/1O67FUgBwWB+hmzshrgDVRJQhMh8uj5D3HBuIvhuAmQTtlupILSplwIZg5FTc4tTKMA2SA==}
     peerDependencies:
+      '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0
 
   lucide-react@1.63.0:
@@ -4646,8 +4652,9 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@0.294.0(react@18.3.1):
+  lucide-react@0.294.0(@types/react@18.3.28)(react@18.3.1):
     dependencies:
+      '@types/react': 18.3.28
       react: 18.3.1
 
   lucide-react@1.63.0(@types/react@19.3.0)(react@19.3.1):

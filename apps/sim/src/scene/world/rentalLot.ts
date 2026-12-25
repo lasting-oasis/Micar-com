@@ -33,7 +33,7 @@ function rentSign(): { mesh: THREE.Mesh; dispose(): void } {
     return { mesh, dispose: () => { geo.dispose(); mat.dispose(); tex?.dispose(); } };
 }
 
-export function buildRentalLot(): { group: THREE.Group; dispose(): void } {
+export function buildRentalLot(): { group: THREE.Group; lamp: THREE.Group; setVisible(v: boolean): void; dispose(): void } {
     const group = new THREE.Group(); group.name = 'rentalLot';
     const geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [];
     const geo = <T extends THREE.BufferGeometry>(g: T): T => { geos.push(g); return g; };
@@ -68,8 +68,8 @@ export function buildRentalLot(): { group: THREE.Group; dispose(): void } {
     const barMat = mat(new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .97, .9).multiplyScalar(1.5) }));
     for (const s of [-1, 1]) local(.35, .08, BD, barMat, s * BW / 4, CH - .22 + SLAB, 0);
     // the light: one spot down onto the bay (added at load, so the Strip's light count stays fixed after)
-    const spot = new THREE.SpotLight(0xfff1d6, 90 * W * W, 16 * W, Math.PI / 3, .55, 2);
-    spot.position.set(0, (CH - .4) * W, 0); spot.target.position.set(0, 0, 0); bay.add(spot, spot.target);
+    const GLOW = 90 * W * W, spot = new THREE.SpotLight(0xfff1d6, GLOW, 16 * W, Math.PI / 3, .55, 2);
+    spot.position.set(bx * W, (CH - .4) * W, bz * W); spot.target.position.set(bx * W, 0, bz * W); const lamp = new THREE.Group(); lamp.add(spot, spot.target);
     // and a warm pool on the slab (additive, like the street lamps' pools)
     const pool = new THREE.Mesh(geo(new THREE.CircleGeometry(5.5 * W, 40)), mat(new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .82, .45), transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false })));
     pool.rotation.x = -Math.PI / 2; pool.position.y = (SLAB + .03) * W; pool.renderOrder = 2; bay.add(pool);
@@ -92,10 +92,11 @@ export function buildRentalLot(): { group: THREE.Group; dispose(): void } {
 
     let disposed = false;
     return {
-        group,
+        group, lamp,
+        setVisible(v: boolean) { group.visible = v; spot.intensity = v ? GLOW : 0; },
         dispose() {
             if (disposed) return; disposed = true;
-            group.removeFromParent();
+            group.removeFromParent(); lamp.removeFromParent();
             for (const g of geos) g.dispose(); for (const m of mats) m.dispose();
             sign.dispose(); spot.dispose();
         },

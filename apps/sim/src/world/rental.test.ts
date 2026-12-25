@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { FLEET_SPECS, FLEET_NAMES, specFor, specCacheSize } from './data';
-import { GUEST_STAKE, RENTAL_FLEET, priceOf, canRent, rent, returnRental, heldRental, isVisitor, lend, heldLoan, returnLoan } from './rental';
+import { FLEET_SPECS, FLEET_NAMES, driveSpecFor, specFor, specCacheSize } from './data';
+import { hullFor } from './hull';
+import { GUEST_STAKE, RENTAL_FLEET, priceOf, canPractice, canRent, fleetOf, rent, returnRental, heldPractice, heldRental, isVisitor, lend, lendPractice, heldLoan, returnLoan, returnPractice } from './rental';
 const player = (money: number) => ({ id: 'p1', money, inventory: [] as any[], octane: 0, stamps: [] } as any);
 describe('rental', () => {
   it('is the artifact five cars, priced by the car', () => {
@@ -59,7 +60,7 @@ describe('a lent car', () => {
     expect(heldLoan(p)).toBe(car); expect(heldRental(p)).toBe(car);
     // it blocks a second car at the counter, however much money there is
     expect(canRent({ ...p, money: 5000 } as any)).toEqual({ ok: false, reason: 'You already have a rental' });
-    expect(specFor(car)).toEqual(FLEET_SPECS.ronin); // it drives as the fleet's car
+    expect(driveSpecFor(car)).toEqual({ ...FLEET_SPECS.ronin, hull: hullFor(car) }); // it drives as the fleet's car, in its own size
   });
   it('goes back with its part record; a paid rental is not a loan', () => {
     const p = player(500); const car = lend(p, 'civet', '#ffd23f', 5);
@@ -91,5 +92,31 @@ describe('isVisitor', () => {
     const a = specFor(car); const n = specCacheSize();
     const t = performance.now(); const b = specFor(car); const dt = performance.now() - t;
     expect(b).toEqual(a); expect(b).not.toBe(a); expect(specCacheSize()).toBe(n); expect(dt).toBeLessThan(50);
+  });
+});
+
+describe('a practice car', () => {
+  const visitor = (money: number) => ({ ...player(money), guest: true });
+  it('is any of the five cars, for nothing, for a visitor with no car in hand', () => {
+    for (const f of RENTAL_FLEET) {
+      const p = visitor(0);
+      expect(canPractice(p)).toEqual({ ok: true });
+      const car = lendPractice(p, f.key, 1_700_000_000_123);
+      expect(p.money).toBe(0); expect(p.inventory).toEqual([car]);
+      expect(car).toMatchObject({ make: f.make, model: f.model, rental: true, practice: true }); expect(car.loan).toBeUndefined(); expect(car.vin).toHaveLength(17);
+      expect(heldPractice(p)).toBe(car); expect(heldRental(p)).toBe(car); expect(heldLoan(p)).toBeUndefined(); expect(fleetOf(car)?.key).toBe(f.key);
+    }
+  });
+  it('is the one car in hand: no second one beside a rental, a loan, a practice car or a test car, and nothing rented until it is back', () => {
+    const held = { ok: false, reason: 'You already have a rental' };
+    for (const take of [(p: any) => rent(p, 'civet', 1), (p: any) => lend(p, 'civet', '#111111', 1), (p: any) => lendPractice(p, 'civet', 1), (p: any) => p.inventory.push({ id: 't', testCar: true })]) { const p = visitor(5000); take(p); expect(canPractice(p)).toEqual(held); }
+    const p = visitor(5000); lendPractice(p, 'civet', 1); expect(canRent(p, 'civet')).toEqual(held); returnPractice(p); expect(canRent(p, 'civet')).toEqual({ ok: true });
+  });
+  it('is not for a dealer', () => { expect(canPractice(player(25000))).toEqual({ ok: false, reason: 'That car is not for rent.' }); });
+  it('goes back with its part record; handing it back never takes a rental or a loan', () => {
+    const p = visitor(500); const car = lendPractice(p, 'ronin', 1); p.strip = { cars: { [car.id]: {}, other: {} } };
+    expect(returnPractice(p)).toBe(car); expect(p.inventory).toEqual([]); expect(Object.keys(p.strip.cars)).toEqual(['other']); expect(p.money).toBe(500); expect(returnPractice(p)).toBeUndefined();
+    const l = visitor(500); const loan = lend(l, 'ronin', '#111111', 1); expect(returnPractice(l)).toBeUndefined(); expect(l.inventory).toEqual([loan]);
+    const r = visitor(500); const rental = rent(r, 'civet', 1); expect(returnPractice(r)).toBeUndefined(); expect(r.inventory).toEqual([rental]);
   });
 });

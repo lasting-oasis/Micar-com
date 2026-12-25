@@ -1,5 +1,7 @@
+import { adoptRuns } from './world/ghostStore';
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
+import { getLang, t, type Lang } from './i18n';
 import { GameState, ChatMessage } from './types.js';
 import { carState, freshStrip, okey, withV, type PartValue, type StripRecord } from './world/data';
 import type { Tune } from './world/physics';
@@ -9,21 +11,34 @@ import { isRental } from './world/rental';
 import type { Tab } from './bay/slots';
 import { isWorkOrder, type Door, type OrderLine, type WorkOrder } from './bay/order';
 import { routeFromLocation, withRace } from './route';
-import type { DenyWhy, RoomView } from './world/race';
-import { dropRemotes, syncClock, takePose, takePoses } from './world/raceNet';
+import { RACE_MAX, type DenyWhy, type RoomView } from './world/race';
+import { dropRemotes, raceRoster, setRoster, syncClock, takePose, takePoses } from './world/raceNet';
 import { keepOnly, mergePositions } from './world/netPositions';
+import { heard } from './world/strings/server';
+import { runKey } from './world/outbox';
 import { applyPatch, type StatePatch } from './world/stateSync';
 
 // How a visitor joins: as a Strip guest, with a saved session token, or the original dealer/shop setup.
 export type ConnectOpts =
   | { mode: 'guest'; name: string; testerKey?: string } // testerKey: what the owner typed after their name ("Name#key")
-  | { mode: 'session'; session: string }
+  | { mode: 'session' } // on the sign-in kept on this device (loadSession)
   | { mode: 'dealer'; name: string; lotScale: 'Small' | 'Medium' | 'Large'; careerFocus?: 'dealership' | 'standalone'; shopSpecialty?: 'mechanic' | 'body' | 'dual' };
 export type AccountView = { id: string; identity: Identity; allowanceToday: boolean };
-export type Caps = { google: boolean; googleClientId: string | null; magic: boolean };
-export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false };
+/** `raceMax`: the biggest grid a host may pick (world/race.ts roomMaxFrom): four until the server says more. `runs`: it settles a
+ *  paid run by its name and answers it (world/outbox.ts); `practice`: it lends cars to practise in; `entries`: it answers a race's
+ *  start and end too, and takes one said twice as one (world/entries.ts). A server from before those has not got the words (a page
+ *  can be newer than its server: one put back to an older version). */
+export type Caps = { google: boolean; googleClientId: string | null; magic: boolean; raceMax: number; runs: boolean; practice: boolean; entries: boolean };
+export const NO_CAPS: Caps = { google: false, googleClientId: null, magic: false, raceMax: RACE_MAX, runs: false, practice: false, entries: false };
 /** Whether an init is for another account than the one the store had (by id; no account on both sides is the same). */
 export const accountChanged = (before?: { id?: string } | null, after?: { id?: string } | null): boolean => (before?.id ?? null) !== (after?.id ?? null);
+/** Why the server refused something, in the visitor's language: by the code it sent when this page has words for it, else by its sentence (strings/server.ts). */
+export const deniedText = (d: { reason?: unknown; code?: unknown } | null | undefined, lang: Lang): string => {
+  const said = typeof d?.code === 'string' ? t(lang, d.code) : ''; // (t gives a key it has no words for back as it is)
+  return said && said !== d?.code ? said : heard(lang, typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.');
+};
+/** What to say about parts the server took back and paid for; null when it paid nothing. */
+export const refundText = (amount: unknown, lang: Lang): string | null => typeof amount === 'number' && amount > 0 ? t(lang, 'part.refunded').replace('{amount}', '$' + Math.round(amount).toLocaleString('en-US')) : null;
 export type LinkPayload = { google?: string; magic?: string; confirmReplace?: boolean; target?: 'requester' | 'here' };
 
 // The signed-in session token lives in localStorage; every access is in a try/catch (blocked storage = guest only).
@@ -71,9 +86,16 @@ interface StoreState {
   pendingLink: LinkPayload | null;        // the payload to resend with confirmReplace: true
   linkSent: boolean;
   connectFailed: boolean;
+  /** the account was opened on another page and the server let this one go (strip/Superseded.tsx) */
+  superseded: boolean;
+  /** take the account back to this page */
+  playHere: () => void;
   /** why the server refused the join from the Strip's entry card (a tester key it did not take); cleared by the next join */
   joinRefused: string | null;
   rentCar: (key: string) => void;
+  /** a fleet car to practise in, free, and handing it back (world/rental.ts lendPractice) */
+  practiceCar: (key: string) => void;
+  returnPractice: () => void;
   /** tester mode: take a car from the test list (it replaces the one held), or give the held one back */
   takeTestCar: (make: string, model: string) => void;
   returnTestCar: () => void;
@@ -81,9 +103,9 @@ interface StoreState {
   linkAccount: (payload: LinkPayload) => void;
   claimAllowance: () => void;
   signOut: () => void;
-  /** A magic link opened in this tab signed in the game tab that asked for it (account_linked_elsewhere). */
-  linkedElsewhere: { session: string | null } | null;
-  /** "Continue here": rejoin this tab's socket on the session (the server then supersedes the game tab). */
+  /** A magic link opened in this tab signed in the game tab that asked for it (account_linked_elsewhere). `key`: what this tab may ask to go on with there instead: no sign-in, and over with the account's (world/accounts.ts TabKeys). */
+  linkedElsewhere: { key: string | null } | null;
+  /** "Continue here": rejoin this tab's socket in that account (the server then supersedes the game tab). */
   continueHere: () => void;
   /** A magic link opened here was asked for by another game tab (link_choice): this tab picks where it signs in. */
   linkChoice: { email: string } | null;
@@ -129,13 +151,16 @@ interface StoreState {
   setMyWorldPos: (p: { x: number; z: number }) => void;
   drivingFuel: number | null; // live tank level of the car being driven (0-100), for the HUD gauge
   setDrivingFuel: (fuel: number | null) => void;
-  drivingSpeed: number; // live speed of the car being driven, mph (updated with the fuel gauge, 5x/s)
+  drivingSpeed: number; // live speed of the car being driven, in the driver's unit (updated with the fuel gauge, 5x/s)
   consumeFuel: (carId: string, fuel: number) => void;
   refuel: (carId: string, delivery?: boolean) => void;
 
   // A short notice over the driving HUD (e.g. a refuel the bank refused)
   driveNotice: string | null;
   clearDriveNotice: () => void;
+  // Good news beside it: money paid back for parts that no longer fit a car
+  goodNotice: string | null;
+  clearGoodNotice: () => void;
   activeInspectionCarId: string | null;
   activeInspectionShopType: 'mechanic' | 'body' | null;
   openInspectionModal: (carId: string, shopType: 'mechanic' | 'body') => void;
@@ -196,11 +221,11 @@ interface StoreState {
   raceLeft: string | null;
   /** 'missed': a race went without this page (it was still loading at the start) */
   raceNote: 'missed' | null;
-  createRace: (eventId: string, car: string) => void;
+  createRace: (eventId: string, car: string, size: number) => void;
   /** into the quick room filling on a circuit (Part 2), or a new one: the server picks the race and the car */
   quickRace: (track: string) => void;
   joinRace: (code: string) => void;
-  setRace: (eventId: string, car: string) => void;
+  setRace: (eventId: string, car: string, size: number) => void;
   startRace: () => void;
   leaveRace: () => void;
 }
@@ -215,6 +240,19 @@ function editStripCar(rec: StripRecord | null, carId: string, f: (c: StripRecord
 /** Said in every join: this page reads `pos`, the positions due for it, and `patch`, only what changed for it
  *  (docs/superpowers/specs/2026-11-14-world-data-diet-design.md). A join without it is sent the old messages. */
 const PROTO = 2;
+/** This page's own name for as long as it is open, told to nobody but the server: joining again after a dropped connection, it gets its visit back (world/visits.ts). */
+const PAGE = runKey();
+/** A sign-in the server has not answered yet: asked again when this page is in again, as a connection that drops takes it along without a word. */
+let signIn: LinkPayload | null = null;
+/** "Continue here", until the server has answered it: asked over a line that drops, it is asked again on the next. */
+let letIn: { key: string | null } | null = null;
+/** Joins again on the connection that is up. */
+let rejoin = () => {};
+/** Signed out in another window of this browser: the key that a mail link left in this one is over with it. */
+const signedOutThere = (e: StorageEvent): void => {
+  if (e.key !== SESSION_KEY || e.newValue !== null) return; if (letIn) letIn.key = null;
+  if (useGameStore.getState().linkedElsewhere) useGameStore.setState({ linkedElsewhere: null, driveNotice: t(getLang(), 'strip.signedOut') });
+};
 
 /** strip / octane from the local player in a server state, when it carries them. */
 function mirrorStrip(state: GameState | null | undefined, id: string | null): Partial<Pick<StoreState, 'strip' | 'octane'>> {
@@ -275,6 +313,7 @@ export function raceHandlers(socket: { emit(ev: string, ...args: unknown[]): unk
       // the green light is named on the server's clock: measure ours against it on coming in, and again at each start
       if (!prev || (view.phase === 'loading' && prev.phase !== 'loading')) syncClock(socket);
       if (!prev || prev.raceNo !== view.raceNo) dropRemotes(); // another race: the other racers' old poses mean nothing
+      const roster = raceRoster(view, me); if (roster) setRoster(roster); // one car for each racer still in it, and no other
       useGameStore.setState({ race: view, raceCode: view.code, raceDenied: null, raceNote });
       showRace(view.code);
     },
@@ -289,7 +328,8 @@ export function raceHandlers(socket: { emit(ev: string, ...args: unknown[]): unk
     race_poses(msg: unknown): void {
       const st = useGameStore.getState(), room = st.race;
       if (!room || room.goAt == null) return;
-      takePoses(msg, room.goAt, slot => { const m = room.members.find(x => x.slot === slot); return m && m.id !== st.playerId ? m.id : undefined; });
+      // (one waiting for the next race has no place in this one: a newcomer's slot is 0, the same as pole's)
+      takePoses(msg, room.goAt, slot => { const m = room.members.find(x => x.slot === slot && x.state !== 'waiting'); return m && m.id !== st.playerId ? m.id : undefined; });
     },
     onInit(): void {
       const code = useGameStore.getState().raceCode;
@@ -317,7 +357,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadCaps: async () => {
     try {
       const r = await fetch(`${apiBase()}/api/caps`);
-      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic } }); }
+      if (r.ok) { const c = await r.json(); set({ caps: { google: !!c.google, googleClientId: typeof c.googleClientId === 'string' ? c.googleClientId : null, magic: !!c.magic, raceMax: Number.isInteger(c.raceMax) ? c.raceMax : NO_CAPS.raceMax, runs: !!c.runs, practice: !!c.practice, entries: !!c.entries } }); }
     } catch { /* offline or no endpoint: guest only */ }
   },
   account: null,
@@ -325,6 +365,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
   pendingLink: null,
   linkSent: false,
   connectFailed: false,
+  superseded: false,
+  playHere: () => { get().socket?.connect(); },
   joinRefused: null,
   linkedElsewhere: null,
   linkChoice: null,
@@ -355,7 +397,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   setDrivingFuel: (fuel) => set({ drivingFuel: fuel }),
   drivingSpeed: 0,
   consumeFuel: (carId, fuel) => {
-    const s = get().socket; if (s) s.emit('consume_fuel', { carId, fuel });
+    const s = get().socket; if (s?.connected) s.emit('consume_fuel', { carId, fuel }); // (told many times a minute, so only over a connection: socket.io would keep each one for the next)
     // The server stores it without sending a state update, so keep our copy of the tank in step
     // (in place: nothing on screen shows it, so there is nothing to re-render). A stale copy made
     // the 3D view take burnt fuel for a refuel and refill the tank on getting back in.
@@ -366,6 +408,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
   driveNotice: null,
   clearDriveNotice: () => set({ driveNotice: null }),
+  goodNotice: null,
+  clearGoodNotice: () => set({ goodNotice: null }),
   activeInspectionCarId: null,
   activeInspectionShopType: null,
   openInspectionModal: (carId, shopType) => set({ activeInspectionCarId: carId, activeInspectionShopType: shopType }),
@@ -430,11 +474,12 @@ export const useGameStore = create<StoreState>((set, get) => ({
   raceLeft: null,
   raceDenied: null,
   raceNote: null,
-  createRace: (eventId, car) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_create', { eventId, car }); },
+  // a page always names the grid it wants, so a host's ceiling that is raised makes nobody's room bigger by itself
+  createRace: (eventId, car, size) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_create', { eventId, car, size }); },
   quickRace: (track) => { set({ raceDenied: null, raceLeft: null }); get().socket?.emit('race_quick', { track }); },
   // before the player is in (a link just opened) this only remembers the room: the 'init' that follows joins it
   joinRace: (code) => { set({ raceCode: code, raceDenied: null, raceLeft: null }); const s = get(); if (s.socket && s.playerId) s.socket.emit('race_join', { code }); },
-  setRace: (eventId, car) => { set({ raceDenied: null }); get().socket?.emit('race_set', { eventId, car }); },
+  setRace: (eventId, car, size) => { set({ raceDenied: null }); get().socket?.emit('race_set', { eventId, car, size }); },
   startRace: () => { set({ raceDenied: null }); get().socket?.emit('race_start'); },
   leaveRace: () => { set({ raceLeft: get().race?.code ?? get().raceCode }); get().socket?.emit('race_leave'); forgetRace(); },
   strip: null,
@@ -475,16 +520,17 @@ export const useGameStore = create<StoreState>((set, get) => ({
       set(st => ({ strip: editStripCar(st.strip, carId, c => { c.cfg = withV(c.cfg, key, v); }) }));
   },
   setStripTune: (carId, tune) => {
-      const s = get().socket; if (s) s.emit('strip_tune', { carId, tune });
+      const s = get().socket; if (s?.connected) s.emit('strip_tune', { carId, tune });
       set(st => ({ strip: editStripCar(st.strip, carId, c => { c.tune = cloneJ(tune); }) }));
   },
   disconnect: () => {
     const socket = get().socket;
     if (socket) socket.disconnect();
-    set({ socket: null, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
+    signIn = letIn = null;
+    set({ socket: null, superseded: false, gameState: null, playerId: null, account: null, linkPrompt: null, pendingLink: null, linkSent: false, holdCard: false, linkedElsewhere: null, linkChoice: null, joinRefused: null, drivingCarId: null, chatMessages: [], unreadChat: 0, playerPositions: {},
       // Per-session prompts and modal state: left set, they reappear in the next
       // session (the gate keypad at spawn).
-      myWorldPos: null, drivingFuel: null, drivingSpeed: 0, gatePrompt: false, activeInteraction: null, driveNotice: null,
+      myWorldPos: null, drivingFuel: null, drivingSpeed: 0, gatePrompt: false, activeInteraction: null, driveNotice: null, goodNotice: null,
       activeInspectionCarId: null, activeInspectionShopType: null, isBankModalOpen: false, isInsuranceModalOpen: false,
       strip: null, octane: 0, garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null });
     forgetRace();
@@ -496,16 +542,19 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const race = raceHandlers(socket);
     set({ joinRefused: null });
 
-    // A linked player who reconnects rejoins on the saved session, not as the guest the socket first joined as.
-    let viaSession = opts.mode === 'session', joins = 0;
+    // Whoever this page belongs to, the sign-in kept on this device decides how it joins, never what the page remembers: an account signed out in
+    // another window since is not come back to from this one, and where somebody else has signed in there, this is their page. `sent`: the sign-in it
+    // joined with; `had`: it was an account's page as it joined again; `asked`: it asked to go on in the account of a mail link (letIn).
+    let sent: string | null = null, had = false, asked = false;
     // the tester key this connection joins with; dropped for good once the server has refused it
     let testerKey = opts.mode === 'guest' ? opts.testerKey : undefined;
     const emitJoin = () => {
-        const saved = joins++ > 0 && get().account ? readSession() : null;
-        viaSession = !!saved || opts.mode === 'session';
-        if (saved) socket.emit('join', { mode: 'session', session: saved, proto: PROTO });
-        else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), proto: PROTO });
-        else if (opts.mode === 'session') socket.emit('join', { session: opts.session, proto: PROTO });
+        had = !!get().account; asked = !!letIn; // (a page opened on the kept sign-in asks with it until it is in for the first time: then its driver may have signed out)
+        sent = had || asked || (opts.mode === 'session' && !get().playerId) ? readSession() : null;
+        const mine = { page: PAGE, proto: PROTO, ...(!sent && letIn?.key ? { key: letIn.key } : {}), ...(get().playerId && !asked && !get().superseded ? { back: true } : {}) }; // `back`: by itself, and not because its driver asked ("Play here", "Continue here")
+        if (sent) socket.emit('join', { mode: 'session', session: sent, ...mine });
+        else if (opts.mode === 'guest') socket.emit('join', { mode: 'guest', name: opts.name, ...(testerKey ? { testerKey } : {}), ...mine });
+        else if (opts.mode === 'session') socket.emit('join', { mode: 'guest', name: get().gameState?.players[get().playerId ?? '']?.name ?? '', ...mine }); // signed out since: a guest under the name they have
         else {
             const { name, lotScale, careerFocus, shopSpecialty } = opts;
             console.log('CLIENT EMITTING JOIN:', { name, lotScale, careerFocus, shopSpecialty });
@@ -518,18 +567,26 @@ export const useGameStore = create<StoreState>((set, get) => ({
     } else {
         socket.on('connect', emitJoin);
     }
+    rejoin = emitJoin; window.addEventListener('storage', signedOutThere);
     
     socket.on('init', (data) => {
-        // A session join that comes back without an account means the server fell back to a guest: the token is dead
-        if (viaSession && !data.account) writeSession(null);
+        // A session join that comes back without an account means the server fell back to a guest: the token is dead (and gone from here, unless another window has put a new one in its place)
+        if (sent && !data.account && readSession() === sent) writeSession(null);
+        if (typeof data.session === 'string') writeSession(data.session); // let in on a mail link's key: its own to keep
         // a tester key is kept with its name only once the server has taken it
-        if (opts.mode === 'guest' && testerKey && !viaSession && data.state?.players?.[data.id]?.tester) writeTester({ name: opts.name, key: testerKey });
+        if (opts.mode === 'guest' && testerKey && !sent && data.state?.players?.[data.id]?.tester) writeTester({ name: opts.name, key: testerKey });
         // sign_out answers with a fresh guest init: the old token is spent
         // another account's bay state never carries over, even from a bay_result that arrived after a sign-out; a reconnect keeps it
-        if (accountChanged(get().account, data.account)) set({ bayTab: 'custom', orderPending: false, lastOrder: null });
+        if (accountChanged(get().account, data.account)) set({ garageCarId: null, bayTab: 'custom', orderPending: false, lastOrder: null });
+        if ((had || asked) && !data.account) set({ driveNotice: t(getLang(), 'strip.signedOut') });
+        if (had && accountChanged(get().account, data.account)) forgetRace(); // nor does the room they were in
+        if (asked) letIn = null; had = asked = false;
         set({ caps: data.caps ? { ...NO_CAPS, ...data.caps } : get().caps, account: data.account || null, linkPrompt: null, pendingLink: null });
         set({ gameState: data.state, playerId: data.id, timeOfDay: data.state.timeOfDay, chatMessages: data.state.chatLog || [], unreadChat: 0, ...mirrorStrip(data.state, data.id), playerPositions: {} });
+        if (data.moved) set({ goodNotice: t(getLang(), 'strip.moved') }); // its driver opened the mail link elsewhere while this page slept
         race.onInit(); // the server made this socket's player anew: back into the challenge room this page was in, if any
+        if (signIn) { if (data.account) signIn = null; else get().linkAccount(signIn); } // the connection took it along, or its answer
+        if (letIn) emitJoin(); // "Continue here" was pressed while this answer was on its way
     });
     socket.on('race_room', race.race_room);
     socket.on('race_denied', race.race_denied);
@@ -539,7 +596,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     // From the entry card: stop, and let the card say why (its button then joins as an ordinary guest). After a dropped
     // connection, with the world already up: carry on as an ordinary guest, and say why in the world.
     socket.on('join_refused', (d: { why?: string; reason?: string }) => {
-        const reason = typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.';
+        const reason = heard(getLang(), typeof d?.reason === 'string' && d.reason ? d.reason : 'The Strip refused that.');
         if (d?.why === 'wrong' && testerKey && readTester()?.key === testerKey) writeTester(null);
         testerKey = undefined;
         if (get().playerId) { set({ driveNotice: reason }); emitJoin(); return; }
@@ -547,20 +604,24 @@ export const useGameStore = create<StoreState>((set, get) => ({
         if (get().socket === socket) set({ socket: null });
         set({ joinRefused: reason });
     });
+    for (const answer of ['account_linked', 'account_replace_prompt', 'account_linked_elsewhere', 'link_choice', 'strip_denied']) socket.on(answer, () => { signIn = null; });
     socket.on('account_linked', (d: { account: AccountView; session?: string; replaced?: boolean }) => {
         if (typeof d?.session === 'string') writeSession(d.session);
         // signed in (maybe by a link opened in another tab): the entry card, if held for the email, gives way to the world
+        const guest = !get().account; // (a day's allowance is answered with the same word)
         set({ account: d.account, linkPrompt: null, pendingLink: null, holdCard: false, linkSent: false, linkChoice: null });
         race.onLinked(d);
+        if (guest && d.account?.id) adoptRuns(null, d.account.id); // what this device keeps of a guest's best runs goes with them
     });
     // the prompt shows in the world (the entry card gives way); a link clicked in another tab comes with its token, for Confirm
     socket.on('account_replace_prompt', (d: { money: number; magic?: string }) => set({ linkPrompt: { money: d?.money ?? 0 }, driveNotice: null, holdCard: false,
         ...(typeof d?.magic === 'string' ? { pendingLink: { magic: d.magic } } : {}) }));
-    socket.on('account_linked_elsewhere', (d: { session?: string | null }) => set({ linkedElsewhere: { session: typeof d?.session === 'string' ? d.session : null }, holdCard: true, linkPrompt: null, pendingLink: null, linkChoice: null }));
+    socket.on('account_linked_elsewhere', (d: { key?: string }) => set({ linkedElsewhere: { key: typeof d?.key === 'string' ? d.key : null }, holdCard: true, linkPrompt: null, pendingLink: null, linkChoice: null }));
     // the link is held (pendingLink) until this tab picks: "Sign in that tab" or "Sign in here"
     socket.on('link_choice', (d: { email?: string }) => set({ linkChoice: { email: typeof d?.email === 'string' ? d.email : '' }, holdCard: true, driveNotice: null }));
     socket.on('link_sent', () => set({ linkSent: true }));
-    socket.on('update', (state) => set({ gameState: state, timeOfDay: state.timeOfDay, ...mirrorStrip(state, get().playerId), playerPositions: keepOnly(get().playerPositions, state.players) }));
+    // (one without this page's own player is from before it joined again: its init is on the way)
+    socket.on('update', (state) => { if (!state?.players?.[get().playerId ?? '']) return; set({ gameState: state, timeOfDay: state.timeOfDay, ...mirrorStrip(state, get().playerId), playerPositions: keepOnly(get().playerPositions, state.players) }); });
     socket.on('player_positions', (positions) => set({ playerPositions: positions || {} }));
     // only what changed for this page since its last copy or patch; the Strip record mirrored only when its own record came
     socket.on('patch', (patch: StatePatch) => {
@@ -580,8 +641,13 @@ export const useGameStore = create<StoreState>((set, get) => ({
         if (next !== s.playerPositions) set({ playerPositions: next });
     });
     socket.on('time_update', (timeOfDay) => set({ timeOfDay }));
-    socket.on('refuel_denied', () => set({ driveNotice: 'Not enough cash to refuel.' }));
-    socket.on('strip_denied', (d: { reason?: string }) => set({ driveNotice: d?.reason || 'The Strip refused that.', orderPending: false }));
+    socket.on('refuel_denied', () => set({ driveNotice: heard(getLang(), 'Not enough cash to refuel.') }));
+    socket.on('parts_refunded', (d: { amount?: number }) => set({ goodNotice: refundText(d?.amount, getLang()) }));
+    socket.on('strip_denied', (d: { reason?: string; code?: string }) => {
+        const card = useDriveUi.getState().results; // a refused run pays nothing: its card stops saying what it would
+        if (card?.pays && !card.practice) useDriveUi.setState({ results: { ...card, pays: 0 } });
+        set({ driveNotice: deniedText(d, getLang()), orderPending: false });
+    });
     socket.on('bay_result', (d: { order?: unknown }) => set(isWorkOrder(d?.order) ? { lastOrder: d.order, orderPending: false } : { orderPending: false }));
     // The server's answer to finish_event / finish_outrun (Task 11): what the run paid
     socket.on('event_result', (r: EventReward) => useDriveUi.setState({ reward: { cash: r?.cash ?? 0, octane: r?.octane ?? 0, rep: r?.rep ?? 0, stamps: r?.stamps ?? [] } }));
@@ -593,17 +659,21 @@ export const useGameStore = create<StoreState>((set, get) => ({
         return { chatMessages: next, unreadChat: mine ? s.unreadChat : s.unreadChat + 1 };
     }));
     socket.on('connect_error', () => set({ connectFailed: true }));
-    socket.on('connect', () => set({ connectFailed: false, orderPending: false }));
+    socket.on('connect', () => set({ connectFailed: false, superseded: false, orderPending: false }));
+    // the server ends a connection itself only when its account comes in on another page: socket.io comes back by itself from every other end, not from this one
+    socket.on('disconnect', (why: string) => { if (why === 'io server disconnect') set({ superseded: true }); });
     set({ socket });
   },
   rentCar: (key) => { const s = get().socket; if (s) s.emit('rent_car', { key }); },
+  practiceCar: (key) => { const s = get().socket; if (s) s.emit('practice_car', { key }); },
+  returnPractice: () => { const s = get().socket; if (s) s.emit('practice_return'); },
   takeTestCar: (make, model) => { const s = get().socket; if (s) s.emit('test_car', { make, model }); },
   returnTestCar: () => { const s = get().socket; if (s) s.emit('test_car_return'); },
   requestLink: (email) => { const s = get().socket; if (s) s.emit('request_link', { email }); set({ linkSent: false }); },
   linkAccount: (payload) => {
       const s = get().socket; if (!s) return;
       // kept so the confirm prompt can resend it with confirmReplace: true
-      set({ pendingLink: payload });
+      set({ pendingLink: payload }); signIn = payload;
       s.emit('link_account', payload);
   },
   claimAllowance: () => { const s = get().socket; if (s) s.emit('claim_allowance', {}); },
@@ -613,18 +683,16 @@ export const useGameStore = create<StoreState>((set, get) => ({
       if (pendingLink?.magic) linkAccount({ magic: pendingLink.magic, target });
   },
   continueHere: () => {
-      const s = get().socket;
-      const session = get().linkedElsewhere?.session ?? readSession();
+      const { socket: s, playerId, linkedElsewhere } = get(), key = linkedElsewhere?.key ?? null;
       set({ linkedElsewhere: null, holdCard: false });
-      if (!s || !session) return; // nothing to sign in with: carry on as this tab's guest
-      writeSession(session);
-      s.emit('join', { mode: 'session', session, proto: PROTO });
+      if (!s || !(key || readSession())) return; // nothing to sign in with: carry on as this tab's guest
+      letIn = { key }; if (s.id === playerId) rejoin(); // (the sign-in kept on this device comes first: whoever's it is, nothing is written over it. Without a connection, or not in on it yet: as soon as it is)
   },
   signOut: () => {
       set({ bayTab: 'custom', orderPending: false, lastOrder: null });
       const s = get().socket; if (!s) return;
-      writeSession(null);
-      s.emit('sign_out', {});
+      const session = readSession(); writeSession(null);
+      s.emit('sign_out', { session }); // (named: said without a connection, it comes before this page is in again)
   },
   buyCar: (id, useFinancing) => {
       const socket = get().socket;

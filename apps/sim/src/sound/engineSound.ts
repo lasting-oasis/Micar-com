@@ -21,6 +21,8 @@ const JITTER_LOAD = 0.05;     // cycle-to-cycle variation at speed
 const JITTER_IDLE = 0.14;     // extra variation near idle
 const TURBINE_GAIN = 0.55;    // class estimate: what a turbine leaves of a pulse
 const CHAMBER_AREA = 9;       // chambered muffler: chamber area over pipe area
+const LIMIT_HZ = 13;           // a cut-and-return limiter's beat; a class estimate
+const LIMIT_CUT = 0.55;       // the share of each beat it cuts
 const RPM_CEILING = 10;       // highest rpm taken, in redlines: a guard, not physics (the game reaches about 4.7 on a downshift)
 const RING = 16384, MASK = RING - 1;
 
@@ -37,12 +39,16 @@ class Seg {
   }
 }
 
-export type EngineSoundOptions = { seed?: number; /** 0 = both tailpipes in the middle, 1 = one per side. */ spread?: number };
+export type EngineSoundOptions = { seed?: number; /** 0 = both tailpipes in the middle, 1 = one per side. */ spread?: number; /** It already turns this fast; without it, it starts from a stand. */ rpm?: number };
 
 export class EngineSound {
   // What the driving model sets, as often as it likes. Smoothed inside.
   rpm = 0; throttle = 0; /** -1..1: share of the torque available at this rpm; negative on engine braking. */ load = 0;
-  /** 0..1: the boost state. */ boost = 0; /** 1 while the limiter or a shift cuts the firing. */ cut = 0;
+  /** 0..1: the boost state. */ boost = 0; /** 1 while something keeps the firing cut: a blown engine. */ cut = 0;
+  /** 1 while a gear change cuts the firing (set for each change by the event itself). */ gear = 0;
+  /** 1 while the engine is held at its limiter: the firing is cut and comes back LIMIT_HZ times a second, whatever the caller's rate. */ limit = 0;
+  /** Rises above 0 for a moment when the driving model vents its turbo: that much pressure goes at once. */ vent = 0;
+  /** The model hears for itself when a turbo vents (a factory turbo, whose pressure the driving model does not keep). */ ownVent = true;
   // The camera's mix.
   exhaustGain = 1; intakeGain = 0.5; bayGain = 0.3;
 
@@ -65,7 +71,7 @@ export class EngineSound {
   private readonly aTail: number; private tailLp0 = 0; private tailLp1 = 0;
   // smoothed inputs and slow states
   private rpmS = 0; private thrS = 0; private loadS = 0; private boostS = 0; private readonly kS: number;
-  private heat = 0; private bov = 0; private lastThr = 0; private cutIn = 0;
+  private heat = 0; private bov = 0; private lastThr = 0; private cutIn = 0; private held = 0; private beat = 0; private vented = 0;
   // noise, tones, small filters
   private seed: number; private nLp = 0; private flow = 0;
   private inZ1 = 0; private inZ2 = 0; private readonly inB: number; private readonly inA1: number; private readonly inA2: number;
@@ -78,7 +84,7 @@ export class EngineSound {
   constructor(facts: SoundFacts, sampleRate: number, opts: EngineSoundOptions = {}) {
     const sr = this.sr = sampleRate, e = facts.engine, x = facts.exhaust;
     this.rotary = e.layout === 'rotary';
-    this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1;
+    this.redline = facts.redline; this.spread = opts.spread ?? 0.7; this.seed = (opts.seed ?? 1) | 0 || 1; this.rpmS = opts.rpm ?? 0;
     this.kS = 1 - Math.exp(-1 / (0.015 * sr));
     this.spoolUp = 1 - Math.exp(-1 / (0.20 * sr));
     this.spoolDown = 1 - Math.exp(-1 / (0.14 * sr));
@@ -183,7 +189,9 @@ export class EngineSound {
     // WebKit hands a k-rate param a hair below 0 on the first block of a setTargetAtTime that leaves 0 (iPhone, 48 kHz).
     // rpm stops at ten times the redline, far past anything the game sends: the crank clock's work grows with it.
     const w = EngineSound.within, rpmIn = w(this.rpm, 0, RPM_CEILING * this.redline), thrIn = w(this.throttle, 0, 1), loadIn = w(this.load, -1, 1), boostIn = w(this.boost, 0, 1);
-    this.cutIn = w(this.cut, 0, 1);
+    // one vent for each rise of the signal, however long it stays up
+    const ventIn = w(this.vent, 0, 1); if (ventIn > 0.05 && this.vented <= 0.05) this.bov = ventIn; this.vented = ventIn;
+    this.held = Math.max(w(this.cut, 0, 1), w(this.gear, 0, 1)); const limited = this.limit > 0.5; if (!limited) this.beat = 0;
     for (let s = 0; s < n; s++) {
       // inputs, smoothed
       const rpm = this.rpmS += kS * (rpmIn - this.rpmS);
@@ -192,6 +200,9 @@ export class EngineSound {
       const boost = this.boostS += (boostIn > this.boostS ? this.spoolUp : this.spoolDown) * (boostIn - this.boostS);
       const loadP = this.loadS > 0 ? this.loadS : 0;
       this.heat += kSlow * (loadP > 0.4 ? (1 - this.heat) / 2 : -this.heat / 1.5);
+
+      if (limited) { this.beat += LIMIT_HZ / sr; if (this.beat >= 1) this.beat -= 1; }
+      this.cutIn = limited && this.beat < LIMIT_CUT ? 1 : this.held;
 
       // the crank clock
       if (rpm > 60) {
@@ -268,7 +279,7 @@ export class EngineSound {
       // turbo: a whistle at shaft speed, and the blow-off when the throttle shuts under boost
       if (this.turbo) {
         this.whistle += (25000 + 150000 * Math.sqrt(boost)) / 60 / sr; if (this.whistle >= 1) this.whistle -= 1;
-        if (this.lastThr > 0.25 && thr <= 0.25 && boost > 0.35) this.bov = boost;
+        if (this.ownVent && this.lastThr > 0.25 && thr <= 0.25 && boost > 0.35) this.bov = boost;
         this.bov -= this.bov * 4 / sr;
         // A narrow turbine note over turbulent air. Two low passes isolate the audible rush;
         // stored pressure vents on lift, even after throttle and target boost have gone to zero.

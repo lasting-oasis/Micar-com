@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import type { Player } from '../types';
 import { freshStrip, pruneStrip } from './data';
+import type { EventEntry } from './payout';
 import { isRental } from './rental';
+import { setAside, stillAsked, type SettledRun } from './settle';
+import type { Visit } from './visits';
 import { isWorkOrder } from '../bay/order';
 
 export const ALLOWANCE = 1000;
@@ -10,7 +13,8 @@ export const SESSION_TTL_MS = 30 * 86_400_000;
 
 export type Identity = { kind: 'google'; sub: string; email?: string } | { kind: 'email'; email: string };
 export type SavedPlayer = Pick<Player, 'name' | 'money' | 'octane' | 'stamps' | 'strip' | 'inventory' | 'orders'>;
-export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number };
+/** `runs`: the results already settled, and `aside`: races whose results may still come though another was begun since (settle.ts); `openRun`: the event it is in, and `visit`: the page it was last open on with the rental in hand there (visits.ts), so that a lost connection or a restart does not lose the run. */
+export type Account = { id: string; identities: Identity[]; player: SavedPlayer; lastAllowance?: string; createdAt: number; runs?: SettledRun[]; aside?: EventEntry[]; openRun?: EventEntry; visit?: Visit };
 export type Jwk = { kid: string; n: string; e: string; [k: string]: unknown };
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url');
@@ -56,6 +60,15 @@ export function signSession(accountId: string, now: number, secret: string): str
 }
 export function verifySession(token: string, now: number, secret: string): string | undefined {
   return open('s', token, now, secret);
+}
+/** A mail link that signs in the tab that asked for it leaves its own tab with a way on ("Continue here"). That tab may stand open on a computer that people share, long after its
+ *  person has gone, so it gets no sign-in, only a key to ask for one: good for as long as a link is, and over with the account's sign-out, wherever that is. One for each account: the newest. */
+export class TabKeys {
+  private readonly of = new Map<string, { key: string; until: number }>();
+  give(accountId: string, now: number): string { const key = crypto.randomBytes(24).toString('base64url'); this.of.set(accountId, { key, until: now + MAGIC_TTL_MS }); return key; }
+  /** the account it opens */
+  open(key: unknown, now: number): string | undefined { for (const [id, k] of this.of) if (now > k.until) this.of.delete(id); else if (k.key === key) return id; return undefined; }
+  drop(accountId: string): void { this.of.delete(accountId); }
 }
 
 export function verifyGoogle(idToken: string, clientId: string, keys: Jwk[], now: number): { sub: string; email?: string } | undefined {
@@ -144,8 +157,14 @@ export function liveHolder(accountId: string, players: Record<string, Player>, e
   return Object.keys(players).find(id => id !== exceptId && players[id].accountId === accountId);
 }
 
-export function bootState<T extends { players: Record<string, unknown>; accounts?: Record<string, Account> }>(state: T): T {
-  return { ...state, players: {}, accounts: state.accounts ?? {} };
+/** A save as a server starts with it: nobody is connected, and of each account's runs only those a page can still ask for (whose race it is in is seen to when it joins: server.ts). */
+export function bootState<T extends { players: Record<string, unknown>; accounts?: Record<string, Account> }>(state: T, now = Date.now()): T {
+  const accounts = state.accounts ?? {};
+  for (const a of Object.values(accounts)) {
+    if (!a || typeof a !== 'object') continue; const runs = stillAsked(a.runs, now), aside = setAside(a.aside, [], now);
+    if (runs?.length) a.runs = runs; else delete a.runs; if (aside.length) a.aside = aside; else delete a.aside;
+  }
+  return { ...state, players: {}, accounts };
 }
 
 // --- Email sign-in rate limits: every send costs a real email ------------------

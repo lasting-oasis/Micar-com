@@ -1,10 +1,13 @@
 /* Night Tuner 03-data.js — cars, parts, tuning, events — ported as typed data.
    The car lot becomes body-style archetypes that real cars (carSpecs.ts) are scaled onto;
    the localStorage save becomes StripRecord. Prices are dollars, unchanged. */
-import { carParams, simStats, type PerfCfg, type Tune, type VehicleSpec } from './physics';
-import { getCarSpec, hasModelSpec, type CarSpec } from '../carSpecs';
-import { rowByGameName } from '../carModels';
+import type { PerfCfg, Tune, VehicleSpec } from './physics';
+import { fitCar, madeFrom, type VehicleRow } from './fit';
+import table from './vehicles.json';
+import { getCarSpec, modelKey, type CarSpec } from '../carSpecs';
+import { knownVehicles, resolveVehicle, type CarRef } from './vehicle';
 import type { TrackId } from './strip/district';
+import type { EventBest } from './bests';
 
 type Tier = PerfCfg['engine'];
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
@@ -62,7 +65,8 @@ export type Cat = { n: string; cam: string; rmax?: number; flat?: boolean; perf?
 export const PALETTE: [string, string][] = [['#b9bec5', 'Silver'], ['#c8102e', 'Rosso'], ['#1f4fbf', 'Bayside Blue'], ['#9be02a', 'Lime Rush'], ['#3b1f6b', 'Midnight Purple'], ['#ff6a13', 'Sunset Orange'], ['#e9ecef', 'Pearl White'], ['#3d434b', 'Gunmetal'], ['#0c0c0e', 'Jet Black'], ['#ffd21f', 'Canary'], ['#0f8b8d', 'Teal'], ['#ff2d95', 'Hot Pink'], ['#8c5a2b', 'Bronze'], ['#9fd3ff', 'Ice Blue'], ['#134a32', 'Racing Green'], ['#5a0a14', 'Black Cherry']];
 const LI = (arr: [PartValue, string, number?, string?][]): CatItem[] => arr.map(([v, n, p, d]) => ({ v, n, p: p || 0, d }));
 export const CATS: Record<string, Cat> = {
-  color: { n: 'Paint color', cam: 'top34', rmax: .3, flat: true, items: PALETTE.map(([v, n], i) => ({ v, n, p: i ? 400 : 0 })) },
+  // the first is the paint the car came with, whatever that is (paintOf), so silver is sold like the others, by a value of its own
+  color: { n: 'Paint color', cam: 'top34', rmax: .3, flat: true, items: [{ v: PALETTE[0][0], n: 'Original color', p: 0 }, ...PALETTE.slice(1).map(([v, n]) => ({ v, n, p: 400 })), { v: '#c4c9cf', n: 'Silver', p: 400 }] },
   finish: { n: 'Paint finish', cam: 'top34', rmax: .6, items: LI([['gloss', 'Gloss', 0, 'Factory clear coat.'], ['metallic', 'Metallic', 600, 'Metal flake under the clear.'], ['pearl', 'Pearl', 900, 'Soft shimmer that shifts with the light.'], ['candy', 'Candy', 1500, 'Deep, wet, mirror-bright.'], ['matte', 'Matte', 1200, 'Flat finish, no reflections.']]) },
   rim: { n: 'Rims', cam: 'wheel', rmax: .8, items: LI([['stock', 'Stock 6-spoke'], ['spoke5', 'Rally 5', 1400], ['mesh', 'Cross Mesh', 2200], ['dish', 'Deep Dish', 2600], ['fan', 'Turbofan', 2000], ['split', 'Split 7', 1800]]) },
   rimSize: { n: 'Rim size', cam: 'wheel', rmax: .4, items: LI([[17, '17 inch'], [18, '18 inch', 600], [19, '19 inch', 1000], [20, '20 inch', 1500]]) },
@@ -78,12 +82,12 @@ export const CATS: Record<string, Cat> = {
   tint: { n: 'Window tint', cam: 'side34', rmax: .3, items: LI([[0, 'Clear'], [1, 'Light', 300], [2, 'Dark', 500], [3, 'Limo', 700]]) },
   neon: { n: 'Underglow', cam: 'low', rmax: .6, flat: true, items: LI([['none', 'None'], ['#22e5ff', 'Cyan', 750], ['#ff2bd6', 'Magenta', 750], ['#7dff3a', 'Lime', 750], ['#ff2a2a', 'Red', 750], ['#8a4dff', 'Purple', 750], ['#ffffff', 'White', 750]]) },
   lights: { n: 'Headlights', cam: 'front', rmax: .3, flat: true, items: LI([['#fff1d6', 'Halogen'], ['#cfe6ff', 'Xenon', 600], ['#ffcf5a', 'Amber', 500]]) },
-  hydraulics: { n: 'Hydraulics', cam: 'low', rmax: .7, items: LI([[0, 'None'], [1, 'Hydraulic kit', 2200, 'Hold H and press the arrows to lift each end. J to hop.']]) },
+  hydraulics: { n: 'Hydraulics', cam: 'low', rmax: .7, items: LI([[0, 'None'], [1, 'Hydraulic kit', 2200]]) },
 };
 for (const k in CATS) { const c = CATS[k], rmax = c.rmax ?? 0; c.items.forEach((it, i) => { it.r = c.flat ? (it.p ? rmax : 0) : rmax * i / Math.max(1, c.items.length - 1); }); }
 
 /* ---- performance parts: 3 tiers, tier unlocks by career stage ---- */
-export const PERF: Record<keyof PerfCfg, [name: string, prices: number[], desc: string]> = { engine: ['Engine', [0, 1800, 4800, 9800], 'More torque across the range.'], ecu: ['ECU', [0, 900, 2400, 5200], 'Remapped fuel and timing. Raises the redline.'], turbo: ['Turbo', [0, 2600, 6200, 11500], 'Forced induction. Spools with revs, hits up top.'], trans: ['Transmission', [0, 1400, 3600, 7200], 'Quicker shifts, less drivetrain loss.'], susp: ['Suspension', [0, 1200, 3200, 6400], 'Sharper turn-in, more composure.'], nos: ['Nitrous', [0, 1600, 3800, 7000], 'Bottle and flow. Alt fires it. Refills slowly.'], tires: ['Tires', [0, 900, 2600, 5200], 'More grip for cornering, braking and launches.'], brakes: ['Brakes', [0, 900, 2200, 4400], 'Shorter stops, steadier under braking.'], weight: ['Weight reduction', [0, 1200, 3400, 6800], 'Lighter car: faster everywhere.'] };
+export const PERF: Record<keyof PerfCfg, [name: string, prices: number[], desc: string]> = { engine: ['Engine', [0, 1800, 4800, 9800], 'More torque across the range.'], ecu: ['ECU', [0, 900, 2400, 5200], 'Remapped fuel and timing. Raises the redline.'], turbo: ['Turbo', [0, 2600, 6200, 11500], 'Forced induction. Spools with revs, hits up top.'], trans: ['Transmission', [0, 1400, 3600, 7200], 'Quicker shifts, less drivetrain loss.'], susp: ['Suspension', [0, 1200, 3200, 6400], 'Sharper turn-in, more composure.'], nos: ['Nitrous', [0, 1600, 3800, 7000], 'Bottle and flow. Refills slowly.'], tires: ['Tires', [0, 900, 2600, 5200], 'More grip for cornering, braking and launches.'], brakes: ['Brakes', [0, 900, 2200, 4400], 'Shorter stops.'], weight: ['Weight reduction', [0, 1200, 3400, 6800], 'Lighter car: faster everywhere.'] };
 export const TIER = ['Stock', 'Street', 'Pro', 'Extreme'], TIER_STAGE = [1, 1, 2, 3];
 for (const k in PERF) { const [n, prices, d] = PERF[k as keyof PerfCfg]; CATS['perf.' + k] = { n, cam: 'front34', perf: true, items: prices.map((p, i) => ({ v: i, n: (k === 'turbo' && i === 0 ? 'None' : TIER[i]), p, stage: TIER_STAGE[i], d: i ? d : 'Factory part.' })) }; }
 
@@ -96,7 +100,7 @@ export const TUNES: { k: keyof Tune; n: string; lo: string; hi: string; d: strin
   { k: 'ride', n: 'Ride height', lo: 'High', hi: 'Low', d: 'Lower center of gravity: less weight transfer, more grip.' },
   { k: 'stiff', n: 'Suspension', lo: 'Soft', hi: 'Stiff', d: 'Stiff turns in sharper. Soft is calmer when it slides.' },
   { k: 'steer', n: 'Steering', lo: 'Slow', hi: 'Quick', d: 'How much the wheels turn for a given input.' },
-  { k: 'gears', n: 'Final drive', lo: 'Acceleration', hi: 'Top speed', d: 'Short gearing accelerates. Long gearing stretches each gear.' },
+  { k: 'gears', n: 'Final drive', lo: 'Long gears', hi: 'Short gears', d: 'Long gears reach further and change less. Short gears pull harder and change sooner.' },
 ];
 export const TUNE_DEF: Tune = { turbo: 0, nitrous: 0, aero: 0, bias: 0, ride: 0, stiff: 0, steer: 0, gears: 0 };
 
@@ -143,6 +147,11 @@ export const TRACK_NAMES: Record<TrackId, { en: string; es: string }> = {
   laguna: { en: 'Dry Lagoon', es: 'Laguna Seca' },
   bathurst: { en: 'The Mountain', es: 'La Montaña' },
 };
+/** What a circuit has for a driver at this career stage: the kinds of race open there, and, with none open, the stage the first one needs. */
+export function trackOffer(track: string, stage: number): { types: EventType[]; from: number | null } {
+  const all = EVENTS.filter(e => e.track === track), open = all.filter(e => e.stage <= stage);
+  return { types: [...new Set(open.map(e => e.type))], from: open.length || !all.length ? null : Math.min(...all.map(e => e.stage)) };
+}
 export const EV_NAME: Record<EventType | 'outrun', string> = { sprint: 'Sprint', circuit: 'Circuit', streetx: 'Street X', drag: 'Drag', drift: 'Drift', outrun: 'Outrun' };
 export const EV_COL: Record<EventType | 'outrun', string> = { sprint: '#ffd23f', circuit: '#5fbf86', streetx: '#f3f6fb', drag: '#e0b22a', drift: '#79a6ff', outrun: '#ffffff' };
 
@@ -156,13 +165,15 @@ export function prizeFor(ev: EventDef, pos: number, stage: number, style: number
 }
 
 /* ---- strip record (replaces Night Tuner's save) ---- */
-export type StripRecord = { rep: number; cars: Record<string, { cfg: CarCfg; tune: Tune; owned: string[] }>; wins: Record<string, number>; best: Record<string, number> };
+export type StripRecord = { rep: number; cars: Record<string, { cfg: CarCfg; tune: Tune; owned: string[] }>; wins: Record<string, number>; best: Record<string, number>;
+  /** the bests by the rules they were set under (bests.ts). `best` is what the first saves had: the lowest time of each event, a drift's too, no longer written by a page that sends its rules */
+  bests?: Record<string, EventBest[]> };
 export const freshStrip = (): StripRecord => ({ rep: 0, cars: {}, wins: {}, best: {} });
 /** A copy of the record without wins and bests of events that are not in the library (old grid events). */
 export function pruneStrip(rec: StripRecord): StripRecord {
   const ids = new Set(EVENTS.map(e => e.id));
-  const keep = (m: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)));
-  return { ...rec, wins: keep(rec.wins), best: keep(rec.best) };
+  const keep = <T>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)));
+  return { ...rec, wins: keep(rec.wins), best: keep(rec.best), ...(rec.bests ? { bests: keep(rec.bests) } : {}) };
 }
 export function carState(rec: StripRecord, carId: string): StripRecord['cars'][string] {
   return rec.cars[carId] ??= { cfg: clone(STOCK_CFG), tune: clone(TUNE_DEF), owned: [] };
@@ -174,6 +185,9 @@ export const withV = (cfg: CarCfg, k: string, v: PartValue): CarCfg => {
   if (k.startsWith('perf.')) n.perf[k.slice(5) as keyof PerfCfg] = v as Tier; else (n as Record<string, unknown>)[k] = v;
   return n;
 };
+/** The paint a car wears: the one bought for it, or the one it came with (`own`). `painted`: its build, wearing it. */
+export const paintOf = (cfg: Pick<VisualCfg, 'color'>, own: string): string => cfg.color === STOCK_CFG.color ? own : cfg.color;
+export const painted = <T extends VisualCfg>(cfg: T, own: string): T => { const color = paintOf(cfg, own); return color === cfg.color ? cfg : { ...cfg, color }; };
 export const okey = (k: string, v: PartValue): string => k + '=' + v;
 /** Free parts, the part currently fitted, and bought parts are owned. */
 export const isOwned = (cfg: CarCfg, owned: string[], k: string, v: PartValue): boolean => {
@@ -187,63 +201,26 @@ export function visualRating(cfg: VisualCfg): number {
 }
 
 /* ---- specs from real cars ---- */
-const isStyle = (s: string | undefined): s is BodyStyle => !!s && s in ARCHETYPES;
-
 /** Per-body-style chassis: tire grip multiplier, and a taller centre of gravity for the tall bodies. */
 export const STYLE_CHASSIS: Record<BodyStyle, { gripMul: number; h?: number }> = {
   sports: { gripMul: 1.06 }, coupe: { gripMul: 1.02 }, sedan: { gripMul: 1.0 }, hatchback: { gripMul: 1.0 },
   suv: { gripMul: .94, h: .58 }, van: { gripMul: .92, h: .60 }, truck: { gripMul: .90, h: .62 },
 };
 
-const stockStats = (s: VehicleSpec) => simStats(carParams(s, STOCK_CFG.perf, TUNE_DEF));
-
-/** Fit an archetype to a real car: its mass and drive, then gearing to its top speed and torque to its 0-60. */
-export function fitSpec(base: VehicleSpec, real: CarSpec): VehicleSpec {
-  const out: VehicleSpec = { ...clone(base), mass: real.weightLb * 0.4536, drive: real.drive === '4WD' ? 'AWD' : real.drive };
-  if (/Hybrid/.test(real.engine)) out.redline = 6000; else if (/V8/.test(real.engine)) out.redline = 6200; else if (/Turbo/.test(real.engine)) out.redline = 6500;
-  const baseFin = out.fin, baseTq = clone(base.tq) as Torque;
-  const topTarget = real.topSpeedMph * 1.609, t100Target = real.zeroToSixty + 0.3;
-  const t100Of = (s: VehicleSpec) => stockStats(s).t100 ?? 1e9;
-  // Start the torque at the real horsepower so the gearing fit sees a realistically powered car.
-  let lo = 0.1, hi = 6;
-  for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (stockStats({ ...out, tq: scaleTq(baseTq, mid) }).hp < real.hp) lo = mid; else hi = mid; }
-  out.tq = scaleTq(baseTq, (lo + hi) / 2);
-  /** Smallest torque multiplier that reaches the 0-100 target; a launch is traction-limited past some torque, so a target below that plateau asks for the plateau, not for endless torque. */
-  const fitTorque = (s: VehicleSpec): VehicleSpec => {
-    const goal = Math.max(t100Target, t100Of({ ...s, tq: scaleTq(baseTq, 8) }) * 1.02);
-    let l = 0.1, h = 8;
-    for (let i = 0; i < 14; i++) { const mid = (l + h) / 2; if (t100Of({ ...s, tq: scaleTq(baseTq, mid) }) > goal) l = mid; else h = mid; }
-    return { ...s, tq: scaleTq(baseTq, (l + h) / 2) };
-  };
-  // Gearing and torque interact (top speed needs power, launch needs gearing), so fit them twice.
-  let fit = out;
-  for (let round = 0; round < 2; round++) {
-    lo = 0.6; hi = 1.6;
-    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (stockStats({ ...fit, fin: baseFin * mid }).top < topTarget) hi = mid; else lo = mid; }
-    fit = fitTorque({ ...fit, fin: baseFin * (lo + hi) / 2 });
-  }
-  return fit;
+/** A body style's car before any real car's figures: its chassis, with the style's grip and height. */
+export function chassisOf(style: BodyStyle): VehicleSpec { const ch = STYLE_CHASSIS[style], base = clone(ARCHETYPES[style]); base.gripMul = ch.gripMul; if (ch.h !== undefined) base.h = ch.h; return base; }
+/** Fit a body style's car to a real one's published figures (fit.ts). */
+export const fitSpec = (base: VehicleSpec, real: CarSpec): VehicleSpec => fitCar(clone(base), real).spec;
+const ROWS = table.rows as unknown as Record<string, VehicleRow>;
+/** The row of vehicles.json for this car, if it was made from the figures and the chassis of today. */
+export function rowFor(car: { make?: string; model?: string }, style: BodyStyle, base = chassisOf(style)): VehicleRow | null {
+  const name = modelKey(car), row = name ? ROWS[`${name}|${style}`] : undefined; return row && row.from === madeFrom(base, getCarSpec(car, style)) ? row : null;
 }
 
-const specCache = new Map<string, VehicleSpec>();
-/** Size of the specFor cache (tests). */
-export const specCacheSize = () => specCache.size;
+/** How many cars have been worked out (tests). */
+export const specCacheSize = (): number => knownVehicles();
 
-/** The body-style archetype with the style's grip and ride height, fitted to the real car's 0-60 and top speed when known (the fit runs on the chassis that drives). Fleet cars keep their authored specs. Cached per car type. */
-export function specFor(car: { make?: string; model?: string; bodyStyle?: string; rental?: boolean; testCar?: boolean }): VehicleSpec {
-  const fleet = car.rental || car.testCar ? FLEET_NAMES[`${car.make} ${car.model}`] : undefined; // a tester's fleet car is the fleet's car
-  if (fleet) return clone(FLEET_SPECS[fleet]);
-  const style: BodyStyle = isStyle(car.bodyStyle) ? car.bodyStyle : 'sedan';
-  const key = `${car.make}|${car.model}|${style}|${!!car.rental}`;
-  const hit = specCache.get(key);
-  if (hit) return clone(hit);
-  const ch = STYLE_CHASSIS[style];
-  const base = clone(ARCHETYPES[style]);
-  base.gripMul = ch.gripMul;
-  if (ch.h !== undefined) base.h = ch.h;
-  // (a finished model with no figures of its own (carModels.ts) drives on its style's, under its own name)
-  const out = hasModelSpec(car) ? { ...fitSpec(base, getCarSpec(car, style)), name: `${car.make} ${car.model}` }
-    : rowByGameName(car.make, car.model) ? { ...base, name: `${car.make} ${car.model}` } : base;
-  specCache.set(key, out);
-  return clone(out);
-}
+/** The car a car drives as: vehicle.ts says which one that is, and this gives a copy of its figures. The year tells a researched car from an older one of the same name. */
+export const specFor = (car: CarRef): VehicleSpec => clone(resolveVehicle(car).spec);
+/** The same to drive where there is something to touch: in its own size. Without one it is the box every car was (contact.ts HULL_BOX). */
+export const driveSpecFor = (car: CarRef): VehicleSpec => ({ ...specFor(car), hull: { ...resolveVehicle(car).hull } });

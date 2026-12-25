@@ -46,22 +46,22 @@ async function quarantine(fs: SaveFs, file: string, now: number): Promise<LoadRe
 
 /** One write in flight at a time: a save asked for while one is running marks the state dirty, and exactly one more
  *  write follows it (with the state as it is then). Every returned promise settles once a write that started after it
- *  was asked for has finished. */
-export function coalescingSaver(write: () => Promise<void>): { save: () => Promise<void>; idle: () => boolean } {
+ *  was asked for has finished: true, or false when that write failed (`write` threw, or said false). */
+export function coalescingSaver(write: () => Promise<unknown>): { save: () => Promise<boolean>; idle: () => boolean } {
   let inFlight: Promise<void> | null = null;
   let dirty = false;
-  let waiters: Array<() => void> = [];
+  let waiters: Array<(ok: boolean) => void> = [];
   const run = (): Promise<void> => {
     const mine = waiters; waiters = [];
-    inFlight = write().catch(() => { /* the writer logs its own failures */ }).then(() => {
+    inFlight = write().then(r => r !== false, () => false).then(ok => { // (the writer logs its own failures)
       inFlight = null;
-      for (const w of mine) w();
+      for (const w of mine) w(ok);
       if (dirty) { dirty = false; void run(); }
     });
     return inFlight;
   };
   return {
-    save: () => new Promise<void>(resolve => {
+    save: () => new Promise<boolean>(resolve => {
       waiters.push(resolve);
       if (inFlight) { dirty = true; return; }
       void run();

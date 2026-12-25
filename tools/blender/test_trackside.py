@@ -112,18 +112,76 @@ def test_wall_runs_leave_no_hole_a_car_fits_through(tid):
             assert any(_far_near(off[i], i, pts, w / 2 + 2) for i in hole), (side, a, b, round(gap, 2))
 
 
+def folds_of(P, reach=2 * ts.FOLD_PTS):
+    """Where the polyline crosses itself within `reach` pieces."""
+    n = len(P) - 1; X = (ts.crossing(P[i], P[i + 1], P[j], P[j + 1]) for i in range(n) for j in range(i + 2, min(n, i + 1 + reach)))
+    return [x for x in X if x]
+
+
 @pytest.mark.parametrize('tid', IDS)
 def test_wall_runs_unchanged_off_the_road(tid):
-    """The physics walls are the old ones (before the barriers were drawn) less the stretches that came onto the road."""
+    """The physics walls are the old ones (before the barriers were drawn) less the stretches that came onto the road,
+    the loops where the line folded over itself, the ends past where two of them cross, and points less than .35 m off
+    what is left (pieces under a metre)."""
     pts, w = TRACKS[tid]; lim = w / 2 + 2
     for side in (1, -1):
         new = ts.wall_runs(pts, True, side * (w / 2 + ts.WALL_GAP), w)
         old = _old_wall_runs(pts, True, side * (w / 2 + 4.0), w)
         kept = {p for run, _c in new for p in run}; was = [p for run, _c in old for p in run]
-        assert kept <= set(was)
-        gone = [p for p in was if p not in kept]
-        near = [p for p in gone if min_dist(p, pts) < lim + 1.0]
-        assert len(gone) - len(near) <= 4 * len(near) + 2, (side, len(gone), len(near))   # the fold, a few points either side
+        met = {q for run, c in new if not c for q in (run[0], run[-1])} & set(met_ends(tid)); assert kept - met <= set(was)
+        lines = [(a, b) for run, c in new for a, b in zip(run, run[1:] + run[:c])]; X = [x for run, _c in old for x in folds_of(run)] + [*met]
+        for p in was:
+            if p in kept or min_dist(p, pts) < lim + 1.0 or any(math.dist(p, x) < ts.FOLD_END for x in X): continue
+            assert min(off_piece(p, a, b) for a, b in lines) < .35, (side, p)
+
+
+def met_ends(tid):
+    """The points two of a circuit's barriers end on, on either side of the road."""
+    pts, w = TRACKS[tid]; ends = [q for side in (1, -1) for run, c in ts.wall_runs(pts, True, side * (w / 2 + ts.WALL_GAP), w) if not c for q in (run[0], run[-1])]
+    return sorted(q for q in set(ends) if ends.count(q) == 2)
+
+
+@pytest.mark.parametrize('tid', IDS)
+def test_no_barrier_ends_past_another(tid):
+    """At the corners of Suzuka's crossing, and where the legs of a hairpin of Monaco's part, the ends of two barriers ran
+    over each other, and the tips stood in the way of a car sliding along the other one: both stop where they cross."""
+    pts, w = TRACKS[tid]; d = w / 2 + ts.WALL_GAP; was = []; now = []
+    for side in (1, -1):
+        off = ts.offset_polyline(pts, side * d, True)
+        was += [(off[ix[e]], off[ix[m]]) for ix, c in ts.wall_run_idx(pts, True, side * d, w) if not c for e, m in ((0, 1), (-1, -2))]
+        now += [(run[e], run[m]) for run, c in ts.wall_runs(pts, True, side * d, w) if not c for e, m in ((0, 1), (-1, -2))]
+    X = sorted(x for i, p in enumerate(was) for q in was[:i] for x in [ts.crossing(*p, *q)] if x)
+    assert len(X) == {'suzuka': 4, 'monaco': 1}.get(tid, 0) and met_ends(tid) == X
+    assert not any(ts.crossing(*p, *q) for i, p in enumerate(now) for q in now[:i])
+
+
+def off_piece(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]; t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
+
+@pytest.mark.parametrize('tid', IDS)
+def test_no_barrier_folds_over_itself(tid):
+    """On the inside of a bend tighter than the barrier line the line made loops, and a car sliding along the wall ran
+    into them nose-on: twelve on seven circuits. None is left, over the joint of a closed one neither, nor a piece under a
+    metre, to the .1 m of the game's file."""
+    pts, w = TRACKS[tid]
+    for side in (1, -1):
+        for run, c in ts.wall_runs(pts, True, side * (w / 2 + ts.WALL_GAP), w):
+            P = [(round(x, 1), round(y, 1)) for x, y in run + run[:c]]
+            assert folds_of(P + P[1:ts.FOLD_PTS] if c else P) == [] and min(math.dist(a, b) for a, b in zip(P, P[1:])) >= 1
+
+
+def test_unfold():
+    # a corner whose line folds: the loop goes, and the points either side meet
+    loop = [(0, 0), (3, 0), (6, 0), (7, 1.5), (5.5, 2), (5.5, -3), (5.5, -6)]
+    assert folds_of(loop) and ts.unfold(loop) == [(0, 0), (3, 0), (5.5, -3), (5.5, -6)]
+    # the end of a barrier between a hairpin's legs, its two sides crossed: all of it stays, turned round
+    end = [(0, 0), (4, -1), (8, .5), (12, .8), (12, -.8), (8, -.5), (4, 1), (0, 2)]
+    got = ts.unfold(end); assert folds_of(end) and folds_of(got) == [] and sorted(got) == sorted(end) and (got[0], got[-1]) == (end[0], end[-1])
+    # a piece under a metre: of its two points the one that is missed less goes, but never an end; the rest is left alone
+    assert ts.unfold([(0, 0), (3, 0), (3.5, .1), (6, 3)]) == [(0, 0), (3.5, .1), (6, 3)]
+    assert ts.unfold([(0, 0), (.5, .4), (4, 0), (8, 0)]) == [(0, 0), (4, 0), (8, 0)] and ts.unfold(end[:3]) == end[:3]
 
 
 @pytest.mark.parametrize('tid', IDS)
@@ -133,8 +191,11 @@ def test_barriers_on_wall_line(tid):
         d = side * (w / 2 + ts.WALL_GAP)
         off = ts.offset_polyline(pts, d, True)
         runs = ts.wall_runs(pts, True, d, w)
-        idx = ts.wall_run_idx(pts, True, d, w)
-        assert [([off[i] for i in ix], c) for ix, c in idx] == runs
+        idx = ts.wall_run_idx(pts, True, d, w); met = met_ends(tid)
+        assert [(len(ix), c) for ix, c in idx] == [(len(run), c) for run, c in runs]
+        for (ix, c), (run, _c) in zip(idx, runs):
+            for k, (i, q) in enumerate(zip(ix, run)): assert q == off[i] or not c and k in (0, len(ix) - 1) and q in met
+            assert not c or ix[0] < 10 and ix == sorted(ix)          # a closed one begins at the start line
 
 
 @pytest.mark.parametrize('tid', IDS)

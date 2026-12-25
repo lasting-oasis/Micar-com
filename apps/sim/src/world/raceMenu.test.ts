@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import tracksJson from './strip/tracks.json';
 import maps from './strip/circuitMaps.json';
 import { EVENTS, freshStrip, STAGE_REP, type StripRecord } from './data';
-import { CIRCUITS, circuitView, eventViews, firstCircuit, fmtTime, labelRadiusPx, menuKey, menuKeydown, racesAllowed, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuState, type RacesGate } from './raceMenu';
+import { stampNow } from './rules';
+import { physicsChosen } from './core/switch';
+import { fmtTime } from './fmtTime';
+import { CIRCUITS, bestView, quickBests, circuitView, eventViews, firstCircuit, labelRadiusPx, menuKey, menuKeydown, racesAllowed, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuState, type RacesGate } from './raceMenu';
 
 const M = maps as unknown as CircuitMaps;
 const rec = (o: Partial<StripRecord> = {}): StripRecord => ({ ...freshStrip(), ...o });
@@ -116,6 +119,13 @@ describe('the race menu: the keyboard while it is open', () => {
     expect([k('Enter', 'Enter'), k('Enter', 'NumpadEnter'), k('Escape', 'Escape'), k('Backspace', 'Backspace')]).toEqual(['enter', 'enter', 'back', 'back']);
     expect(menuKeydown(kd('ArrowLeft', 'ArrowLeft'), new Set())).toMatchObject({ stop: true, prevent: true });
   });
+  it('is worked by its own keys even when "races" was put on one of them (Esc closes it then), and closes on any other key it was put on', () => {
+    for (const [key, code, does] of [['Enter', 'Enter', 'enter'], ['ArrowLeft', 'ArrowLeft', 'left'], ['ArrowDown', 'ArrowDown', 'down'], ['s', 'KeyS', 'down']] as const) {
+      expect(menuKeydown(kd(key, code), new Set(), [code])).toEqual({ stop: true, prevent: true, key: does });
+      expect(menuKeydown(kd(key, code, true), new Set(), [code])).toEqual({ stop: true, prevent: true }); // still held from opening it
+    }
+    expect(menuKeydown(kd('y', 'KeyY'), new Set(), ['KeyY'])).toEqual({ stop: false, prevent: false }); expect(menuKeydown(kd('t', 'KeyT'), new Set(), ['KeyY'])).toEqual({ stop: true, prevent: true });
+  });
   it('ignores the repeats of a key held down before it opened, and never repeats Enter or Esc', () => {
     const down = new Set<string>();
     expect(menuKeydown(kd('ArrowLeft', 'ArrowLeft', true), down).key).toBeUndefined();   // steering held while opening
@@ -155,4 +165,15 @@ describe('the race menu: drawing the map', () => {
     expect(unitsPerPx(1000, 500, 250, 1000)).toBeCloseTo(4);                         // width-bound
     expect(unitsPerPx(1000, 500, 0, 0)).toBeGreaterThan(0);                          // not measured yet
   });
+});
+
+describe('bests on the cards', () => {
+  const drift = EVENTS.find(e => e.id === 'harbour_drift')!, gp = EVENTS.find(e => e.id === 'harbour_gp')!, view = (id: string, rec: StripRecord, lang: 'en' | 'es' = 'en') => bestView(EVENTS.find(e => e.id === id)!, lang, rec);
+  const rec = (bests: StripRecord['bests'], best: Record<string, number> = {}): StripRecord => ({ ...freshStrip(), best, bests });
+  it('a drift shows points', () => { expect(view(drift.id, rec({ [drift.id]: [{ r: stampNow(drift, physicsChosen()) + 'x', p: 15000 }] }))).toEqual({ best: '15,000', bestLabel: 'Best score' }); expect(view(drift.id, rec({}), 'es')).toEqual({ best: null, bestLabel: 'Mejor puntuación' }); });
+  it('a best of earlier rules is shown as one: a drift\'s old time as a time', () => {
+    expect(view(drift.id, rec(undefined, { [drift.id]: 52.4 }))).toEqual({ best: '52.40', bestLabel: 'Earlier rules' }); expect(view(gp.id, rec({ [gp.id]: [{ r: 'classic-0-x.y.x3', t: 95.42 }] }), 'es')).toEqual({ best: '1:35.42', bestLabel: 'Reglas anteriores' });
+    const both = rec({ [gp.id]: [{ r: 'classic-0-x.yx3', t: 95.42 }, { r: stampNow(gp, physicsChosen()) + 'x', t: 99 }] }); expect(view(gp.id, both)).toEqual({ best: '1:39.00', bestLabel: 'Your best' });
+  });
+  it('the Garage\'s quick line never reads an old drift time as points', () => { expect(quickBests(rec({ [gp.id]: [{ r: stampNow(gp, physicsChosen()) + 'x', t: 99 }] }, { [drift.id]: 52.4, [gp.id]: 90 }))).toEqual({ [gp.id]: 99 }); expect(quickBests(rec({ [drift.id]: [{ r: 'old', p: 700 }] }))).toEqual({ [drift.id]: 700 }); });
 });

@@ -38,6 +38,7 @@ export type Car = {
   basePrice?: number;     // original sticker baseline used for title-loan valuation
   rental?: boolean;       // Strip rental: stock car, returned (not sold) when the event ends
   loan?: boolean;         // lent for a challenge race: a rental that costs nothing and goes back when the race closes
+  practice?: boolean;     // lent to practise in: a rental that costs nothing, enters no paid event and is kept until it is handed back
   testCar?: boolean;      // a tester's car in the Strip: any model, owned for the session, worth nothing
 };
 

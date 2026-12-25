@@ -1,6 +1,10 @@
-import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useGameStore } from './store';
-import { useDriveUi } from './world/driveUi';
+import { stationTip, useDriveUi } from './world/driveUi';
+import { FUEL_LOW, FUEL_OUT, messageFoot, messageH, panelTop } from './world/hudLayout';
+import { getOptions, onOptions } from './world/options';
+import { usePage } from './world/usePage';
+import { Notices } from './world/Notices';
 import { Wallet, LogIn, Activity, Clock, TrendingUp, TrendingDown, DollarSign, Users, FileText, Wrench, ChevronLeft, ChevronRight, BookOpen, HelpCircle, Car, Menu, Gamepad2, Map as MapIcon, X, LineChart, ShieldCheck, MessageSquare, Send, Fuel, Gauge } from 'lucide-react';
 import { useLang, t } from './i18n';
 import { MECHANIC_LIB, BODY_LIB } from './constants';
@@ -12,6 +16,7 @@ import { StudioFeature } from './studio/StudioFeature'
 import { Footer } from './Footer'
 import { StripEntry } from './strip/StripEntry'
 import { isVisitor } from './world/rental'
+import { keyLabel, resolve, townKey } from './world/bindings'
 import { routeFromLocation } from './route'
 import { SITE_URL } from '@micar/brand';
 // Heavy screens load on demand. The 3D world (three.js) starts downloading as
@@ -28,6 +33,9 @@ const TabLoading = () => (
 );
 import { LIBRARY_BOOKS } from './libraryData';
 import { getCarSpec, specLine } from './carSpecs';
+import { panelSpecOf } from './world/vehicle';
+import { panelLine } from './world/vehicleWords';
+import { useRoadFigures } from './world/core/figures';
 import { CardStats } from './world/CardStatsPanel';
 
 
@@ -72,12 +80,13 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
   const mapScale = isMobile ? 0.16 : 0.25; // 400x400 map world mapping
   const mapCenter = isMobile ? 32 : 50;
 
-  // Toggle the expanded map with the M key (Esc closes). Ignore while typing.
+  // Toggle the expanded map with the M key (Esc closes). Ignore while typing. In the car M goes by its place, as the driving keys do (townKey), and is called what the keyboard prints there.
+  const lang = useLang(), mapKey = useGameStore(s => !!s.drivingCarId) ? keyLabel('KeyM', lang) : 'M';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
-      if (e.key.toLowerCase() === 'm') { e.preventDefault(); setExpanded(v => !v); }
+      if (townKey(e, useGameStore.getState().drivingCarId ? resolve('keys', getOptions().keys) : undefined) === 'm') { e.preventDefault(); setExpanded(v => !v); }
       else if (e.key === 'Escape') setExpanded(false);
     };
     window.addEventListener('keydown', onKey);
@@ -132,8 +141,8 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
             )
          })}
          {!isMobile && <div className="absolute bottom-0.5 left-1.5 text-[7px] text-white/50 font-black uppercase">GPS</div>}
-         {!isMobile && <div className="absolute bottom-0.5 right-1 text-[7px] text-white/60 font-bold">[M]</div>}
-         <button onClick={() => setExpanded(true)} title="Expand map (M)" className="absolute top-0.5 right-0.5 pointer-events-auto bg-white/10 hover:bg-white/25 rounded p-0.5 text-white/80">
+         {!isMobile && <div className="absolute bottom-0.5 right-1 text-[7px] text-white/60 font-bold">[{mapKey}]</div>}
+         <button onClick={() => setExpanded(true)} title={`Expand map (${mapKey})`} className="absolute top-0.5 right-0.5 pointer-events-auto bg-white/10 hover:bg-white/25 rounded p-0.5 text-white/80">
             <MapIcon size={isMobile ? 9 : 12} />
          </button>
       </div>
@@ -152,7 +161,7 @@ const LiveMap = ({ gameState, playerId, isMobile }: { gameState: any, playerId: 
                     <MapIcon size={16} className="text-blue-400" /> City Map
                  </div>
                  <button onClick={() => setExpanded(false)} className="text-white/60 hover:text-white flex items-center gap-1 text-xs font-bold">
-                    <X size={14} /> Close [M]
+                    <X size={14} /> Close [{mapKey}]
                  </button>
               </div>
               <div className={`flex gap-4 ${isMobile ? 'flex-col items-center' : 'flex-row'}`}>
@@ -739,6 +748,11 @@ const ConditionDisplay = ({ car, expandedCarId, setExpandedCarId, buyPsi, money 
   );
 };
 
+/** What a car on a list is: the figures it drives on, on the new physics; else the car table's. */
+function ListedSpec({ car, top }: { car: { make: string; model: string; year: number; bodyStyle?: string }; top?: boolean }) {
+  const s = { ...getCarSpec(car), ...useRoadFigures(car) }; return <>{specLine(s)}{top ? ` · ${s.topSpeedMph} mph top` : ''}</>;
+}
+
 const AuctionCarCard = ({ car, me, buyCar, buyPsi, expandedCarId, setExpandedCarId, isAuctionOpen }: any) => {
   const [isFlipped, setIsFlipped] = useState(false);
 
@@ -779,7 +793,7 @@ const AuctionCarCard = ({ car, me, buyCar, buyPsi, expandedCarId, setExpandedCar
                 </div>
               </div>
               <div className="text-[10px] text-gray-500 font-mono mt-1 mb-1 tracking-widest">{car.vin} | {car.mileage.toLocaleString()} mi</div>
-              <div className="text-[10px] text-gray-400 mb-1">{specLine(getCarSpec(car))} · {getCarSpec(car).topSpeedMph} mph top</div>
+              <div className="text-[10px] text-gray-400 mb-1"><ListedSpec car={car} top /></div>
               <ConditionDisplay car={car} expandedCarId={expandedCarId} setExpandedCarId={setExpandedCarId} buyPsi={buyPsi} money={me?.money} />
             </div>
             <div className="text-success font-bold mt-1 mr-5">${car.buyPrice.toLocaleString()}</div>
@@ -1844,47 +1858,55 @@ const TouchDPad = () => (
 );
 
 // Fuel HUD: the gas gauge while driving (the speed and gear are on the driving HUD canvas,
-// world/hud.ts), and short notices (a refused refuel).
-const RacingHud = (_props: { isMobile?: boolean }) => {
+// world/hud.ts), and short notices (a refused refuel: world/Notices.tsx).
+const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
+  const lang = useLang();
   const drivingCarId = useGameStore(s => s.drivingCarId);
   const drivingFuel = useGameStore(s => s.drivingFuel);
   const drivingSpeed = useGameStore(s => s.drivingSpeed);
   // The driven car as a primitive key, so state broadcasts don't re-render the HUD
   const drivingKey = useGameStore(s => {
     const c = s.drivingCarId && s.playerId ? s.gameState?.players?.[s.playerId]?.inventory.find(x => x.id === s.drivingCarId) : null;
-    return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}` : '';
+    return c ? `${c.year}|${c.make}|${c.model}|${c.bodyStyle || ''}|${c.rental ? 1 : ''}|${c.testCar ? 1 : ''}` : '';
   });
-  const driveNotice = useGameStore(s => s.driveNotice);
-  const inStrip = useDriveUi(s => s.district === 'strip');
-  const { refuel, clearDriveNotice } = useGameStore.getState();
-
-  useEffect(() => { if (driveNotice) { const t = setTimeout(() => clearDriveNotice(), 3200); return () => clearTimeout(t); } }, [driveNotice, clearDriveNotice]);
+  const inStrip = useDriveUi(s => s.district === 'strip'), mapOpen = useDriveUi(s => s.mapOpen);
+  const { refuel } = useGameStore.getState();
 
   // the car panel starts as a small fuel pill; a tap opens the full card (name, specs, speed) and another closes it
   const [carOpen, setCarOpen] = useState(() => { try { return localStorage.getItem('micar.carPanel') === 'open'; } catch { return false; } });
   const toggleCar = () => setCarOpen(o => { try { localStorage.setItem('micar.carPanel', o ? 'closed' : 'open'); } catch { /* storage blocked */ } return !o; });
   const fuel = drivingFuel ?? 100;
-  const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle] = drivingKey.split('|'); return { year, make, model, bodyStyle }; })() : null;
-  const drivingSpec = drivingCar ? getCarSpec(drivingCar) : null;
+  const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle, rental, testCar] = drivingKey.split('|'); return { year: Number(year), make, model, bodyStyle, rental: !!rental, testCar: !!testCar }; })() : null;
+  const listedSpec = drivingCar ? panelSpecOf(drivingCar) : null, road = useRoadFigures(drivingCar); // what it drives as, not what a dealer's list says
+  const drivingSpec: typeof listedSpec = listedSpec && road ? { ...listedSpec, ...road, kind: road.source === 'style' ? 'style' : 'table' } : listedSpec;
   const fuelColor = fuel > 50 ? '#22c55e' : fuel > 20 ? '#eab308' : '#ef4444';
-  const stranded = drivingCarId && fuel <= 2;
+  const stranded = drivingCarId && fuel <= FUEL_OUT;
+  // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
+  const racing = useDriveUi(s => s.evType !== null), quiet = !!isMobile && inStrip && racing;
+  const gears = useDriveUi(s => s.gears), hasNos = useDriveUi(s => s.hasNos), { units, controls } = useSyncExternalStore(onOptions, getOptions, getOptions), page = usePage(), hands = { sticks: controls === 'sticks', gears, nos: hasNos, drift: true };
 
   return (
     <>
       {/* Fuel gauge while driving */}
-      {drivingCarId && drivingFuel !== null && (
-        <div className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? 'top-[76px]' : 'top-[76px] md:top-auto md:bottom-8'}`}>
+      {quiet && drivingCarId && drivingFuel !== null && fuel <= FUEL_LOW && (
+        <div role="status" data-fuel-low aria-label={t(lang, 'fuel.left').replace('{n}', String(Math.round(fuel)))} className="fixed z-[930] pointer-events-none flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-black/70 border border-[#ef4444]/60" style={{ left: 'calc(84px + env(safe-area-inset-left, 0px))', top: 'calc(19px + env(safe-area-inset-top, 0px))' }}>
+          <Fuel size={14} style={{ color: '#ef4444' }} /><span className="text-xs font-mono font-bold tabular-nums text-[#ff8a96]">{Math.round(fuel)}%</span>
+        </div>
+      )}
+      {quiet && stranded && <button onClick={() => refuel(drivingCarId!, true)} className="fixed left-1/2 -translate-x-1/2 z-[996] bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 rounded-lg shadow" style={{ bottom: messageFoot(page, hands), minHeight: messageH(page, hands) }}>{t(lang, 'fuel.deliver')}</button>}
+      {drivingCarId && drivingFuel !== null && !quiet && (
+        <div data-car-box className={`fixed left-1/2 -translate-x-1/2 z-[930] pointer-events-none ${inStrip ? '' : 'top-[76px] md:top-auto md:bottom-8'}`} style={inStrip ? { top: panelTop(page), visibility: mapOpen ? 'hidden' : undefined } : undefined}>{/* (it would lie over the big map; hidden and not gone, as the arrow's place is measured by it) */}
           {carOpen ? (
-            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label="Hide car details" className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
+            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="true" aria-label={t(lang, 'fuel.hide')} className="pointer-events-auto block text-left bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-xl w-64">
               {drivingCar && (
                 <div className="flex items-end justify-between gap-2 mb-1.5">
                   <div className="min-w-0">
                     <div className="text-[11px] font-bold text-white truncate">{drivingCar.year} {drivingCar.make} {drivingCar.model}</div>
-                    <div className="text-[9px] text-gray-400 truncate">{specLine(drivingSpec!)}</div>
+                    <div className="text-[9px] leading-tight text-gray-400">{panelLine(drivingSpec!, lang)}</div>
                   </div>
                   <div className="text-right shrink-0 leading-none">
                     <span className="text-xl font-black font-mono tabular-nums text-white">{drivingSpeed}</span>
-                    <span className="text-[9px] text-gray-400 font-bold ml-0.5">MPH</span>
+                    <span className="text-[9px] text-gray-400 font-bold uppercase ml-0.5">{t(lang, units === 'mph' ? 'opt.units.1' : 'opt.units.0')}</span>
                   </div>
                 </div>
               )}
@@ -1897,29 +1919,24 @@ const RacingHud = (_props: { isMobile?: boolean }) => {
               </div>
             </button>
           ) : (
-            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="false" aria-label={`Fuel ${Math.round(fuel)}%. Show car details`} className="pointer-events-auto flex items-center gap-2 bg-black/70 backdrop-blur-md border border-white/15 rounded-full pl-2.5 pr-3 py-1 shadow-lg">
+            <button type="button" data-car-panel onClick={toggleCar} aria-expanded="false" aria-label={t(lang, 'fuel.show').replace('{n}', String(Math.round(fuel)))} className="pointer-events-auto flex items-center gap-2 bg-black/70 backdrop-blur-md border border-white/15 rounded-full pl-2.5 pr-3 py-1 shadow-lg">
               <Fuel size={13} style={{ color: fuelColor }} />
               <div className="w-14 h-1.5 bg-white/10 rounded-full overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${Math.max(0, Math.min(100, fuel))}%`, background: fuelColor }} /></div>
               <span className="text-[10px] font-mono font-bold tabular-nums" style={{ color: fuelColor }}>{Math.round(fuel)}%</span>
               <ChevronRight size={12} className="text-white/50 rotate-90" />
             </button>
           )}
-          {fuel <= 20 && fuel > 2 && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">Low fuel — find a gas station</div>}
+          {stationTip(fuel, !inStrip) && <div className="text-center text-[10px] text-amber-400 font-bold uppercase tracking-widest mt-1">{t(lang, 'fuel.station')}</div>}
           {stranded && (
             <div className="mt-1 flex flex-col items-center gap-1 pointer-events-auto">
-              <div className="text-[10px] text-red-400 font-black uppercase tracking-widest">⛽ Out of gas</div>
-              <button onClick={() => refuel(drivingCarId!, true)} className="bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow">Roadside Fuel Delivery (~$1,200)</button>
+              <div className="text-[10px] text-red-400 font-black uppercase tracking-widest">⛽ {t(lang, 'fuel.out')}</div>
+              <button onClick={() => refuel(drivingCarId!, true)} className="bg-red-500 hover:bg-red-400 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow">{t(lang, 'fuel.deliver')}</button>
             </div>
           )}
         </div>
       )}
 
-      {/* Denied toast */}
-      {driveNotice && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[980] pointer-events-none">
-          <div className="bg-red-600/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-2xl">{driveNotice}</div>
-        </div>
-      )}
+      <Notices />
     </>
   );
 };
@@ -2486,7 +2503,7 @@ function App() {
                           <div className="font-bold flex items-center justify-between">
                             <div className="flex flex-col">
                               <span>{car.year} {car.make} {car.model}</span>
-                              <span className="text-[10px] text-gray-400 font-normal mt-0.5">{specLine(getCarSpec(car))}</span>
+                              <span className="text-[10px] text-gray-400 font-normal mt-0.5"><ListedSpec car={car} /></span>
                               <span className="text-[9px] text-gray-500 font-mono tracking-widest uppercase mt-0.5">{car.vin}</span>
                             </div>
                             <div className="flex gap-2 items-center">
