@@ -1,7 +1,7 @@
 # MiCar World: from the review to the build — design
 
 Date: 2026-12-23
-Status: **built and tested on the branch `claude/dreamy-clarke-73ekj7`; not merged, not deployed.** The owner sent two studies: a review of the game (27 findings, MW-01 to MW-27) and a study of how large studios work (the same 27, in an order, each with a test). This document says what was found true, what was decided, where it is kept, how it is checked and what could not be checked here. Figures are measured on this branch unless marked otherwise. The plan and its state are in `docs/superpowers/plans/2026-12-23-world-review.md`.
+Status: **built and tested on the branch `claude/dreamy-clarke-73ekj7`; joined there with the new physics (`claude/practical-maxwell-b2p6hj`) on 25 December 2026, for one merge into `main` at the owner's word.** What this document says of cars on the old physics holds for `?physics=classic`. The owner sent two studies: a review of the game (27 findings, MW-01 to MW-27) and a study of how large studios work (the same 27, in an order, each with a test). This document says what was found true, what was decided, where it is kept, how it is checked and what could not be checked here. Figures are measured on this branch unless marked otherwise. The plan and its state are in `docs/superpowers/plans/2026-12-23-world-review.md`.
 
 ## Calls for the owner to check
 

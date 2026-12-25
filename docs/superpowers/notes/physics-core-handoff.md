@@ -14,7 +14,7 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
 | 6 The gaps, engine side | Done: split grip, surfaces, ride, heat and wear, contact, standing handling tests |
 | 7 In the game | Done: the player's car, the rivals and the drag opponents |
-| 9 The standard for everybody | Done on this branch, 2026-12-25; not merged, not live |
+| 9 The standard for everybody | Done, 2026-12-25; joined with the world review's branch for one merge into `main` |
 | 8 A real identity for each car | Done: engine, drive, gearbox, and what the EPA measured on 1,569 of 1,690 records (power, weight, gearing, road load) |
 
 The live game is on the old physics until this branch is merged. On the branch everybody drives on the core; `?physics=classic` builds the old `Driver` exactly as before. `packages/engine/src/simulated.ts`
