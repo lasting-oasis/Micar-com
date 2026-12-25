@@ -56,6 +56,9 @@ export const SPIN_FULL = 1.5;
 /** Standard's drift room (AssistConfig.driftRoom): a slide of about 0.5 rad is held before the limit closes in. */
 export const DRIFT_ROOM = 2.5;
 
+/** The least room a slide thrown with the handbrake has, in any preset. */
+export const THROWN_ROOM = 2.5;
+
 /** The presets' numbers. */
 export const ASSISTS: Readonly<Record<AssistPreset, Readonly<AssistConfig>>> = {
   // Just under the peak (0.9 of it); a keyboard press takes 0.22 s to full lock at a standstill and about 0.8 s at
@@ -77,8 +80,10 @@ export type DriverWish = {
   /** -1 reverse, a forward gear (manual), or AUTO_GEAR. */
   gear: number;
   nitrous: boolean;
-  /** A drift is on (event, toggle or button). */
+  /** A drift is on (event, toggle or button), or the handbrake has thrown the car into a slide. */
   drift: boolean;
+  /** It is the handbrake's: every preset leaves such a slide room (THROWN_ROOM), Casual too, as nobody pulls it by mistake. */
+  thrown?: boolean;
 };
 
 /** The layer's memory from one sub-step to the next. */
@@ -142,13 +147,13 @@ export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleStat
 
   // The road-wheel angle the driver asks for: the steering slider scales lock per input, the rack stops it at full lock.
   let delta = Math.max(-maxSteer, Math.min(maxSteer, mem.steer * wish.steerMul * maxSteer));
-  if (cfg.counterSteer > 0 && s.u > 0) {
+  if (cfg.counterSteer > 0 && s.u > 0 && !(wish.thrown && wish.handbrake > 0)) { // not against a lever that is being pulled
     // Into the slide by the body's slip angle (the old model's assist, beta = atan2(v, max(|u|, 1.2))), fading in from 3 to 8 m/s.
     const beta = Math.atan2(s.v, Math.max(speed, 1.2));
     delta += cfg.counterSteer * Math.min(1, Math.max(0, (s.u - 3) / 5)) * beta;
   }
   if (cfg.slipShare !== null) {
-    const w = steerWindow(s, cfg.slipShare, wish.drift ? cfg.driftRoom : 1);
+    const w = steerWindow(s, cfg.slipShare, wish.thrown ? Math.max(THROWN_ROOM, cfg.driftRoom) : wish.drift ? cfg.driftRoom : 1);
     if (w) {
       const held = delta < w.lo ? w.lo : delta > w.hi ? w.hi : delta;
       delta += w.fade * (held - delta);
@@ -171,7 +176,8 @@ export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleStat
     else mem.ease = Math.min(1, mem.ease + dt * 2);
     throttle *= mem.ease;
   } else mem.ease = 1;
-  c.throttle = throttle;
+  // A foot on the gas would keep driven rear wheels turning: while the lever is up in a slide, Pure's comes off, as the clutch would in a real one.
+  c.throttle = wish.thrown && wish.handbrake > 0 && cfg.slipShare === null && m.driveline.layout !== 'FWD' ? 0 : throttle;
   c.brake = wish.brake;
   c.handbrake = wish.handbrake;
   c.nitrous = wish.nitrous;

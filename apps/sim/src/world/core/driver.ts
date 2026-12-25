@@ -12,7 +12,7 @@
 //   4. writes back every field a reader uses, in its old unit and sense, into the same Vehicle object.
 // Race starts: while the race runner holds the car on the line, the brakes and the clutch are held and the throttle
 // pedal sets the launch revs; at the green they are let go, and the clutch bites at those revs.
-import { AUTO_GEAR, SURFACE, createTelemetry, createVehicle, defaultControls, dsin, engineTorque, peakSlipRatio, placeVehicle, setRolling, setSurface, setWear, step, telemetry } from '@micar/physics';
+import { AUTO_GEAR, SLIDE_FROM, SURFACE, createTelemetry, createVehicle, defaultControls, dsin, engineTorque, peakSlipRatio, placeVehicle, rearSlip, setRolling, setSurface, setWear, step, telemetry } from '@micar/physics';
 import type { Controls, SurfaceName, SurfaceSample, Telemetry, VehicleModel, VehicleState, WorldQuery } from '@micar/physics';
 import type { Actions } from '../actions';
 import { NOS_REST, type Input, type Params, type Vehicle, type VehicleSpec } from '../physics';
@@ -58,6 +58,8 @@ class GameGround implements WorldQuery {
 // race blows the engine at 1.5 s), the blow-off valve's 0.4 s, the spin flags' 8/s and the accelerometer's 10/s.
 const PERFECT_LO = 0.9, PERFECT_HI_RPM = 150, OVERREV_RPM = 100, OVERREV_MAX = 3, PERFECT_T = 1.2, BOV_T = 0.4;
 const SPIN_RATE = 8, AX_RATE = 10;
+/** The handbrake throws a car into a slide from this speed on (m/s; below it, it is a parking brake), and the slide is over once the rear has gripped for so long (s). */
+const THROW_FROM = 6, GRIPPED_T = 0.35;
 /** A driven wheel counts as spinning (or locked) past this many times its tyre's peak slip ratio: the readers' spin flag. */
 export const SPIN_PAST_PEAK = 1.5;
 /** ... and its tread slides over the road at more than this, m/s (a walk). */
@@ -142,7 +144,7 @@ export function shiftCue(driver: Driver | null, manual: boolean): boolean {
 
 /** The core's model of the car, its state, and the game's Vehicle it fills: the adapter between the two. */
 const KEPT = ['s', 'c', 'tel', 'mem', 'systems', 'lplaced', 'lx', 'lz', 'lh', 'lu', 'lv', 'lw', 'lgear', 'lrpm', 'lboost', 'lnos',
-  'reverse', 'revHold', 'want', 'wasManual', 'holding', 'backOff', 'lastThrottle', 'lastDrift'] as const;
+  'reverse', 'revHold', 'want', 'wasManual', 'holding', 'backOff', 'lastThrottle', 'lastDrift', 'thrown', 'gripped'] as const;
 /** Data as JSON keeps it to the last digit: typed arrays as lists, what is no number by its name; the car's make (`model`) left out. */
 function plain(x: unknown): unknown {
   if (typeof x === 'number') return Number.isFinite(x) ? x : String(x);
@@ -192,6 +194,8 @@ export class CoreDriver extends Driver {
   // The race start: held on the line, the foot coming back off a creeping converter car, the launch revs set.
   private holding = false; private backOff = 1; private launch = 0;
   private lastThrottle = 0; private lastDrift = false;
+  // The handbrake pulled at speed throws the car into a slide, which is a drift asked for (slideAsked); how long the rear has gripped since.
+  private thrown = false; private gripped = 0;
 
   constructor(car: CoreCar, spec: VehicleSpec, state: DriveState, start: { x: number; z: number; h: number },
     extras: { actions?: Actions; notice?: (txt: string) => void; preset?: AssistPreset; /** its model, when it is not the car and build's own (a rival's power) */ core?: CoreCarModel } = {}) {
@@ -333,7 +337,7 @@ export class CoreDriver extends Driver {
 
     const w = this.wish;
     w.steer = -J.steer; w.steerMul = this.steerMul;
-    w.throttle = pedalThrottle(s, thr); w.brake = brk; w.handbrake = J.hb ? 1 : 0; w.nitrous = J.nos; w.drift = drift;
+    w.throttle = pedalThrottle(s, thr); w.brake = brk; w.handbrake = J.hb ? 1 : 0; w.nitrous = J.nos; w.thrown = this.slideAsked(J.hb && !held, thr); w.drift = drift || w.thrown;
     w.gear = this.reverse ? -1 : manual ? this.want : AUTO_GEAR;
     applyAssists(cfg, w, s, this.tel, this.mem, this.systems, c, dt);
     c.autoClutch = true; c.clutch = 0;
@@ -357,6 +361,19 @@ export class CoreDriver extends Driver {
     step(s, c, this.ground);
     telemetry(s, this.tel);
     this.afterStep(dt, left, dist, thr, J);
+  }
+
+  // Whether the handbrake asks for a slide: from a pull at speed for as long as the lever is up, and after it for as long as
+  // the pedal keeps the rear sliding. A foot off the pedal, or a rear that has gripped again, gives the car its stability control
+  // and its steering limit back. (Without this both held a handbrake turn to 7 to 15 degrees: nothing a driver would call a slide.)
+  private slideAsked(lever: boolean, thr: number): boolean {
+    const s = this.s;
+    if (lever && s.u > THROW_FROM) { this.thrown = true; this.gripped = 0; }
+    else if (this.thrown) {
+      this.gripped = Math.abs(rearSlip(s)) < SLIDE_FROM ? this.gripped + STEP : 0;
+      if (s.u < THROW_FROM / 2 || (!lever && (!(thr > 0) || this.gripped > GRIPPED_T))) this.thrown = false;
+    }
+    return this.thrown;
   }
 
   // The runner holds the car on the line: both brakes on, a clutch car's clutch pedal down, and the throttle pedal
