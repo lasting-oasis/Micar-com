@@ -22,6 +22,8 @@ const at = (x: number, z: number, h: number): Mover => ({ x, z, h, vx: 0, vz: 0 
 export const HULLS = { pickup: hullFor({ meshId: 'toyota-tundra' }), truck: hullFor({ bodyStyle: 'truck' }), small: hullFor({ meshId: 'smart-fortwo' }) };
 /** left standing on the loop, turned by so many degrees */
 const left = (s: number, lat: number, turn: number, hull: Hull): Mover => { const q = onLoopAt(s, lat); return { ...q, h: q.h + turn * Math.PI / 180, hull }; };
+/** the least air a body has to these pieces of fence, wall and post, corners and all, m (99: none stands near) */
+export const airTo = (A: AI, them: readonly Solid[]): number => them.reduce((least, [ax, az, bx, bz, r]) => (segDist(A.x, A.z, ax, az, bx, bz) < r + 5 ? Math.min(least, boxGap(A, { x: (ax + bx) / 2, z: (az + bz) / 2, h: Math.atan2(bx - ax, bz - az), hull: { hl: Math.hypot(bx - ax, bz - az) / 2 + r, hw: r } })) : least), 99);
 /** What the player's car does to the traffic: nothing (it is not there), stand somewhere awkward, or go round the loop without looking. */
 export const PLACES: Record<string, (t: number) => Mover | null> = {
   'not there': () => null, spawn: () => at(HUB.spawn.x, HUB.spawn.z, HUB.spawn.h),
@@ -30,7 +32,7 @@ export const PLACES: Record<string, (t: number) => Mover | null> = {
   'across the gate': () => at(-1.5, 134, 135 * Math.PI / 180), 'aslant before the gate': () => at(-4, 136, 120 * Math.PI / 180),
   'in an aisle': () => at(27, 40, Math.PI), 'on a portal': () => at(-60, -40, 0),
   'a pickup turned in the road': () => left(278, -.4, 56, HULLS.pickup), 'a truck across the road': () => left(1484, .4, 271, HULLS.truck), 'a pickup on the junction': () => ({ ...at(2, 156, 1.2), hull: HULLS.pickup }), 'a small car in a lane': () => left(700, 3.2, 20, HULLS.small), 'a truck askew on the junction': () => ({ ...at(-2.4, 156.7, 246 * Math.PI / 180), hull: HULLS.truck }),
-  'a pickup in the turn': () => ({ ...at(4.2, 161.1, 188 * Math.PI / 180), hull: HULLS.pickup }), 'a pickup before the way in': () => ({ ...at(8.3, 159.8, 25 * Math.PI / 180), hull: HULLS.pickup }),
+  'a pickup in the turn': () => ({ ...at(4.2, 161.1, 188 * Math.PI / 180), hull: HULLS.pickup }), 'a pickup before the way in': () => ({ ...at(8.3, 159.8, 25 * Math.PI / 180), hull: HULLS.pickup }), 'a pickup askew between the gate and the junction': () => ({ ...at(-.2, 138.6, 300 * Math.PI / 180), hull: HULLS.pickup }),
   'round and round': t => onLoopAt(20 * t, 3.2, 1, 20), 'the other way round': t => onLoopAt(-20 * t, 3.2, -1, 20), 'on the wrong side': t => onLoopAt(15 * t, -3.2, 1, 15),
 };
 /** 14 cars and 3 rivals, as in the game (their top speeds spread as evenly, and two of each kind of body). */
@@ -45,11 +47,11 @@ export function watch(seed: number, seconds: number, place: keyof typeof PLACES 
     const V = P(i * dt); T.step(dt, V); if (i % every) continue; const now = new Set<string>();
     ais.forEach((A, k) => {
       if (A.trip !== trip[k]) { trip[k] = A.trip; if (A.trip) w.trips++; } if (A.parked) { stood[k] = 0; return; }
-      seen++; w.speed += A.v; const fx = Math.sin(A.h), fz = Math.cos(A.h), was = stood[k]; stood[k] = A.v < .5 ? was + .1 : 0; w.longest = Math.max(w.longest, stood[k]); if (was <= 5 && stood[k] > 5) w.over5++; if (was <= 15 && stood[k] > 15) w.over15++;
+      seen++; w.speed += A.v; const was = stood[k]; stood[k] = A.v < .5 ? was + .1 : 0; w.longest = Math.max(w.longest, stood[k]); if (was <= 5 && stood[k] > 5) w.over5++; if (was <= 15 && stood[k] > 15) w.over15++;
       const gap = (B: Parameters<typeof boxGap>[1]) => (Math.abs(A.x - B.x) < 7 && Math.abs(A.z - B.z) < 7 ? boxGap(A, B) : 99), hull = (B: Parameters<typeof boxGap>[1]) => gap(B) < 0; // the bodies themselves
       for (let j = k + 1; j < ais.length; j++) if (!ais[j].parked && hull(ais[j])) { const key = k + ':' + j; now.add(key); if (!touching.has(key)) w.contacts++; }
       const air = V ? gap({ ...V, hull: V.hull ?? HULL_BOX }) : 99; w.air = Math.min(w.air, air); if (air < 0) { const key = 'me:' + k; now.add(key); if (!touching.has(key)) w.bumps++; }
-      for (const o of [1.25, -1.25]) { const x = A.x + fx * o, z = A.z + fz * o; if (z > 135) continue; const room = (l: readonly Solid[]) => Math.min(...l.map(([ax, az, bx, bz, r]) => segDist(x, z, ax, az, bx, bz) - r - .98)); w.fence = Math.min(w.fence, room(FENCES)); w.solid = Math.min(w.solid, room(SOLIDS)); }
+      if (A.z < 140) { w.fence = Math.min(w.fence, airTo(A, FENCES)); w.solid = Math.min(w.solid, airTo(A, SOLIDS)); }
       if (A.z > 145) { const q = nearestRoadPoint(A.x, A.z, HUB.roads); w.off = Math.max(w.off, Math.hypot(q.x - A.x, q.z - A.z)); }
     });
     touching = now;
@@ -100,7 +102,7 @@ export const suite: Suite = {
       R.row({ 'the player\'s car': place, seeds: N, 'longest stop s': +most('longest').toFixed(1), 'over 5 s': sum('over5'), 'over 15 s': sum('over15'), 'stuck at the end': sum('stuck'), contacts: sum('contacts'), 'with the player': sum('bumps'), journeys: sum('trips'), 'ways round': sum('rounds'), 'started afresh': sum('afresh'), 'slipped past': sum('slips'), 'fence m': +least('fence').toFixed(2), 'apron m': +least('solid').toFixed(2), 'off the middle m': +most('off').toFixed(2), 'mean m/s': +(sum('speed') / N).toFixed(2) });
       R.check(place + ': nobody is stuck', sum('stuck') === 0 && most('longest') < (place === 'not there' ? 15 : 60), most('longest').toFixed(1) + ' s', place === 'not there' ? '<15 s' : '<60 s');
       const touches = sum('contacts') + (moving ? 0 : sum('bumps')), hours = N * seconds * 17 / 3600; R.check(place + ': hardly anything touches', touches / hours < .1, touches + ' in ' + hours.toFixed(0) + ' h of driving', '<1 in 10 h');
-      R.check(place + ': clear of the fence and of what stands on the apron', Math.min(least('fence'), least('solid')) > .2, Math.min(least('fence'), least('solid')).toFixed(2) + ' m', '>.2 m'); // (a way round is planned with .32 m to spare)
+      R.check(place + ': clear of the fence and of what stands on the apron', Math.min(least('fence'), least('solid')) > .2, Math.min(least('fence'), least('solid')).toFixed(2) + ' m', '>.2 m'); // (a way round is planned with .3 m to spare)
     }
     { const N = full ? 50 : 3, all = Array.from({ length: N }, (_, k) => watch(k + 1, 30, 'not there', STEP, 8)), touches = all.reduce((s, w) => s + w.contacts, 0), longest = Math.max(...all.map(w => w.longest)); // with nobody giving way something touches in every one of them
       R.row({ 'the player\'s car': 'not there; eight set off at once', seeds: N, 'longest stop s': +longest.toFixed(1), contacts: touches, 'mean m/s': +(all.reduce((s, w) => s + w.speed, 0) / N).toFixed(2) });
