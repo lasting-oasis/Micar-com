@@ -8,6 +8,7 @@ import voices from '../src/sound/catalogVoices.json';
 import { CAR_MODELS } from '../src/carModels';
 import { MAKE_ALIAS, matches, norm, parseCsv } from '../../value/scripts/epa-shared';
 import { sameLine } from './car-lines';
+import { LISTED, listedYears } from './listed-cars';
 
 const [columns, ...rows] = parseCsv(readFileSync(new URL('../../value/data/epa/vehicles.csv', import.meta.url), 'utf8'));
 const col = (name: string): number => { const i = columns.indexOf(name); if (i < 0) throw new Error('Missing EPA column ' + name); return i; };
@@ -41,6 +42,7 @@ for (const car of CAR_MODELS) {
   for (const [year, , id] of (voices as unknown as Record<string, [number, [number, string, number][]]>)[car.id][1]) if (steps.get(year) !== id) throw new Error(`${car.id} ${year}: the engine's record is ${id}, this list's ${steps.get(year)}`);
   years[car.id] = [...steps];
 }
+for (const id of Object.keys(LISTED)) years[id] = listedYears(id, records).map(e => [e.year, Number(e.record.id)]);
 for (const [, id] of Object.values(years).flat()) {
   const r = byId.get(String(id)); if (!r) throw new Error('No EPA record ' + id);
   const kind = r[TYPE], fuel = r[FUEL], drive = DRIVES[r[DRIVE]]; if (!drive) throw new Error('Unread drive: ' + r[DRIVE]);

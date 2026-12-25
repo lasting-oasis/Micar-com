@@ -177,7 +177,8 @@ finite as the load goes to zero, so a lifting wheel's peak slip and clamp stay f
 quarter of `trail0 * muY * Fz` (30.6 N m for the summer tyre at 4 kN, near 2.1 degrees) and is gone at the peak,
 which is what a driver feels go light in the steering.
 
-**Rolling resistance** is a friction of size `rollRes * Fz * rolling` (`rollingResistance`) against the wheel's
+**Rolling resistance** is a friction of size `(rollRes * rolling - rollOnFile) * Fz`, never below 0 (`rollingResistance`;
+`rollOnFile` is what a coast-down's `A` holds already, so grass and gravel still slow a measured car) against the wheel's
 rotation, solved on the wheel with its brake (section 5.2): all of it while rolling, as much as stops a slowing wheel,
 none at rest. It reaches the car through the tyre's `fx`; no force is added on the body as well, which would count it
 twice.
@@ -337,7 +338,7 @@ rather than divided by. In a substep:
    push straight to that brake. Without that, a locked centre, an open differential and the brakes' limits trade a
    residual for ever, which shows as a slow, steady creep; the pickup averages about 20 passes as its locked centre
    and clutch trade it down to 1e-12.
-   - **Brake** per wheel: `wheelOmega = 0`, limit `(wheelBrake + rollRes * Fz * rolling * radius) * h`: rolling
+   - **Brake** per wheel: `wheelOmega = 0`, limit `(wheelBrake + rollingResistance * radius) * h`: rolling
      resistance is Coulomb friction solved with the brake (section 3). When the brake can hold, the wheel is set to
      exactly zero, not nearly: a locked wheel stays locked and a car held on its brakes does not creep.
    - **Clutch** (launch `clutch`, or a locked converter, or `direct`): `engineOmega - G * omegaDrive = 0`, where
@@ -569,8 +570,8 @@ resolver's own formulas. Rules:
   the class's sizes when neither is; category on file, else the class's, gives the rest (`TYRE_CATEGORY`); `muY0` is
   the category's figure times `calibration.tyreGripScale` (1 when not calibrated, and the scale may not leave the
   category's range: past it, it is held at the edge). `fz0 = 4000 N * (width / 0.225) * (diameter / 0.66)`, kept
-  between 3000 and 7500; `fzStiffPeak = 2.2 * fz0`; `trail0 = 0.03 m`. `rollRes` is the category's, and 0 only when a
-  coast-down's `A` is on file (`A` carries the rolling loss).
+  between 3000 and 7500; `fzStiffPeak = 2.2 * fz0`; `trail0 = 0.03 m`. `rollRes` is the category's; `rollOnFile` is
+  the same when a coast-down's `A` is on file (`A` carries the rolling loss on a road) and else 0.
 - Engine: power on file; else displacement x 72 hp per litre unboosted or 110 boosted; else the class's typical
   engine. Peak speeds on file, else shares of redline by family (below). Redline on file; else the family's, raised
   to at least 1.05 x a published power-peak speed and a published torque-peak speed / 0.8: estimated figures give way

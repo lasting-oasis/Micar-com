@@ -197,7 +197,7 @@ export function createPilot(model: VehicleModel, line: RacingLine, env: Envelope
     model, line, env, plan, traits: person, place: createPlace(),
     wheelbase: L, maxSteer: ch.maxSteer,
     dragPerMass: 0.5 * RHO_AIR * model.aero.dragArea / ch.mass, roadA: model.aero.roadLoadA / ch.mass, roadB: model.aero.roadLoadB / ch.mass,
-    rolling: G * 0.5 * (model.tyreFront.rollRes + model.tyreRear.rollRes),
+    rolling: G * 0.5 * (model.tyreFront.rollRes - model.tyreFront.rollOnFile + model.tyreRear.rollRes - model.tyreRear.rollOnFile),
     brakeFull: 2 * (model.brakes.maxTorqueFront / model.tyreFront.radius + model.brakes.maxTorqueRear / model.tyreRear.radius) / ch.mass,
     rateGain, offsetGain: 0.25 * rateGain * rateGain, seenOffset: new Float64Array(delay + 1), seenAngle: new Float64Array(delay + 1), head: 0, started: false,
     hint: -1, lastS: 0, progress: 0, held: 0,

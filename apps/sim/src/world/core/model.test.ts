@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { enginePeaks, sheetFromResearch } from '@micar/physics';
+import { RHO_AIR, enginePeaks, sheetFromResearch } from '@micar/physics';
 import type { PhysicsSheet } from '@micar/physics';
 import { clearCoreModels, coreModelFor, coreSheetFor, researchedFor } from './model';
 import { researchedSheets, useResearchedSheets } from './sheets';
-import { CAR_CATALOG } from '../../carCatalog';
+import { CAR_CATALOG, ORIGINAL_MAKES } from '../../carCatalog';
 import { getCarSpec } from '../../carSpecs';
 import catalogYears from './catalogYears.json';
 import identity from './identity.json';
 import { CAR_MODELS } from '../../carModels';
+import { heldBack, middleCoastDown } from '../lab/coastDowns';
+import listedDrag from './listedDrag.json';
 import { resolveVehicle } from '../vehicle';
 import { engineLocationOf } from './identity';
 import { paramsFor } from './params';
@@ -187,13 +189,32 @@ describe('every car of the catalogue is itself (identity.ts)', () => {
     let measured = 0, all = 0;
     for (const { row, car } of cars) {
       const m = coreModelFor(car, stock, TUNE_DEF); if (m.source !== 'register') continue; all++;
-      const s = m.sheet, hybrid = /hybrid/.test(s.powertrain!.value); if (hybrid && s.horsepower) expect(s.horsepower.source.name, row.id).toBe('MiCar estimate');
+      const s = m.sheet, hybrid = /hybrid/.test(s.powertrain!.value); if (hybrid && s.horsepower) expect(s.horsepower.source.name, row.id).toBe(s.powertrain!.value === 'hybrid' && /^(alfa-romeo|audi|bentley|bmw|jaguar|jeep|land-rover|maserati|mercedes-benz|mini|porsche|ram|rolls-royce|volvo)-/.test(row.id) && s.horsepower.source.kind === 'agency' ? 'US EPA, test car list' : 'MiCar estimate'); // a mild hybrid's rating is the whole car's
       if (s.horsepower?.source.name === 'US EPA, test car list') measured++;
       // the gearing is the car's own: engine rpm at 60 mph in top is what the list says, to the tyre's loaded radius
       if (s.topGearRpmPerMph && m.model.driveline.gears.length > 2) { const d = m.model.driveline, r = (m.model.tyreFront.radius + m.model.tyreRear.radius) / 2, rpm = d.gears[d.gears.length - 1] * d.finalDrive / r * 0.44704 * 30 / Math.PI; expect(Math.abs(rpm / s.topGearRpmPerMph.value - 1), row.id).toBeLessThan(0.03); }
     }
     expect(measured / all).toBeGreaterThan(0.7); expect(of('Nobody', 'Known', 'sedan', 2015).source).toBe('style');
   });
+  it('the 36 listed cars change with the model year, the thirteen that stood still too, and have the drag the EPA measured', () => {
+    const at = (make: string, model: string, bodyStyle: string, year?: number) => coreModelFor({ make, model, bodyStyle, year }, stock, TUNE_DEF), hp = (m: ReturnType<typeof at>) => m.sheet.horsepower!.value;
+    // [make, model, body, a year, its rated power, another year, its power]: off the EPA's lists of the cars it tested
+    for (const [make, model, body, a, hpA, b, hpB] of [['Toyota', 'RAV4', 'suv', 2006, 166, 2015, 176], ['Toyota', 'Supra', 'sports', 2020, 335, 2022, 382], ['Ford', 'Ranger', 'truck', 2008, 207, 2021, 270], ['Ford', 'Mustang', 'sports', 2006, 300, 2016, 420], ['Ford', 'Explorer', 'suv', 2008, 210, 2014, 287],
+      ['Honda', 'Accord', 'sedan', 2008, 166, 2015, 185], ['Honda', 'Pilot', 'suv', 2010, 250, 2018, 280], ['Chevy', 'Silverado', 'truck', 2006, 295, 2022, 355], ['Chevy', 'Colorado', 'truck', 2008, 245, 2016, 300], ['Chevy', 'Corvette', 'sports', 2006, 400, 2016, 455], ['BMW', 'X5', 'suv', 2008, 260, 2015, 300], ['BMW', 'M4', 'coupe', 2016, 425, 2022, 473]] as const) {
+      const x = at(make, model, body, a), y = at(make, model, body, b), name = `${make} ${model}`; expect(x.source, name).toBe('register'); expect([hp(x), hp(y)], name).toEqual([hpA, hpB]);
+    }
+    const [p, q] = [at('Toyota', 'Prius', 'hatchback', 2006), at('Toyota', 'Prius', 'hatchback', 2024)]; expect(p.sheet.displacementL!.value).toBe(1.5); expect(q.sheet.displacementL!.value).toBe(2); expect(hp(q)).toBeGreaterThan(1.7 * hp(p));
+    expect(at('Chevy', 'Corvette', 'sports', 2010).model.chassis.a).toBeLessThan(at('Chevy', 'Corvette', 'sports', 2024).model.chassis.a); // the engine went behind the driver in 2020
+    expect(hp(at('BMW', '5 Series', 'sedan', 2024))).toBe(255); // a starter-generator adds nothing to the rating
+    const none: string[] = [], off: string[] = [], v = 70 * 0.44704;
+    for (const make of ORIGINAL_MAKES) for (const e of CAR_CATALOG[make].slice(0, { Toyota: 8, Ford: 7, Honda: 7, Chevy: 7, BMW: 7 }[make])) for (const year of [undefined, 2006, 2010, 2015, 2019, 2024]) {
+      const m = at(make, e.model, e.style, year), a = m.model.aero; if (!m.sheet.roadLoadC) none.push(`${make} ${e.model} ${year}`);
+      if (year === undefined) { const held = (0.5 * RHO_AIR * a.dragArea * v * v + a.roadLoadA + a.roadLoadB * v) / 4.4482216, want = heldBack(`${make} ${e.model}`, 70); if (Math.abs(held / want - 1) > 0.05) off.push(`${make} ${e.model}: ${held.toFixed(0)} against ${want.toFixed(0)}`); }
+    }
+    expect(none).toEqual(['Ford Fusion 2015', 'BMW X5 2006']); // tested with another gearbox alone
+    expect(off).toEqual([]);
+  });
+  it('listedDrag.json is what coastDowns.tsv says', () => { expect(listedDrag).toEqual(middleCoastDown()); });
   it('the year decides: a 1.3 rotary is rated as twice its size, a car of another engine is not the 2024 record, a mid-engined car carries its weight behind', () => {
     const of = (id: string, year?: number) => { const c = cars.find(x => x.row.id === id)!; return coreModelFor({ ...c.car, year }, stock, TUNE_DEF); };
     expect(hpOf(of('mazda-rx-8').model)).toBeGreaterThan(150);

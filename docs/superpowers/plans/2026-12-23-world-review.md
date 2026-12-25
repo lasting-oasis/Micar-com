@@ -146,7 +146,8 @@ The five records name a source for 143 of their 171 figures. The other 28 are wh
 - [x] The owner says which of the two goes into the other: both go into `main`, as one
 - [x] The 13 places solved with both sides kept. Five of them are not mere lists of imports: in `strip/racer.ts` a rival keeps its eyes from here and gets its car from there (`ride.steer` of the bend less `ride.course`, `ride.most` wherever a share of the grip is reckoned, `ride.pedal`, `ride.step`), and its size is the drawn car's (`V.P.hull`) on either physics; in `strip/events.ts` and `lab/field.ts` the slipstream (`tow`) is worked out right after the cars are moved apart, also on the way to the results; in `VanillaThreeScene.tsx` a best time takes the driver's own physics into its stamp
 - [ ] The lab's suites and the browser's runs on both physics, `lab endings` with the core's cars
-- [ ] The thirteen cars given their model years, and the twenty the drag the EPA measured
+- [x] The thirteen cars given their model years (`scripts/listed-cars.ts` names the register's trim of each year; `build-listed-voices.ts` needs no download), and all 36 listed cars the drag the EPA measured (`listedDrag.json`). A car of another year is the researched record only when its engine is as big, sits in the same place and is rated within 6%: before, a 2010 Corvette drove as the mid-engined one of 2024. With it: a mild hybrid's rating is no longer raised by 23%, a Prius has its own year, and a car with a measured coast-down is slowed by grass and gravel (`rollOnFile`), which it was not
+- [ ] Left: the 2015 Fusion and the 2006 X5 were tested with another gearbox alone and keep an estimated drag; the Sienna from 2015 and most Tahoes stay on the car table's one trim, their rows not matched yet
 - [ ] One set of records for the five cars that both have researched, with its pages opened (Task 8)
 - [ ] Measured braking and skidpad figures for cars that nobody has fitted (MW-19's own check)
 

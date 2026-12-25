@@ -53,7 +53,7 @@ function categoryTyre(row: (typeof CATEGORIES)[number]): TyreParams {
   const fz0 = Math.min(7500, Math.max(3000, 4000 * (s.width / 0.225) * (2 * s.radius / 0.66)));
   return {
     radius: 0.97 * s.radius, width: s.width, fz0, muY0, muXRatio, loadSens, slideRatio, slideFall,
-    cAlpha0: caPerFz * fz0, fzStiffPeak: 2.2 * fz0, cKappaPerFz, relaxLat, relaxLong, rollRes, trail0: 0.03,
+    cAlpha0: caPerFz * fz0, fzStiffPeak: 2.2 * fz0, cKappaPerFz, relaxLat, relaxLong, rollRes, rollOnFile: 0, trail0: 0.03,
     wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 70, tempSpread: 50, wearEnergy: 50e6,
   };
 }

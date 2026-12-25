@@ -43,6 +43,8 @@ came along because a test here reads it; it is not exported.
   place). A race starts on new warm tyres and cold brakes. Over three laps rivals on stock tyres lose 1 to 5% of grip on average and under 1 s in most races (one field of three
   up to 8 s); better tyres stay the better ones when cool. A tyre slid for minutes used to pass 500 C: past 120 C rubber now smokes and takes the heat with it
   (`wear.ts` SMOKE_FROM). Not judged by anyone yet: a drift event on hot rear tyres, which can lose up to 30% of their grip.
+- **The listed cars by year**: `scripts/listed-cars.ts` (which trim of the register each of the thirteen is, by hand), `listedDrag.json` (the middle coast-down of `lab/coastDowns.tsv`), `NAMED` in `scripts/build_testcars.py`
+  (rows the EPA files under another name). To rebuild: `build-listed-voices.ts`, `build-identity.ts`, `build_testcars.py <folder>`, `build-listed-drag.ts`.
 - **The handbrake at speed is a drift asked for** (`slideAsked` in `driver.ts`, from 6 m/s): stability and traction control and the steering limit step back while the lever is up, and after it
   for as long as the gas keeps the rear sliding. Before 2026-12-25 they held a handbrake turn to 7 to 15 degrees and players could not drift; `handbrake.test.ts` keeps it.
 - Results are stamped with the model and the aids they were driven under (`CORE_PRINT` in `switch.ts`, guarded by `print.test.ts`), so a run on

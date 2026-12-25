@@ -175,5 +175,5 @@ export function lowSpeedFade(rollSpeed: number): number {
  * by it in the time and distance it gives, and a wheel at rest feels only what it takes to keep it there.
  */
 export function rollingResistance(p: TyreParams, fz: number, rolling: number): number {
-  return fz > 0 && rolling > 0 ? p.rollRes * fz * rolling : 0;
+  return fz > 0 && rolling > 0 ? Math.max(0, p.rollRes * rolling - p.rollOnFile) * fz : 0;
 }

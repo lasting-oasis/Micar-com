@@ -7,7 +7,7 @@ import { G } from './math';
 export function fixtureTyre(over: Partial<TyreParams> = {}): TyreParams {
   return {
     radius: 0.33, width: 0.245, fz0: 4000, muY0: 1.02, muXRatio: 1.1, loadSens: 0.13, slideRatio: 0.82, slideFall: 1.2,
-    cAlpha0: 16 * 4000, fzStiffPeak: 2.2 * 4000, cKappaPerFz: 19, relaxLat: 0.5, relaxLong: 0.18, rollRes: 0.0095, trail0: 0.03,
+    cAlpha0: 16 * 4000, fzStiffPeak: 2.2 * 4000, cKappaPerFz: 19, relaxLat: 0.5, relaxLong: 0.18, rollRes: 0.0095, rollOnFile: 0, trail0: 0.03,
     wetGrip: 1, looseGrip: 0.92, snowGrip: 0.65, tempBest: 75, tempSpread: 45, wearEnergy: 60e6,
     ...over,
   };

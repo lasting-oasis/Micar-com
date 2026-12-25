@@ -19,9 +19,10 @@ import { ARCHETYPES, FLEET_NAMES, FLEET_SPECS, STOCK_CFG, STYLE_CHASSIS, TUNE_DE
 import { carParams, type PerfCfg, type Tune, type VehicleSpec } from '../physics';
 import { peaks } from '../predict';
 import { getCarSpec, hasModelSpec, type CarSpec } from '../../carSpecs';
-import { realNameOf } from '../../carModels';
+import { modelIdOf, realNameOf } from '../../carModels';
 import { panelSpecOf } from '../vehicle';
-import { engineOf, identitySheet } from './identity';
+import { engineLocationOf, engineOf, identitySheet, ratedPowerOf, testedIn } from './identity';
+import listedDrag from './listedDrag.json';
 import { researchedSheets } from './sheets';
 
 /** What the game knows of a car: the fields specFor reads. */
@@ -108,9 +109,33 @@ export function researchedFor(real: { make: string; model: string }, row: CarSpe
 }
 
 // A record is of one model year. A car of another year is still that car while the register gives both years the same
-// engine (a 2005 911's 3.6 is not the 2024 car's); without a year it is taken for the record's.
+// engine (a 2005 911's 3.6 is not the 2024 car's), in the same place (a Corvette's 6.2 went behind the driver in 2020) and
+// of the same power, within YEAR_MATCH (the Mustang's 5.0 made 400 hp in 2011 and 450 by the same list in 2024); without a
+// year it is taken for the record's.
+/** How far the EPA's rated power of two model years may be apart, as a share of the record's year's, for one car. */
+export const YEAR_MATCH = 0.06;
 function sameCar(sh: PhysicsSheet, real: { make: string; model: string }, year?: number): boolean {
-  return year === undefined || engineOf(real.make, real.model, year)?.engine === engineOf(real.make, real.model, sh.identity.year)?.engine;
+  if (year === undefined) return true;
+  const { make, model } = real, then = sh.identity.year, id = modelIdOf(make, model), hp = ratedPowerOf(make, model, year), was = ratedPowerOf(make, model, then);
+  return engineOf(make, model, year)?.engine === engineOf(make, model, then)?.engine && engineLocationOf(id, year) === engineLocationOf(id, then)
+    && (hp === null || was === null || Math.abs(hp - was) <= YEAR_MATCH * was);
+}
+
+const DRAG = listedDrag as unknown as Record<string, readonly [number, number, number] | undefined>;
+const DRAG_SOURCE = { kind: 'agency', name: 'US EPA, test car list', url: 'https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy', note: 'The middle one of the tested cars like the car table\'s, model years 2017 to 2026.' } as const;
+/**
+ * A sheet without a coast-down of its own, with the EPA's of cars like it: of the listed car the table describes (listedDrag.json), else the
+ * register's of the sheet's own model year (`register`). Like it: the same size of engine and a power within POWER_MATCH.
+ */
+function withDrag(sheet: PhysicsSheet, real: { make: string; model: string }, row: CarSpec | null, register: () => PhysicsSheet | null): PhysicsSheet {
+  const abc = DRAG[`${real.make} ${real.model}`], hp = sheet.horsepower?.value, litres = sheet.displacementL?.value, want = row && rowEngine(row.engine).litres;
+  if (sheet.roadLoadC || !hp) return sheet;
+  if (!abc || !row || Math.abs(hp - row.hp) > POWER_MATCH * row.hp || (litres && want && Math.abs(litres - want) > 0.15)) {
+    const own = register(), power = own?.horsepower?.value;
+    if (!own?.roadLoadC || !power || Math.abs(power - hp) > POWER_MATCH * hp || Math.abs((own.displacementL?.value ?? 0) - (litres ?? 0)) > 0.15) return sheet;
+    return { ...sheet, roadLoadA: own.roadLoadA, roadLoadB: own.roadLoadB, roadLoadC: own.roadLoadC };
+  }
+  const read = (value: number) => ({ value, source: { ...DRAG_SOURCE } }); return { ...sheet, roadLoadA: read(abc[0]), roadLoadB: read(abc[1]), roadLoadC: read(abc[2]) };
 }
 
 function lessThan(a: number[], b: number[]): boolean {
@@ -151,7 +176,7 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
     const dated = row === null || car.year !== undefined;
     const own = researched || !dated ? null : identitySheet({ ...real, year: car.year }, style, bodyClass, panelSpecOf(car).hp);
     if (researched) out = { sheet: researched, source: 'researched', bodyClass: researched.identity.bodyClass };
-    else if (row && own?.horsepower?.source.kind !== 'agency') {
+    else if (row && !(own && (own.horsepower?.source.kind === 'agency' || testedIn(real.make, real.model, car.year)))) {
       out = {
         sheet: sheetFromTable({ make: real.make, model: real.model, bodyClass, engine: row.engine, hp: row.hp, weightLb: row.weightLb, zeroToSixty: row.zeroToSixty, topSpeedMph: row.topSpeedMph, drive: row.drive }),
         source: 'table', bodyClass,
@@ -165,6 +190,10 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
       const spec: AuthoredSpec = { ...base, id: `style-${style}`, gears: base.gears.slice(), tq: base.tq.map(p => [p[0], p[1]] as [number, number]) };
       out = { sheet: sheetFromAuthored(spec, bodyClass), source: 'style', bodyClass, drawn: ARCHETYPES[style] };
     }
+  }
+  if (out.source !== 'rental' && out.source !== 'style') {
+    const real = realName(car), { sheet, bodyClass, source } = out, year = sheet.identity.year;
+    out = { ...out, sheet: withDrag(sheet, real, hasModelSpec(real) ? getCarSpec(real, style) : null, () => source === 'researched' ? identitySheet({ ...real, year }, style, bodyClass, panelSpecOf(car).hp) : null) };
   }
   if (sheetCache.size >= SHEETS_KEPT) sheetCache.delete(sheetCache.keys().next().value!);
   sheetCache.set(key, out);
