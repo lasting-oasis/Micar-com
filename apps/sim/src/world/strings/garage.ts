@@ -63,7 +63,7 @@ export const GARAGE_STRINGS: Record<string, Entry> = {
   'spec.typical': { en: 'Typical {style}', es: 'Tipo {style}' },
   'spec.about': { en: 'about {n} hp', es: 'unos {n} hp' },
   'spec.typicalNote': { en: 'We have no figures for this model yet, so it drives as a typical {style}.', es: 'Aún no tenemos datos de este modelo, así que el suyo se maneja como un vehículo tipo {style}.' },
-  'spec.recorded': { en: 'Worked out from published figures, not yet checked at the source ({n} of {m} checked)', es: 'Calculado a partir de datos publicados, aún sin verificar en la fuente ({n} de {m} verificados)' },
+  'spec.recorded': { en: 'Worked out from published figures, {n} of {m} checked at the source so far', es: 'Calculado a partir de datos publicados; {n} de {m} verificados en la fuente hasta ahora' },
   'spec.verified': { en: 'Worked out from figures checked at the source', es: 'Calculado a partir de datos verificados en la fuente' },
   'spec.otherYear': { en: 'We only have figures for the {years} model. Yours drives like that one, so take them as an estimate.', es: 'Solo tenemos datos del modelo {years}. El suyo se maneja como ese, así que tómelos como un estimado.' },
   // the published figures themselves, each under what it may be called: "With its stock parts. Manufacturer: Power 480 hp · Gears 6. Measured: Weight 1754 kg"

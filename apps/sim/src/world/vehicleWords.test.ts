@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { STYLES } from './data';
 import { panelSpecOf, resolveVehicle } from './vehicle';
-import { RECORDS, type VehicleRecord } from './vehicleRecords';
+import { RECORDS, checkable, type VehicleRecord } from './vehicleRecords';
 import { panelLine, panelNote, sourceLine } from './vehicleWords';
 
 const sedan = { make: 'Zork', model: 'Blat', bodyStyle: 'sedan' };
@@ -21,9 +21,9 @@ describe('what a panel says of a car, in words', () => {
     const civic = panelSpecOf({ make: 'Honda', model: 'Civic', bodyStyle: 'sedan' }); expect(panelLine(civic, 'en')).toMatch(/^2\.0L I4 · 158 hp · 0–60 mph \d\.\d s$/); expect(panelNote(civic, 'en')).toBe('');
     const ronin = panelSpecOf({ make: 'Ronin', model: 'GT', rental: true }); expect(panelLine(ronin, 'es')).toBe('3.0L V6 · 221 hp · 0–60 mph 6.1 s'); expect(panelNote(ronin, 'es')).toBe('');
   });
-  it('for a researched car: its own, worked out from figures that nobody has looked up at their source yet', () => {
-    const gt = { make: 'Ford', model: 'Mustang', year: 2024, bodyStyle: 'sports' }, m = panelSpecOf(gt).figures; expect(panelLine(panelSpecOf(gt), 'en')).toBe('5.0L V8 · 480 hp · 0–60 mph 4.8 s');
-    expect(panelNote(panelSpecOf(gt), 'en')).toBe(`Worked out from published figures, not yet checked at the source (0 of ${m} checked)`); expect(panelNote(panelSpecOf(gt), 'es')).toBe(`Calculado a partir de datos publicados, aún sin verificar en la fuente (0 de ${m} verificados)`);
+  it('for a researched car: its own, worked out from figures of which some have been looked up at their source', () => {
+    const gt = { make: 'Ford', model: 'Mustang', year: 2024, bodyStyle: 'sports' }, m = panelSpecOf(gt).figures, n = RECORDS.find(r => r.id === 'ford-mustang-gt-2024')!.read.length; expect(panelLine(panelSpecOf(gt), 'en')).toBe('5.0L V8 · 480 hp · 0–60 mph 4.8 s');
+    expect(panelNote(panelSpecOf(gt), 'en')).toBe(`Worked out from published figures, ${n} of ${m} checked at the source so far`); expect(panelNote(panelSpecOf(gt), 'es')).toBe(`Calculado a partir de datos publicados; ${n} de ${m} verificados en la fuente hasta ahora`);
     const ev = panelSpecOf({ make: 'Tezla', model: 'Modell 3', year: 2024, bodyStyle: 'sedan' }); expect(panelLine(ev, 'en')).toMatch(/^Electric · 416 hp/); expect(panelLine(ev, 'es')).toMatch(/^Eléctrico · 416 hp/);
   });
   it('prints the published figures themselves under what each may be called, and never what the car does here in their place', () => {
@@ -31,7 +31,7 @@ describe('what a panel says of a car, in words', () => {
     expect(line('ford-mustang-gt-2024')).toBe('With its stock parts. Manufacturer: Power 480 hp · Gears 6 · Tires 255/40R19, 275/40R19. Measured: Weight 1754 kg · 0–60 mph 4.8 s · 1/4 mile 12.7 s. Road tests usually leave the first foot out of a quarter mile.');
     expect(line('ford-mustang-gt-2024', 'es')).toBe('Con sus piezas de fábrica. Del fabricante: Potencia 480 hp · Marchas 6 · Llantas 255/40R19, 275/40R19. Medido: Peso 1754 kg · 0–60 mph 4.8 s · 1/4 de milla 12.7 s. Las pruebas suelen dejar el primer pie fuera del cuarto de milla.');
     expect(line('tesla-model-3-long-range-2024')).toBe('With its stock parts. Estimated: Power 394 hp. Manufacturer: Weight 1828 kg · Gears 1 · Tires 235/45R18. Measured: 0–60 mph 4.2 s · 1/4 mile 12.3 s. Road tests usually leave the first foot out of a quarter mile.'); // its filing with the agency is the maker's own paper
-    const taco = RECORDS.find(r => r.id === 'toyota-tacoma-trd-off-road-2024')!; expect(of(taco).panel.hp, 'what it takes to meet its test').toBe(284); expect(line(taco.id)).toContain('Manufacturer: Power 278 hp'); expect(line(taco.id)).not.toContain('284');
+    const taco = RECORDS.find(r => r.id === 'toyota-tacoma-trd-off-road-2024')!; expect(of(taco).panel.hp, 'what it takes to meet its test').toBe(282); expect(line(taco.id)).toContain('Manufacturer: Power 278 hp'); expect(line(taco.id)).not.toContain('282');
     // the test of a car that was not quite this one says so: 8.3 s would look like a miss beside the 7.9 of the lighter one
     const rav = RECORDS.find(r => r.figures.testLb)!; expect(RECORDS.filter(r => r.figures.testLb)).toHaveLength(1); expect(line(rav.id)).toContain('. The car tested was a heavier version: 1694 kg. Road tests'); expect(line(rav.id, 'es')).toContain('. El auto probado era una versión más pesada: 1694 kg. Las pruebas');
     for (const r of RECORDS) for (const lang of ['en', 'es'] as const) {
@@ -45,5 +45,5 @@ describe('what a panel says of a car, in words', () => {
     const p = panelSpecOf({ make: 'Folkswagen', model: 'Golph GTI', year: 2016, bodyStyle: 'hatchback' }); expect(panelNote(p, 'en')).toBe('We only have figures for the 2024 model. Yours drives like that one, so take them as an estimate.');
     expect(panelNote(panelSpecOf({ make: 'Tezla', model: 'Modell 3', year: 2019, bodyStyle: 'sedan' }), 'es')).toContain('modelo 2024–2026'); expect(plain(sourceLine(resolveVehicle({ make: 'Folkswagen', model: 'Golph GTI', year: 2016, bodyStyle: 'hatchback' }), 'en'))).toBe('With its stock parts. Estimated: Power 241 hp · Weight 1423 kg · Gears 6 · Tires 235/35R19 · 0–60 mph 6.1 s · 1/4 mile 14.4 s. Road tests usually leave the first foot out of a quarter mile.');
   });
-  it('says they are checked only when every one of them is', () => { const p = panelSpecOf({ make: 'Ford', model: 'Mustang', year: 2024, bodyStyle: 'sports' }); expect(panelNote({ ...p, unread: 1 }, 'en')).toContain(`(${p.figures - 1} of ${p.figures} checked)`); expect(panelNote({ ...p, unread: 0 }, 'en')).toBe('Worked out from figures checked at the source'); expect(RECORDS.every((r: VehicleRecord) => r.read.length === 0)).toBe(true); });
+  it('says they are checked only when every one of them is', () => { const p = panelSpecOf({ make: 'Ford', model: 'Mustang', year: 2024, bodyStyle: 'sports' }); expect(panelNote({ ...p, unread: 1 }, 'en')).toContain(`${p.figures - 1} of ${p.figures} checked`); expect(panelNote({ ...p, unread: 0 }, 'en')).toBe('Worked out from figures checked at the source'); expect(RECORDS.every((r: VehicleRecord) => r.read.length < checkable(r).length)).toBe(true); });
 });

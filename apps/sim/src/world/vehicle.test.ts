@@ -78,8 +78,8 @@ describe('what a panel says of a car', () => {
   it('for the cars of the table: what they do too, close to what they are listed with', () => {
     for (const c of CARS) { const v = resolveVehicle(c); if (v.kind !== 'table') continue; const panel = panelSpecOf(c), p = predict(stock(specFor(c))); expect(off(panel.hp, p.hp), c.model).toBeLessThan(.01); expect(Math.abs(panel.zeroToSixty - p.t60!), c.model).toBeLessThanOrEqual(.05); expect(panel.engine).toBe(getCarSpec(c).engine); }
   });
-  it('for a researched car: how many of its figures somebody has found at their source, which is none yet', () => {
-    for (const r of RECORDS) { const v = resolveVehicle(inWorld(r, 2024)), panel = panelSpecOf(inWorld(r, 2024)); expect(v.unread).toEqual(checkable(r)); expect(panel.figures, r.id).toBe(checkable(r).length); expect(panel.unread, r.id).toBe(panel.figures - r.read.length); expect(panel.unread, r.id).toBeGreaterThan(20); }
+  it('for a researched car: how many of its figures somebody has found at their source, which is some and not most yet', () => {
+    for (const r of RECORDS) { const v = resolveVehicle(inWorld(r, 2024)), panel = panelSpecOf(inWorld(r, 2024)); expect(v.unread).toEqual(checkable(r).filter(k => !r.read.includes(k))); expect(panel.figures, r.id).toBe(checkable(r).length); expect(panel.unread, r.id).toBe(panel.figures - r.read.length); expect(panel.unread, r.id).toBeGreaterThanOrEqual(20); }
   });
 });
 

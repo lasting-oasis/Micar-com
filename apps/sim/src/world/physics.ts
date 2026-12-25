@@ -80,6 +80,8 @@ export const NOS_REARM = .25;
 export const NOS_REST = 1;
 /** The most a stop may ask of the tyres, over what they hold in a bend: past it only the wheels of the light end still gain, and a car could brake and turn at once as no tyre lets it. */
 export const MOST_STOP = 1.6;
+/** The most drag the aero slider adds, as a share of the car's own. It stands in the middle until somebody moves it, so a stock car carries half of this. */
+export const AERO_DRAG = .35;
 const NOS_CAP = [0, 4, 6, 8], NOS_POW = [0, .3, .42, .55], SHIFT_T = [.42, .32, .24, .17], DT_EFF = [.86, .89, .92, .94];
 
 export function carParams(spec: VehicleSpec, perf: PerfCfg, tune: Tune): Params {
@@ -91,7 +93,7 @@ export function carParams(spec: VehicleSpec, perf: PerfCfg, tune: Tune): Params 
     spec, mass, a: spec.a, b: spec.b, L, h: spec.h * (1 - .14 * (t.ride + 1) / 2), Iz: .16 * mass * L * L,
     mu: 1.02 * (1 + .055 * p.tires) * (1 + .025 * p.susp) * (spec.gripMul ?? 1), B: 16 + 1.5 * p.susp + 4 * s01, yawDamp: 1.0 * (1.3 - .6 * s01),
     brakeMu: 1 + .06 * p.brakes, bias: .62 + .12 * t.bias,
-    cdA: .5 * 1.22 * spec.cd * spec.area * (1 + .35 * aero), downK: aero * .4 * mass * G9 / (55 * 55), roll: .013 * mass * G9,
+    cdA: .5 * 1.22 * spec.cd * spec.area * (1 + AERO_DRAG * aero), downK: aero * .4 * mass * G9 / (55 * 55), roll: .013 * mass * G9,
     tq: spec.tq, tqMul, peakT, redline: M ? M.maxRpm : spec.redline + 150 * p.ecu, idle: M ? 0 : 900,
     gears: M ? spec.gears.slice(0, 1) : spec.gears, rev: 3.2, fin: M ? spec.fin : spec.fin * (1 + .12 * t.gears), r: spec.r, eff: DT_EFF[box], shiftT: SHIFT_T[box],
     turbo: p.turbo && !M ? { gain: (.11 + .09 * p.turbo) * (1 + .2 * t.turbo), spool: clamp(.5 + .35 * t.turbo, .18, .9) } : null,

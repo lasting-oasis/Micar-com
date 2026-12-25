@@ -3,7 +3,7 @@ import { CAR_CATALOG } from '../carCatalog';
 import { gameNameOf } from '../carModels';
 import { stock } from './lab/cars';
 import { torqueAt } from './physics';
-import { peaks } from './predict';
+import { MPH, peaks } from './predict';
 import { MARKS, RECORDS, SCHEMA, checkable, engineWords, marksOf, recordFor, recordSpec, torqueCurve, type FieldKey, type Figure, type VehicleRecord } from './vehicleRecords';
 
 const LB = .45359237, IN = .0254, LBFT = 1.3558179483314004;
@@ -12,7 +12,7 @@ const byId = (id: string): VehicleRecord => RECORDS.find(r => r.id === id)!;
 
 describe('the researched cars', () => {
   it('are five, each a car of the catalogue in the body it has there', () => {
-    expect(SCHEMA).toBe(1); expect(RECORDS).toHaveLength(5); expect(new Set(RECORDS.map(r => r.id)).size).toBe(5);
+    expect(SCHEMA).toBe(2); expect(RECORDS).toHaveLength(5); expect(new Set(RECORDS.map(r => r.id)).size).toBe(5);
     const inWorld = (r: VehicleRecord) => { const g = gameNameOf(r.make, r.model); return [r, ...(g ? [g] : [])].some(n => CAR_CATALOG[n.make]?.some(e => e.model === n.model && e.style === r.style)); };
     for (const r of RECORDS) { expect(inWorld(r), r.id).toBe(true); expect(r.version, r.id).toBeGreaterThanOrEqual(1); expect(r.years[0], r.id).toBeLessThanOrEqual(2024); expect(r.years[1], r.id).toBeGreaterThanOrEqual(2024); }
   });
@@ -31,8 +31,12 @@ describe('the researched cars', () => {
       expect([...used].sort(), `${r.id}: a source nothing comes from`).toEqual(Object.keys(r.sources).sort());
     }
   });
-  it('claim nothing was checked at its source while nobody has opened a page', () => {
-    for (const r of RECORDS) { expect(r.read, r.id).toEqual([]); expect(checkable(r).length, r.id).toBeGreaterThan(20); for (const key of checkable(r)) expect(['class', 'formula']).not.toContain(r.sources[(r.figures as Record<string, Figure<unknown>>)[key][1]].kind); }
+  it('claim to be checked only where somebody has opened the source: so far the EPA\'s list of tested cars', () => {
+    for (const r of RECORDS) {
+      const from = (key: FieldKey) => r.sources[(r.figures as Record<string, Figure<unknown>>)[key][1]]; expect(checkable(r).length, r.id).toBeGreaterThan(20); for (const key of checkable(r)) expect(['class', 'formula']).not.toContain(from(key).kind);
+      expect([...r.read].sort(), r.id).toEqual(checkable(r).filter(k => from(k).opened).sort()); expect(r.read.length, r.id).toBeGreaterThanOrEqual(4); expect(r.read, r.id).toContain('coast');
+      for (const s of Object.values(r.sources)) if (s.opened) { expect(s.opened, r.id).toMatch(/^20\d\d-\d\d-\d\d$/); expect(s.url, r.id).toMatch(/^https:\/\/www\.epa\.gov\/.*testcar/); }
+    }
   });
   it('have one test each, of one car, by one tester', () => {
     for (const r of RECORDS) { const f = r.figures as Partial<Record<FieldKey, Figure<unknown>>>, froms = new Set((['sixty', 'quarter', 'trapMph', 'stop', 'skidpadG', 'testLb'] as FieldKey[]).flatMap(k => f[k] ? [f[k]![1]] : [])); expect(froms.size, r.id).toBe(1); expect(f.sixty && f.quarter && f.trapMph, r.id).toBeTruthy(); }
@@ -61,6 +65,12 @@ describe('a record on the road', () => {
       expect(Math.abs(s.mass - (f.curbLb[0] * LB + 75)), r.id).toBeLessThan(.06); expect(s.a + s.b, r.id).toBeCloseTo(f.wheelbaseIn[0] * IN, 3); expect(s.b / (s.a + s.b), r.id).toBeCloseTo(f.frontShare[0], 3);
       expect(s.r, r.id).toBeCloseTo((d * IN / 2 + w * a / 1e5) * .97, 3); expect(f.areaM2[0] / (.84 * f.widthIn[0] * f.heightIn[0] * IN * IN), `${r.id} frontal area`).toBeCloseTo(1, 2);
       expect(s.vmax, r.id).toBe(f.limitMph ? +(f.limitMph[0] * .44704).toFixed(3) : undefined); expect(s.hull, r.id).toBeUndefined();
+    }
+  });
+  it('is held back by its own drag and no more while it is stock, close to what the EPA measured, and turns its engine as fast in top gear', () => {
+    for (const r of RECORDS) {
+      const f = r.figures, P = stock(recordSpec(r)), [a, b, c] = f.coast[0], at = (mph: number): number => (P.cdA * (mph * MPH) ** 2 + P.roll) / 4.4482216 / (a + b * mph + c * mph * mph) - 1; expect(P.cdA / (.5 * 1.22 * f.cd[0] * f.areaM2[0]), r.id).toBeCloseTo(1, 3);
+      expect(Math.abs(at(70)), `${r.id} at 70 mph`).toBeLessThan(.09); expect(Math.abs(at(100)), `${r.id} at 100 mph`).toBeLessThan(.09); expect(Math.abs(P.gears[P.gears.length - 1] * P.fin / P.r * MPH * 30 / Math.PI / f.topRevs[0] - 1), `${r.id} in top gear`).toBeLessThan(.035);
     }
   });
   it('has a motor and one gear when it is electric, and an engine a listener would know when it is not', () => {
