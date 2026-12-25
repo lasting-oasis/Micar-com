@@ -8,6 +8,12 @@ import type { TyreParams, VehicleState } from './types';
 export const AMBIENT = 25;
 /** Share of the sliding work that goes into the tyre's tread; the road and the air take the rest. */
 export const TREAD_HEAT_SHARE = 0.5;
+/**
+ * From this temperature, C, rubber sheared off as smoke takes sliding heat away with it, and past the span after it all
+ * of it: however long it is slid, a tread stays under the sum. (Without this a held power slide went on past 500 C.)
+ */
+export const SMOKE_FROM = 120;
+export const SMOKE_SPAN = 100;
 /** Heat capacity of the tread that warms and cools in a lap, J/K for each metre of tyre width (0.225 m: about 5 kJ/K). */
 export const TREAD_CAPACITY = 22000;
 /** Cooling of a tyre, W/K at rest, and more for each m/s of air and road going by. */
@@ -68,7 +74,8 @@ export function wearStep(s: VehicleState, slipX: Float64Array, slipY: Float64Arr
     const p = i < 2 ? m.tyreFront : m.tyreRear;
     const slide = Math.abs(s.wheelFx[i] * slipX[i]) + Math.abs(s.wheelFy[i] * slipY[i]);
     const T = s.tyreTemp[i];
-    s.tyreTemp[i] = T + h * (TREAD_HEAT_SHARE * slide - (TYRE_COOLING + TYRE_COOLING_PER_MS * u) * (T - AMBIENT)) / (TREAD_CAPACITY * p.width);
+    const kept = T <= SMOKE_FROM ? 1 : T >= SMOKE_FROM + SMOKE_SPAN ? 0 : 1 - (T - SMOKE_FROM) / SMOKE_SPAN;
+    s.tyreTemp[i] = T + h * (TREAD_HEAT_SHARE * kept * slide - (TYRE_COOLING + TYRE_COOLING_PER_MS * u) * (T - AMBIENT)) / (TREAD_CAPACITY * p.width);
     const life = s.tyreLife[i] - s.wearRate * slide * h / p.wearEnergy;
     s.tyreLife[i] = life > 0 ? life : 0;
     const B = s.brakeTemp[i], cap = i < 2 ? m.brakes.heatFront : m.brakes.heatRear;

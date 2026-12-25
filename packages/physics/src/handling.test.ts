@@ -16,7 +16,7 @@ import { FLAT, createSurfaceSample, defaultControls } from './state';
 import { SURFACE, setSurface, surfaceGrip } from './surfaces';
 import type { SurfaceName } from './surfaces';
 import { createVehicle, step, stepWith } from './vehicle';
-import { conditionGrip, fade, setWear } from './wear';
+import { SMOKE_FROM, SMOKE_SPAN, conditionGrip, fade, setWear } from './wear';
 
 const DEG = 180 / Math.PI;
 const CARS = SHEETS.map(s => ({ id: s.id, model: resolveModel(s).model }));
@@ -194,6 +194,11 @@ describe('heat and wear', () => {
     for (let i = 0; i < 30 * 120; i++) { hold(s, 25, c); step(s, c, FLAT); }
     expect(Math.max(...s.tyreTemp)).toBeLessThan(hot);
     expect(s.tyreLife[0]).toBeLessThan(1); expect(s.tyreLife[0]).toBeGreaterThan(0.9);
+  });
+  it('a tyre that is slid for minutes smokes: it stays far under what the work alone would make of it', () => {
+    const s = rolling(m, 25), c = defaultControls(); setWear(s, 1); let hot = 0; c.steer = 1; c.throttle = 1; c.tcs = false; c.esc = false; c.handbrake = 0.4;
+    for (let i = 0; i < 180 * 120; i++) { step(s, c, FLAT); hot = Math.max(hot, ...s.tyreTemp); }
+    expect(hot).toBeGreaterThan(110); expect(hot).toBeLessThan(SMOKE_FROM + SMOKE_SPAN);
   });
   it('a tyre grips best at its own temperature and new', () => {
     const p = m.tyreFront;

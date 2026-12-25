@@ -18,7 +18,7 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { inGateway } from './scene/world/gateway';
 import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
-import { driverKind, keepCoreReady, makeDriver, physicsOf, ridesOf, shiftCue } from './world/core';
+import { driverKind, keepCoreReady, makeDriver, physicsOf, ridesOf, shiftCue, tyresOf } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -1379,7 +1379,7 @@ export function VanillaThreeScene() {
                 if (inStrip && strip!.mapOpen) drawMap(strip!);
                 else {
                     const h = hudState, T = inStrip ? strip! : null, a = T ? T.runner.active : null;
-                    h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
+                    h.PV = V; h.tyres = tyresOf(driver); h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
                     h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
                     h.labels = a?.net ? T!.labels(driveCam, hud.view) : NONE;
                     h.money = me.money; h.units = opt.units; h.manual = shiftCue(driver, manualNow()); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = h.touch && waitAbove(u); }

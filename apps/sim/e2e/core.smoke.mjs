@@ -25,6 +25,7 @@ const watchHud = () => {
   P.fillText = function (t, x, y, ...rest) {
     const s = String(t);
     if (/^(mph|km\/h)$/i.test(s) && last !== null) { hud.speed = last; hud.draws++; }
+    if (s === 'TYRES') hud.tyres = true;
     last = s;
     return fillText.call(this, t, x, y, ...rest);
   };
@@ -66,6 +67,8 @@ try {
   ok(a.redline > 3000 && a.redline < 12000, `the HUD's redline is in rev/min (${a.redline})`);
   await p.waitForFunction(() => window.__hud.draws > 3 && window.__hud.needle !== null, null, { timeout: 30000 });
   const h0 = await hud();
+  ok(await M(() => window.__hud.tyres === true), 'the HUD shows the tyres and their temperatures');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/hud-town.png` });
   console.log(`    at rest: speed ${a.speed.toFixed(2)} m/s, ${a.rpm} rpm, gear ${a.gear}; HUD speed "${h0.speed}", needle ${h0.needle.toFixed(3)} rad, panel "${h0.panel}"`);
 
   // 2. forward: W for a second and a half of driving (the yard ends in a wall some 25 m on), then W and A (left)
@@ -103,6 +106,7 @@ try {
   // in 25 s of the race, however long the machine takes over them: a rival with this parked car in front of it on the grid needs up to 17 to get round it
   const away = await p.waitForFunction(s => { const e = window.__micar.event(); return e.rivals.every((r, i) => r.s > s[i] + 30 && r.v > 8) ? 'yes' : e.time > 25 ? 'no' : null; }, line.map(r => r.s), { polling: 250, timeout: 300000 });
   ok(await away.jsonValue() === 'yes', 'all three are under way: ' + (await p.evaluate(() => window.__micar.event().rivals.map(r => r.v.toFixed(0) + ' m/s').join(', '))));
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/hud-race.png` });
   ok(errs.length === 0, 'no console errors in the race');
 
   // the Garage: its panel is worked out on the core (a bend held, in g, is said there only), and so is the dyno

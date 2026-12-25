@@ -13,9 +13,10 @@ import { splitCue } from './strip/splits';
 import { t, type Lang } from '../i18n';
 import type { AI } from './strip/ai';
 import type { ActiveEvent, Outrun, Standing } from './strip/events';
-import { HUD_TXT, drawDash, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
+import { HUD_TXT, TYRES, drawDash, drawTyrePanel, LINE, PANEL, drawRaceHud, drawRouteMap, drawLamps, drawTree, panel, raceLayout, raceView, tree, type Box, type RaceLayout } from './raceHud';
 import { cueX, cueY, dashBox, driftBox, infoBox, mirrored, outrunBox, phoneRaceIn, radar, tachBox, type Page, type Touch } from './hudLayout';
 import { fmtTime } from './fmtTime';
+import type { TyreView } from './tyreView';
 import { bendCue, type BendCue } from './strip/bends';
 import { drawLabels, type Label } from './raceLabels';
 
@@ -25,6 +26,8 @@ export type HudGps = { label: string; target: Pt; path: Pt[]; aim?: Pt; left?: n
 
 export type HudState = {
   PV: Vehicle;
+  /** its tyres and brakes, on the new physics (tyreView.ts) */
+  tyres?: TyreView | null;
   event: ActiveEvent | null;
   /** the active event's standings, leader first (EventRunner's sorted list); [] when none */
   standings: Standing[];
@@ -211,6 +214,7 @@ export class Hud {
       hx.font = Fo.gear; hx.fillStyle = justRefused(s) ? RED : PV.gear === -1 ? GOLD : PV.shift > 0 ? DIM : ACCENT; hx.fillText(gearText(PV), 0, -R * .2);
       if (P.turbo) { hx.fillStyle = 'rgba(255,255,255,.12)'; hx.fillRect(-R * .4, R * .88, R * .8, 5); hx.fillStyle = BLUE; hx.fillRect(-R * .4, R * .88, R * .8 * PV.boost, 5); hx.fillStyle = DIM; hx.font = Fo.boost; hx.fillText(txt.boost, 0, R * .88 + 14); }
       hx.restore();
+      if (s.tyres && !small) { hx.save(); drawTyrePanel(hx, s, cx - R - 14 - 12 - TYRES.w, cy + R + 14 - TYRES.h, txt); hx.restore(); } // left of the dial, on its foot
       if (P.nos.cap > 0) { hx.font = Fo.nos; hx.fillStyle = nosColour(PV); hx.textAlign = 'center'; hx.fillText(txt.nitrous, cx, cy - R - 24); }
       if (s.manual && PV.rpm > red * .9 && PV.gear < P.gears.length) { const now = s.now ?? (typeof performance !== 'undefined' ? performance.now() : 0); hx.font = Fo.shift; hx.fillStyle = Math.sin(now / 60) > 0 ? RED : '#fff'; hx.textAlign = 'center'; hx.fillText(txt.shift, cx, cy - R - (small ? 44 : 50)); }
     }

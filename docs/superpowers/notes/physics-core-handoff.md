@@ -36,7 +36,11 @@ came along because a test here reads it; it is not exported.
   (listed as what they hold for half an hour); and a car with no test at all, whose weight is its model's nearest tested year. Where the engine sits is a list by hand.
 - Checked against the game's own car table, which none of this read: 18 cars with the same engine and power. 0 to 60 misses by 9.6% (middle), with no lean
   either way (-0.8% on average): slow automatics come out too quick, turbocharged BMWs too slow. The table's figures are rounded and partly other years.
-- Heat, fade and wear act in Pure only: no screen shows a tyre's temperature yet.
+- Heat, fade and wear act with every preset and in the rivals' cars, and the HUD shows them (`world/tyreView.ts`): four tyres, blue cold to red hot,
+  as full as their life left, each with its brake lit once it fades; with degrees on a desk, in colour in a phone's dash. A drag shows none (its rev strip has the
+  place). A race starts on new warm tyres and cold brakes. Over three laps rivals on stock tyres lose 1 to 5% of grip on average and under 1 s in most races (one field of three
+  up to 8 s); better tyres stay the better ones when cool. A tyre slid for minutes used to pass 500 C: past 120 C rubber now smokes and takes the heat with it
+  (`wear.ts` SMOKE_FROM). Not judged by anyone yet: a drift event on hot rear tyres, which can lose up to 30% of their grip.
 - Results are stamped with the model and the aids they were driven under (`CORE_PRINT` in `switch.ts`, guarded by `print.test.ts`), so a run on
   the new model never replaces a classic best. The server pays it as before and keeps it out of its bests; the device keeps it.
 - `LabWorld({ core: car })` drives any event on it; `core/race.test.ts` does.
@@ -48,7 +52,7 @@ came along because a test here reads it; it is not exported.
 - **Slipstream:** you and the rivals tow each other (`CoreRides.tow`). Traffic and people in a challenge give no tow.
 - Results carry `core-2`: bests set on the new model against the old rivals are kept apart.
 
-**Known limits.** Contact is still the game's own. Rivals' cars show no heat or wear, whatever your aids. The outrun's rival and the traffic drive as they always did. With the
+**Known limits.** Contact is still the game's own. The outrun's rival and the traffic drive as they always did. With the
 lab's test driver (80% of the grip) stage 1 rivals finish 20 to 40 s behind over a sprint or two laps, stage 3 rivals 2 to 8 s. Nobody has yet played it to say if that is hard enough. **The Garage** (`core/works.ts`) shows what the car does on the new
 physics when that is chosen: a `CoreDriver` with the chosen aids is driven flat out, braked, steered into a bend and staged on a strip, a few
 milliseconds a frame, and the dyno is read off its engine. It is within 0.01 s and 2 ft of the road, and within 1 mph and 0.05 g of the test track (`works.test.ts`).
@@ -89,10 +93,10 @@ switch instead of into the old code.
 | 9 EV braking | Done: the pedal regenerates first |
 | 10 Suspension limits, setup | Done: travel, bump stops, camber, pressure. **Toe is still not modelled** |
 | 11 Contact and slipstream | Slipstream is in the game. The game keeps its own contact, which works on the new car |
-| 12 Heat and wear | Done (`wear.ts`), Pure only. The parts exam's 12 misses stand (`EXAM.md`) |
+| 12 Heat and wear | Done (`wear.ts`), every preset, on the HUD. The parts exam's 12 misses stand (`EXAM.md`) |
 
-**Next, in order of worth:** a tyre
-temperature readout, then heat in every preset.
+**Next, in order of worth:** somebody to play it (rivals' difficulty, drifting on hot tyres); the automatics' launches (row 8);
+the car panel's figures; toe.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the
 brush model on paper (its decisions 1 and 3): a general library leaves tyres and driveline to us, and Pacejka-style models need fitted

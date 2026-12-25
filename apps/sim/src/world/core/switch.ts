@@ -28,7 +28,7 @@ export const coreChosen = (search: string = currentSearch()): boolean => driving
 export const assistsChosen = (search: string = currentSearch()): AssistsMode => assistsInAddress(search) ?? getOptions().assists;
 
 /** What a car does on the core, as a code: print.test.ts drives a fixed script and says the new one when it changes (rules.ts PHYSICS_PRINT is the old model's). */
-export const CORE_PRINT = 'ah58ks';
+export const CORE_PRINT = 'nvxbdc';
 /** The physics a run on the core was driven under, its aids included (2: the rivals are on it as well, and cars tow each other): a result compares only with others of the same (rules.ts). */
 export const corePhysics = (aids: AssistsMode): string => `core-2-${CORE_PRINT}-${aids}`;
 /** The same for the next car driven, by the switch: which bests the menus show. */

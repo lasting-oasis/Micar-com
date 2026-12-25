@@ -428,7 +428,13 @@ describe('the ground of the game under the core\'s wheels', () => {
     const travel = (o: DriveOpts) => { const d = make(camry); run(d, { ...NO_INPUT, fwd: 1 }, 4); let lo = Infinity, hi = -Infinity, w = wheelTravel(d.s, 1); for (let i = 0; i < 60; i++) { d.stepFrame(1 / 120, { ...NO_INPUT, fwd: 0.3 }, o); w = wheelTravel(d.s, 1); lo = Math.min(lo, w); hi = Math.max(hi, w); } return hi - lo; };
     expect(travel(on('asphalt', 'kerb', 'asphalt', 'kerb'))).toBeGreaterThan(travel(all('asphalt')) + 0.002);
   });
-  it('only Pure heats and wears its tyres and brakes', () => {
-    for (const preset of ['casual', 'standard', 'pure'] as const) { const d = new CoreDriver(camaro, specFor(camaro), build(), { x: 0, z: 0, h: 0 }, { preset }); run(d, { ...NO_INPUT, fwd: 1 }, 4); run(d, { ...NO_INPUT, back: 1 }, 1); expect(d.s.brakeTemp[0] > 30, preset).toBe(preset === 'pure'); }
+  it('heats and wears its tyres and brakes with every preset, and says so to the HUD', () => {
+    for (const preset of ['casual', 'standard', 'pure'] as const) { const d = new CoreDriver(camaro, specFor(camaro), build(), { x: 0, z: 0, h: 0 }, { preset }); run(d, { ...NO_INPUT, fwd: 1 }, 4); run(d, { ...NO_INPUT, back: 1 }, 1); expect(d.s.brakeTemp[0], preset).toBeGreaterThan(30); expect(d.s.tyreLife[0], preset).toBeLessThan(1); const v = d.tyres; expect(v.temp).toBe(d.s.tyreTemp); expect(v.brake).toBe(d.s.brakeTemp); expect(d.tyres).toBe(v); expect(v.fade).toBeGreaterThan(200);
+      d.rebuild(specFor(camaro), { ...build(), cfg: { ...build().cfg, perf: { ...build().cfg.perf, tires: 3 } } }); expect(d.tyres.temp).toBe(d.s.tyreTemp); expect(d.tyres.best[0]).toBeGreaterThan(v.best[0]); expect(d.s.tyreLife[0]).toBe(1); }
+  });
+  it('starts a race on new warm tyres and cold brakes, and keeps them as they are when put back on the road', () => {
+    const d = new CoreDriver(camaro, specFor(camaro), build(), { x: 0, z: 0, h: 0 }); run(d, { ...NO_INPUT, fwd: 1 }, 4); run(d, { ...NO_INPUT, back: 1 }, 2); const worn = Array.from(d.s.tyreLife), hot = d.s.brakeTemp[0];
+    d.place(5, 5, 0); d.subStep(NO_INPUT, false, false); expect(d.s.tyreLife[0]).toBeCloseTo(worn[0], 5); expect(d.s.brakeTemp[0]).toBeGreaterThan(hot - 2);
+    d.subStep(NO_INPUT, false, true); expect(d.s.tyreLife[0]).toBeCloseTo(1, 5); expect(d.s.brakeTemp[0]).toBeLessThan(26); expect(d.s.tyreTemp[0]).toBeCloseTo(d.s.model.tyreFront.tempBest, 0);
   });
 });

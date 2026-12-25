@@ -24,6 +24,7 @@ import { coreModelFor, type CoreCar, type CoreCarModel } from './model';
 import { RPM, paramsFor, stepped } from './params';
 import { CoreRides } from './rivals';
 import type { Rides } from '../strip/racer';
+import type { TyreView } from '../tyreView';
 
 /** Fuel drawn for the same power on race fuel or E85 (the fuel-1 part), as a multiple of pump fuel's (DESIGN.md 11). */
 export const FUEL_1_FLOW = 1.3;
@@ -244,9 +245,15 @@ export class CoreDriver extends Driver {
 
   private stock(): VehicleModel { return coreModelFor(this.car, STOCK_CFG.perf, TUNE_DEF).model; }
 
-  // Tyres and brakes that heat, fade and wear are the Pure driver's (SYSTEMS as they come, nothing smoothed over): the
-  // game shows no tyre temperatures, and the other two presets should not lose grip for a reason nobody can see.
-  private warm(): void { if (this.preset === 'pure') setWear(this.s, 1); }
+  // New tyres at their best temperature, and cold brakes: what a car is got into with, and starts a race on. They heat,
+  // fade and wear with every preset, the rivals' too, and the HUD shows it (tyreView.ts).
+  private warm(): void { setWear(this.s, 1); }
+  /** Its tyres and brakes for the HUD, read where they are. */
+  get tyres(): TyreView {
+    if (this.shown?.temp !== this.s.tyreTemp) { const s = this.s, { tyreFront: f, tyreRear: r, brakes } = s.model; this.shown = { temp: s.tyreTemp, life: s.tyreLife, brake: s.brakeTemp, best: [f.tempBest, r.tempBest], spread: [f.tempSpread, r.tempSpread], fade: brakes.fadeTemp }; }
+    return this.shown!;
+  }
+  private shown: TyreView | null = null;
 
   protected override advance(J: Input, opts: DriveOpts): void { this.subStep(J, opts.drift, opts.held ? opts.held() : false); }
 
@@ -333,7 +340,7 @@ export class CoreDriver extends Driver {
   // alone (its foot comes back if the driven wheels creep); an electric car simply waits.
   private holdAtLine(pedal: number): void {
     const s = this.s, c = this.c, m = s.model, e = m.engine, d = m.driveline;
-    if (!this.holding) { this.holding = true; this.backOff = 1; }
+    if (!this.holding) { this.holding = true; this.backOff = 1; this.warm(); } // a race starts on new tyres, warm, and cold brakes, whatever was driven before it: every run of an event compares
     this.reverse = false; this.revHold = 0;
     c.gear = c.gear === -1 ? AUTO_GEAR : c.gear;
     c.brake = 1; c.handbrake = 1; c.nitrous = false;
