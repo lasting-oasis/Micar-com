@@ -3,6 +3,7 @@ import tracksJson from './strip/tracks.json';
 import maps from './strip/circuitMaps.json';
 import { EVENTS, freshStrip, STAGE_REP, type StripRecord } from './data';
 import { stampNow } from './rules';
+import { physicsChosen } from './core/switch';
 import { fmtTime } from './fmtTime';
 import { CIRCUITS, bestView, quickBests, circuitView, eventViews, firstCircuit, labelRadiusPx, menuKey, menuKeydown, racesAllowed, startAction, startBar, unitsPerPx, type CircuitMaps, type MenuState, type RacesGate } from './raceMenu';
 
@@ -169,10 +170,10 @@ describe('the race menu: drawing the map', () => {
 describe('bests on the cards', () => {
   const drift = EVENTS.find(e => e.id === 'harbour_drift')!, gp = EVENTS.find(e => e.id === 'harbour_gp')!, view = (id: string, rec: StripRecord, lang: 'en' | 'es' = 'en') => bestView(EVENTS.find(e => e.id === id)!, lang, rec);
   const rec = (bests: StripRecord['bests'], best: Record<string, number> = {}): StripRecord => ({ ...freshStrip(), best, bests });
-  it('a drift shows points', () => { expect(view(drift.id, rec({ [drift.id]: [{ r: stampNow(drift) + 'x', p: 15000 }] }))).toEqual({ best: '15,000', bestLabel: 'Best score' }); expect(view(drift.id, rec({}), 'es')).toEqual({ best: null, bestLabel: 'Mejor puntuación' }); });
+  it('a drift shows points', () => { expect(view(drift.id, rec({ [drift.id]: [{ r: stampNow(drift, physicsChosen()) + 'x', p: 15000 }] }))).toEqual({ best: '15,000', bestLabel: 'Best score' }); expect(view(drift.id, rec({}), 'es')).toEqual({ best: null, bestLabel: 'Mejor puntuación' }); });
   it('a best of earlier rules is shown as one: a drift\'s old time as a time', () => {
     expect(view(drift.id, rec(undefined, { [drift.id]: 52.4 }))).toEqual({ best: '52.40', bestLabel: 'Earlier rules' }); expect(view(gp.id, rec({ [gp.id]: [{ r: 'classic-0-x.y.x3', t: 95.42 }] }), 'es')).toEqual({ best: '1:35.42', bestLabel: 'Reglas anteriores' });
-    const both = rec({ [gp.id]: [{ r: 'classic-0-x.yx3', t: 95.42 }, { r: stampNow(gp) + 'x', t: 99 }] }); expect(view(gp.id, both)).toEqual({ best: '1:39.00', bestLabel: 'Your best' });
+    const both = rec({ [gp.id]: [{ r: 'classic-0-x.yx3', t: 95.42 }, { r: stampNow(gp, physicsChosen()) + 'x', t: 99 }] }); expect(view(gp.id, both)).toEqual({ best: '1:39.00', bestLabel: 'Your best' });
   });
-  it('the Garage\'s quick line never reads an old drift time as points', () => { expect(quickBests(rec({ [gp.id]: [{ r: stampNow(gp) + 'x', t: 99 }] }, { [drift.id]: 52.4, [gp.id]: 90 }))).toEqual({ [gp.id]: 99 }); expect(quickBests(rec({ [drift.id]: [{ r: 'old', p: 700 }] }))).toEqual({ [drift.id]: 700 }); });
+  it('the Garage\'s quick line never reads an old drift time as points', () => { expect(quickBests(rec({ [gp.id]: [{ r: stampNow(gp, physicsChosen()) + 'x', t: 99 }] }, { [drift.id]: 52.4, [gp.id]: 90 }))).toEqual({ [gp.id]: 99 }); expect(quickBests(rec({ [drift.id]: [{ r: 'old', p: 700 }] }))).toEqual({ [drift.id]: 700 }); });
 });

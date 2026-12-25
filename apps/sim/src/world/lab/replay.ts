@@ -6,6 +6,7 @@ import type { SoundFacts } from '../../sound/facts';
 import { engineDrive } from '../audio';
 import { ChaseCamera } from '../cameras';
 import { EVENTS, STOCK_CFG } from '../data';
+import { CoreDriver } from '../core/driver';
 import { STEP } from '../driver';
 import { carParams, copyState, makeVehicle, stepVehicle, type Params, type Vehicle } from '../physics';
 import { collideWalls, setWallZone } from '../strip/ai';
@@ -29,17 +30,21 @@ function compare(d: Difference, b: Block, i: number, V: Vehicle): void {
   if (gap > d.gap) { d.gap = gap; d.gapAt = tick; }
   d.speed = Math.max(d.speed, Math.abs(cell(b, i, 'u') - V.u)); d.turn = Math.max(d.turn, Math.abs(Math.atan2(Math.sin(dh), Math.cos(dh))));
 }
-export const paramsOf = (t: Trace): Params => carParams(t.header.car, t.header.perf, t.header.tune);
+/** The recorded car on the core, new; null for one on the old model. */
+const coreOf = ({ header: h }: Trace): CoreDriver | null => h.core ? new CoreDriver(h.core, h.car, { cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune }, { x: 0, z: 0, h: 0 }, { preset: h.aids }) : null;
+/** That car as it was just before a block. */
+const backAt = (D: CoreDriver, b: Block): void => { Object.assign(D.V, copyState(b.from)); D.keep(b.core); };
+export const paramsOf = (t: Trace): Params => coreOf(t)?.V.P ?? carParams(t.header.car, t.header.perf, t.header.tune);
 const carAt = (P: Params, b: Block): Vehicle => Object.assign(makeVehicle(P), copyState(b.from));
 
 /** The recorded controls through this build's physics (`params`: with other parts), each block from the car as it was then, on the same ground and against the same walls.
  *  Nothing else is on the road: a drive that touched another car differs from there on. Time held on the grid is left out; a drag, whose race keeps the car
  *  in its lane, can only be run again whole (rerace). */
 export function redrive(t: Trace, params?: Params): Difference {
-  const P = params ?? paramsOf(t), d = start(), axles = axlesOf(P), home = t.header.event ? trackOfEvent(t.header.event) : null;
+  const D = params ? null : coreOf(t), P = params ?? D?.V.P ?? paramsOf(t), d = start(), axles = axlesOf(P), home = t.header.event ? trackOfEvent(t.header.event) : null;
   for (const b of t.blocks) {
-    if (b.held) continue; const id = b.track ?? home, track = id ? trackLoaded(id) : null, zone: Zone = track ? { kind: 'track', track } : { kind: 'hub' }, G = zoneGround(zone), V = carAt(P, b); setWallZone(zoneWalls(zone));
-    for (let i = 0; i < b.n; i++) { standOn(V, G, axles); stepVehicle(V, inputAt(b, i), STEP, driftAt(b, i)); collideWalls(V); compare(d, b, i, V); }
+    if (b.held) continue; const id = b.track ?? home, track = id ? trackLoaded(id) : null, zone: Zone = track ? { kind: 'track', track } : { kind: 'hub' }, G = zoneGround(zone), V = D ? D.V : carAt(P, b); if (D) backAt(D, b); setWallZone(zoneWalls(zone));
+    for (let i = 0; i < b.n; i++) { standOn(V, G, axles); if (D) { D.s.draft = cell(b, i, 'draft'); D.subStep(inputAt(b, i), driftAt(b, i), false); } else stepVehicle(V, inputAt(b, i), STEP, driftAt(b, i)); collideWalls(V); compare(d, b, i, V); }
   }
   return d;
 }
@@ -55,7 +60,7 @@ export function whyNot(t: Trace): string | null {
 /** The whole race again from its seed: the same controls (R and a drag's change of lane too), the same rivals, the same rules. The world it ends in has the results. */
 export function rerace(t: Trace): { world: LabWorld; difference: Difference } {
   const why = whyNot(t); if (why) throw new Error('this race cannot be run again: ' + why);
-  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round, falseStart: h.falseStart, close: h.close }), d = start();
+  const h = t.header, w = new LabWorld({ event: h.event!, seed: h.seed!, car: h.car, core: h.core, aids: h.aids, cfg: { ...STOCK_CFG, perf: h.perf }, tune: h.tune, drift: h.drift, stage: h.stage, grid: h.grid, round: h.round, falseStart: h.falseStart, close: h.close }), d = start();
   for (const b of t.blocks) {
     let k = 0; const did = (before: number) => { for (; k < b.events.length && b.events[k].tick < before; k++) { const e = b.events[k]; if (e.kind === 'putBack') w.S.runner.putBack(e.v); else if (e.kind === 'lane') w.S.runner.dragLane(e.v < 0 ? -1 : 1); } };
     for (let i = 0; i < b.n; i++) { did(cell(b, i, 'tick')); const I = inputAt(b, i, true); w.hands = () => I; w.drift = driftAt(b, i); w.tank = dryAt(b, i) ? 0 : 100; w.play(STEP); compare(d, b, i, w.D.V); }

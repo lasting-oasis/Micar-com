@@ -41,6 +41,8 @@ export type DriveOpts = {
   fuel: () => number;
   /** fuel used by one sub-step */
   burn: (f: number) => void;
+  /** the race holds the car on its line (the count): the core keeps the brakes and the clutch down; the old model needs no telling */
+  held?: () => boolean;
   /** what the wheels stand on, written into the car (V.on, V.ground) before each sub-step; without one, asphalt */
   ground?: (V: Vehicle) => void;
   /** collisions after each sub-step; returns the impact (m/s into the wall), and writes the contact into T (empty when it is called) for what it leans on */
@@ -134,8 +136,8 @@ export class Driver {
       if (empty) { if (V.gear === -1) J.back = 0; else J.fwd = 0; }
       const change = J.shiftUp || J.shiftDn;
       opts.ground?.(V);
-      stepVehicle(V, J, STEP, opts.drift);
-      if (!empty) opts.burn((FUEL_PER_THR * V.thr + FUEL_PER_MS * Math.abs(V.u)) * STEP);
+      this.advance(J, opts);
+      if (!empty) opts.burn((FUEL_PER_THR * this.thirst * V.thr + FUEL_PER_MS * Math.abs(V.u)) * STEP);
       const at = steps * STEP, n = ev.length;
       if (V.shift > shift) ev.push({ kind: 'shift', at, v: V.gear > gear ? 1 : -1, cut: V.shift });
       else if (change && V.gear === gear) Q.refused++;
@@ -156,6 +158,11 @@ export class Driver {
     T?.frame(dt, steps, lost);
     return r;
   }
+
+  /** One step of the car itself. The physics core's driver (core/driver.ts) has its own; everything around it is this one's. */
+  protected advance(J: Input, opts: DriveOpts): void { stepVehicle(this.V, J, STEP, opts.drift); }
+  /** The fuel the throttle draws, over FUEL_PER_THR. */
+  protected get thirst(): number { return 1; }
 
   /** The car group's transform in world units (lofted bodies face -Z). One reused object. */
   pose(): { x: number; y: number; z: number; rotY: number } {

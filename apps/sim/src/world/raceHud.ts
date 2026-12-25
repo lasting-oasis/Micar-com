@@ -16,14 +16,15 @@ import type { ActiveEvent } from './strip/events';
 import type { BendCue } from './strip/bends';
 import { outOfTouch } from './strip/fieldRules';
 import { DASH } from './hudLayout';
+import { drawTyres } from './tyreView';
 
-export type HudTxt = { lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string; /** a person whose browser has gone quiet, where their gap stands */ offline: string;
+export type HudTxt = { tyres: string; lap: string; leader: string; last: string; /** the same beside BEST on a phone */ lastS: string; best: string; sprint: string; nitrous: string; boost: string; you: string; lapDown: string; lapsDown: string; /** a person whose browser has gone quiet, where their gap stands */ offline: string;
   checkpoint: string; finishLine: string; exits: string; reaction: string; elapsed: string; /** outside a lap race: the dial, a drift, a sprint, a chase, a drag */ shift: string; driftScore: string; pos: string; to2nd: string; toLeader: string; outrun: string; perfect: string; green: string; laneKeys: string; laneTouch: string; /** a sprint's next bend, [left, right] */ bend: Record<BendCue['word'], readonly [string, string]> };
 export const HUD_TXT: Record<'en' | 'es', HudTxt> = {
-  en: { lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS', offline: 'OFFLINE',
+  en: { tyres: 'TYRES', lap: 'LAP', leader: 'LEADER', last: 'LAST', lastS: 'LAST', best: 'BEST', sprint: 'SPRINT', nitrous: 'NITROUS', boost: 'BOOST', you: 'YOU', lapDown: 'LAP', lapsDown: 'LAPS', offline: 'OFFLINE',
     checkpoint: 'CHECKPOINT', finishLine: 'FINISH LINE', exits: 'EXITS', reaction: 'REACTION', elapsed: 'ELAPSED',
     shift: 'SHIFT', driftScore: 'DRIFT SCORE', pos: 'POS', to2nd: 'to 2nd', toLeader: 'to leader', outrun: 'OUTRUN', perfect: 'PERFECT SHIFT', green: 'SHIFT IN THE GREEN', laneKeys: '← → CHANGE LANE', laneTouch: 'WHEEL: LANES', bend: { tight: ['TIGHT LEFT', 'TIGHT RIGHT'], bend: ['LEFT', 'RIGHT'], fast: ['FAST LEFT', 'FAST RIGHT'] } },
-  es: { lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'USTED', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
+  es: { tyres: 'NEUMÁTICOS', lap: 'VUELTA', leader: 'LÍDER', last: 'ÚLTIMA', lastS: 'ÚLT.', best: 'MEJOR', sprint: 'SPRINT', nitrous: 'NITRO', boost: 'TURBO', you: 'USTED', lapDown: 'VUELTA', lapsDown: 'VUELTAS', offline: 'SIN RED',
     checkpoint: 'PUNTO DE CONTROL', finishLine: 'META', exits: 'SALIDAS', reaction: 'REACCIÓN', elapsed: 'EN PISTA',
     shift: 'CAMBIE', driftScore: 'DERRAPE', pos: 'POS', to2nd: 'al 2.º', toLeader: 'al líder', outrun: 'PERSECUCIÓN', perfect: 'CAMBIO PERFECTO', green: 'CAMBIE EN LO VERDE', laneKeys: '← → OTRO CARRIL', laneTouch: 'VOLANTE: CARRIL', bend: { tight: ['IZQUIERDA CERRADA', 'DERECHA CERRADA'], bend: ['IZQUIERDA', 'DERECHA'], fast: ['IZQUIERDA RÁPIDA', 'DERECHA RÁPIDA'] } },
 };
@@ -230,6 +231,14 @@ function drawBars(hx: CanvasRenderingContext2D, s: HudState, t: HudTxt, x: numbe
   barsOf(s).forEach((k, i) => { const at = y + i * gapY, nos = k === 'nos'; hx.fillStyle = HAZE; hx.fillText(nos ? t.nitrous : t.boost, x, at); bar(hx, x, at + 4, w, 5, nos ? PV.nos / P.nos.cap : PV.boost, nos ? nosColour(PV) : BLUE); });
 }
 
+/** The tyres' own panel on a desk: as high as the race dash it stands beside. */
+export const TYRES = { w: 118, h: 92 } as const;
+export function drawTyrePanel(hx: CanvasRenderingContext2D, s: HudState, x: number, y: number, t: HudTxt): void {
+  if (!s.tyres) return; panel(hx, x, y, TYRES.w, TYRES.h);
+  hx.textBaseline = 'alphabetic'; hx.textAlign = 'center'; hx.font = `700 10px ${UF}`; hx.fillStyle = HAZE; hx.fillText(t.tyres, x + TYRES.w / 2, y + 15);
+  drawTyres(hx, s.tyres, x + 8, y + 22, TYRES.w - 16, TYRES.h - 30, { font: `700 12px ${UF}`, ink: INK, units: s.units });
+}
+
 /** The dash (rev lights, gear, speed) in its box; `withBars`: nitrous and boost on it (a phone). A lap race draws it on
  *  every screen, a phone on its side in every mode. */
 export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t: HudTxt, withBars: boolean): void {
@@ -242,11 +251,12 @@ export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t:
   hx.textBaseline = 'alphabetic';
   if (dh < DASH.low) {
     // one row (a low page upright with the gear taps): the gear, the rev lights over the two bars, the speed
-    const x0 = dx + 34, w = dw - 34 - 66, by = dy + dh / 2;
+    const x0 = dx + 34, w = dw - 34 - 66 - (s.tyres ? 24 : 0), by = dy + dh / 2;
     hx.textAlign = 'center'; hx.font = `italic 900 26px ${DF}`; hx.fillStyle = gearInk; hx.fillText(gearText(PV), dx + 18, by + 9);
     for (let i = 0; i < 10; i++) { hx.fillStyle = lamp(i); hx.beginPath(); hx.arc(x0 + 3 + i * (w - 6) / 9, dy + 9, 3, 0, Math.PI * 2); hx.fill(); }
     if (withBars && P.nos.cap > 0 && s.event?.type !== 'streetx') bar(hx, x0, dy + dh - 17, w, 4, PV.nos / P.nos.cap, nosColour(PV));
     if (withBars && P.turbo) bar(hx, x0, dy + dh - 10, w, 4, PV.boost, BLUE);
+    if (s.tyres) drawTyres(hx, s.tyres, x0 + w + 6, dy + 6, 20, dh - 12);
     hx.textAlign = 'right'; hx.font = `700 9px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 8, by + 8);
     hx.font = `italic 900 22px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 8 - 24, by + 8); return;
   }
@@ -256,6 +266,7 @@ export function drawDash(hx: CanvasRenderingContext2D, s: HudState, box: Box, t:
   hx.fillText(gearText(PV), dx + dw / 2, dy + dh - (small ? 12 : 16));
   hx.textAlign = 'right'; hx.font = `italic 900 ${small ? 24 : 32}px ${DF}`; hx.fillStyle = INK; hx.fillText(String(spdNum(kmhOf(PV), s.units)), dx + dw - 12, dy + dh - (small ? 22 : 28));
   hx.font = `700 ${small ? 9 : 11}px ${UF}`; hx.fillStyle = HAZE; hx.fillText(spdUnit(s.units), dx + dw - 12, dy + dh - (small ? 10 : 12));
+  if (s.tyres && small) drawTyres(hx, s.tyres, dx + dw / 2 + 11 + Math.max(0, (dw / 2 - 61 - 20) / 2), dy + dh - 40, 20, 32); // between the gear and the speed
   if (withBars) drawBars(hx, s, t, dx + 12, dy + dh - 34, 62, 18);
 }
 
@@ -307,6 +318,7 @@ export function drawRaceHud(hx: CanvasRenderingContext2D, v: RaceView, s: HudSta
 
   /* the dash, and the car card (on a phone the card's bars join the dash) */
   drawDash(hx, s, L.dash, t, !L.card);
+  if (s.tyres && !small && (!L.card || L.dash.x + L.dash.w + 8 + TYRES.w <= L.card.x - 8)) drawTyrePanel(hx, s, L.dash.x + L.dash.w + 8, L.dash.y, t);
   if (L.card) {
     const { x: cx0, w: cw } = L.card, ch = L.card.h - 22 * (2 - barsOf(s).length), cy0 = L.card.y + L.card.h - ch; // as high as what it has to show, its foot where it was
     panel(hx, cx0, cy0, cw, ch);

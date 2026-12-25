@@ -8,6 +8,7 @@ export function fixtureTyre(over: Partial<TyreParams> = {}): TyreParams {
   return {
     radius: 0.33, width: 0.245, fz0: 4000, muY0: 1.02, muXRatio: 1.1, loadSens: 0.13, slideRatio: 0.82, slideFall: 1.2,
     cAlpha0: 16 * 4000, fzStiffPeak: 2.2 * 4000, cKappaPerFz: 19, relaxLat: 0.5, relaxLong: 0.18, rollRes: 0.0095, trail0: 0.03,
+    wetGrip: 1, looseGrip: 0.92, snowGrip: 0.65, tempBest: 75, tempSpread: 45, wearEnergy: 60e6,
     ...over,
   };
 }
@@ -37,7 +38,7 @@ export function fixtureChassis(over: Partial<ChassisModel> = {}): ChassisModel {
     cgHeight, sprungCgHeight: (mass * cgHeight - (unsprungFront + unsprungRear) * uh) / sprungMass, unsprungHeightFront: uh, unsprungHeightRear: uh,
     izz: 0.96 * mass * a * b, ixx: 480, iyy: 2100,
     springFront: 34000, springRear: 38000, damperFront: 2600, damperRear: 2800, arbFront: 26000, arbRear: 14000,
-    rollCentreFront: 0.04, rollCentreRear: 0.1, antiDive: 0.2, antiSquat: 0.3, maxSteer: 0.6, steerRatio: 15,
+    rollCentreFront: 0.04, rollCentreRear: 0.1, antiDive: 0.2, antiSquat: 0.3, bumpTravel: 0.085, droopTravel: 0.09, maxSteer: 0.6, steerRatio: 15,
     ...over,
   };
 }
@@ -67,7 +68,7 @@ export function fixtureModel(over: FixtureParts = {}): VehicleModel {
     wheelInertiaFront: 1.3, wheelInertiaRear: 1.4,
     engine: fixtureEngine(over.engine),
     driveline: fixtureDriveline(over.driveline),
-    brakes: { maxTorqueFront: total * 0.66 / 2, maxTorqueRear: total * 0.34 / 2, handbrakeTorque: 1800, ...over.brakes },
+    brakes: { maxTorqueFront: total * 0.66 / 2, maxTorqueRear: total * 0.34 / 2, handbrakeTorque: 1800, fadeTemp: 400, heatFront: 5000, heatRear: 2600, ...over.brakes },
     aero: { dragArea: 0.62, liftAreaFront: 0.06, liftAreaRear: 0.07, roadLoadA: 0, roadLoadB: 0, ...over.aero },
     systems: { abs: true, tcs: true, esc: true, launchControl: false, limiterSpeed: Infinity, ...over.systems },
     nitrous: null,

@@ -18,7 +18,8 @@ import { buildGate, buildStripExit, GATE_RETURN } from './scene/world/gate';
 import { createDealership, type DealershipGate } from './scene/world/dealership';
 import { lotGate } from './scene/world/gateway';
 import { hullFor } from './world/hull';
-import { Driver, MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts } from './world/driver';
+import { MAX_FRAME, MAX_FRAME_NET, STEP, refuelled, startFuel, townCollider, type DriveOpts, type Driver } from './world/driver';
+import { corePending, driverKind, makeDriver, physicsOf, ridesOf, shiftCue, tyresOf } from './world/core';
 import { WITHDRAW_S, afterAway, onHide } from './world/away';
 import { EVENTS, STOCK_CFG, TUNE_DEF, driveSpecFor, paintOf, painted, stageOf, visualRating, type BodyStyle, type CarCfg, type StripRecord } from './world/data';
 import { NO_INPUT, type Input, type Tune, type VehicleSpec } from './world/physics';
@@ -669,6 +670,7 @@ export function VanillaThreeScene() {
         // scene (world/strip/scene.ts) the car group is moved into.
         const W = WORLD_PER_M;
         let driver: Driver | null = null;
+        let shownFrames = 0, getInto: string | null = null; // the car to get into once its physics are here (core/index.ts)
         let driveSpec: { key: string; spec: VehicleSpec } | null = null; // driveSpecFor gives a new copy each time: once per car
         let paramsKey = '', kitKey = '';
         let kit: PartsKit | null = null;
@@ -824,10 +826,11 @@ export function VanillaThreeScene() {
             stage: stripStage, lang: getLang,
             styleRating: styleNow,
             wins: id => useGameStore.getState().strip?.wins[id] ?? 0,
-            best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev)); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
+            best: ev => { rival = keptRun(runsOf(meNow()), ev.id, stampNow(ev, physicsOf(driver))); return rival && { slot: rival.slot, style: rival.style, g: rival.g }; },
             ghost: () => getOptions().ghost,
             lent: () => drivingLoan,
             held: () => paused || !!useGameStore.getState().garageCarId, // (a tester opens the Garage from the pause card)
+            rides: () => ridesOf(driver),
             renderer,
             // a challenge race is its room's (the race_* messages): it is never entered, finished or quit as a paid event
             onBeforeStart: () => recorder.before(),
@@ -841,7 +844,7 @@ export function VanillaThreeScene() {
             onResults: (r, left = false) => {
                 resultsShown = !left;
                 if (challenge) { showChallengeCard(); return; } // the card is the room's: it fills in as the others come home
-                const run = r.run, stamp = stampNow(r.ev), rec = useGameStore.getState().strip, who = whose ?? undefined, mine = whose ?? runsOf(meNow()); // (its driver: the page may be somebody else's by now, handOver)
+                const run = r.run, stamp = stampNow(r.ev, physicsOf(driver)), rec = useGameStore.getState().strip, who = whose ?? undefined, mine = whose ?? runsOf(meNow()); // (its driver: the page may be somebody else's by now, handOver)
                 // before it is kept: the card sets the run against the best it was driven against
                 const was = bestsFor(withDevice(rec ?? freshStrip(), mine, [r.ev]), r.ev, stamp), best = { now: was.now, earlier: was.earlier[0] ?? null, practice: drivingPractice };
                 const paid = !drivingPractice && !out;
@@ -1060,11 +1063,12 @@ export function VanillaThreeScene() {
         const beginDriving = (carId: string): boolean => {
             const car = meNow()?.inventory.find(c => c.id === carId), mesh = carMeshes[carId];
             if (!car || !mesh || driver || aiDriveSequence[carId]) return false; // not a car out on a customer's test drive
+            if (corePending()) { if (!lobby) getInto = carId; return false; } // (a rental is asked for again every frame: driveRental)
             localDrivingCarId = carId;
             localFuel = car.fuel ?? 100; refuelRequestedIn = null;
             const b = buildOf(carId);
             paramsKey = perfKey(b);
-            driver = new Driver(specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI }, im.actions);
+            driver = makeDriver({ make: car.make, model: car.model, year: car.year, bodyStyle: styleOf(car), rental: car.rental, testCar: car.testCar }, specOf(car), b, { x: mesh.position.x / W, z: mesh.position.z / W, h: headingOf(mesh) - Math.PI }, im.actions, say); // the old model's, unless the Options or the address ask for the new one
             wheelR = anchorsFor(styleOf(car)).wheelR;
             fitKit(mesh, car);
             lastStripRec = useGameStore.getState().strip;
@@ -1211,7 +1215,7 @@ export function VanillaThreeScene() {
         // they stand still: behind the results card or the Garage.
         let stripLive = false;
         const stripOpts: DriveOpts & StripDrive = {
-            drift: false, fuel: fuelNow, burn: burnFuel,
+            drift: false, fuel: fuelNow, burn: burnFuel, held: () => strip!.runner.active?.state === 'count',
             map: (I, dt) => strip!.sim.drive.map(I, dt),
             ground: V => strip!.sim.drive.ground(V),
             collide: (V, T) => strip!.sim.drive.collide(V, T),
@@ -1380,10 +1384,10 @@ export function VanillaThreeScene() {
                 if (inStrip && strip!.mapOpen) drawMap(strip!);
                 else {
                     const h = hudState, T = inStrip ? strip! : null, a = T ? T.runner.active : null;
-                    h.PV = V; h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
+                    h.PV = V; h.tyres = tyresOf(driver); h.district = district; h.event = a; h.standings = a ? T!.runner.standings() : NONE;
                     h.outrun = T ? T.outrun : null; h.best = a && !a.net ? rival?.cuts ?? null : null; h.gps = T ? T.gpsTarget : null; h.gpsLabel = h.gps ? inWords(getLang(), h.gps.label).toUpperCase() : undefined; h.markers = T ? T.hudMarkers() : NONE; h.roads = T ? T.hudRoads() : NONE; h.ais = T ? T.ais : NONE;
                     h.labels = a?.net ? T!.labels(driveCam, hud.view) : NONE;
-                    h.money = me.money; h.units = opt.units; h.manual = manualNow(); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = rowTaken(u, h.touch, fuelNow()); }
+                    h.money = me.money; h.units = opt.units; h.manual = shiftCue(driver, manualNow()); h.touch = touchUi || window.innerWidth <= 1024; h.small = window.innerWidth < 700 || h.touch; h.sticks = h.touch && opt.controls === 'sticks'; h.leftHanded = opt.leftHanded; h.byTouch = im.device === 'touch'; h.holds = shownHolds(h.sticks ? opt.holds : ['nos', 'handbrake'], V.P.nos.cap > 0 && a?.type !== 'streetx', a?.type === 'drag'); h.gears = useDriveUi.getState().gears; h.stage = stripStage(); { const u = useDriveUi.getState(); h.topInset = u.topInset; h.topPanelL = u.topPanelL; h.topPanelR = u.topPanelR; h.waits = rowTaken(u, h.touch, fuelNow()); }
                     h.lang = getLang(); const dcar = drivenCar(); h.carName = dcar ? dcar.make + ' ' + dcar.model : undefined; // the lap-race HUD's labels and car card
                     hud.draw(h);
                 }
@@ -1418,14 +1422,14 @@ export function VanillaThreeScene() {
             pose: () => {
                 const p = driver ? driver.pose() : { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, rotY: headingOf(avatar) };
                 const V = driver?.V;
-                return { x: p.x, y: p.y, z: p.z, rotY: p.rotY, district, driving: !!driver, speed: V ? V.u : 0, gear: V ? V.gear : 0, rpm: V ? Math.round(V.rpm) : 0, redline: V ? V.P.redline : 0 };
+                return { x: p.x, y: p.y, z: p.z, rotY: p.rotY, district, driving: !!driver, speed: V ? V.u : 0, gear: V ? V.gear : 0, rpm: V ? Math.round(V.rpm) : 0, redline: V ? V.P.redline : 0, physics: driverKind(driver) };
             },
             /** get into a car: `carId`, else the nearest of your cars */
             drive: (carId?: string): boolean => {
                 if (driver) return true;
                 let id = carId ?? null, best = Infinity;
                 if (!id) for (const c of meNow()?.inventory ?? []) { const m = carMeshes[c.id]; if (!m || aiDriveSequence[c.id]) continue; const d = m.position.distanceTo(avatar.position); if (d < best) { best = d; id = c.id; } }
-                return !!id && beginDriving(id);
+                return !lobby && !!id && beginDriving(id); // (in the lobby the rental is got into by the lobby itself: driveRental)
             },
             /** put the car being driven at (x, z) world units of the current district, facing rotY (a scene rotation.y) */
             place: (x: number, z: number, rotY = Math.PI): boolean => { if (!driver) return false; driver.place(x / W, z / W, rotY - Math.PI); chase.reset(driver.V); return true; },
@@ -1454,7 +1458,7 @@ export function VanillaThreeScene() {
             /** the paint one of your cars wears outside the Garage; null while it is not drawn */
             paint: (carId: string): string | null => { const m = carBodies[carId]?.material as THREE.MeshStandardMaterial | undefined; return m ? '#' + m.color.getHexString() : null; },
             /** the live event, if any: its id, state ('count' | 'race' | 'done') and whether results are in */
-            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
+            event: () => { const a = district === 'strip' ? strip?.runner.active : null; return a ? { id: a.ev.id, state: a.state, rivals: a.pack?.cars.map(M => ({ s: M.A.s, v: M.V.u, physics: M.ride.kind })) ?? [], results: !!a.results, pS: a.pS, lit: a.lit, timed: !!a.timing, laps: a.timing ? a.timing.laps('me') : 0, time: a.time, cuts: a.splits.at.length, ghost: !!strip?.ghostShown, score: a.drift.score } : null; },
             /** the ids of the other players drawn in the Strip */
             stripPlayers: () => Object.keys(stripTags),
             /** the mounted circuit as drawn (the smoke): its id, trk_* meshes and whether the asphalt has its picture */
@@ -1535,14 +1539,17 @@ export function VanillaThreeScene() {
             if (garageId) lastGarageCarId = garageId;
             // the Garage was left on another of your cars ("Your cars"): step out of this one and into that one
             const wantCar = useDriveUi.getState().driveCar;
-            if (wantCar) {
+            if (wantCar && !corePending()) {
                 useDriveUi.setState({ driveCar: null });
                 if (driver && localDrivingCarId !== wantCar && carMeshes[wantCar] && !aiDriveSequence[wantCar] && meNow()?.inventory.some(c => c.id === wantCar)) { endDriving(); beginDriving(wantCar); }
             }
+            // the cars' physics are fetched once the page stands, so that nobody waits longer for the counter, or as soon as a car needs them
+            if (++shownFrames === 30) corePending();
+            if (getInto && !corePending()) { const id = getInto; getInto = null; beginDriving(id); }
             const ahead = useDriveUi.getState().ahead;
             if (ahead) { useDriveUi.setState({ ahead: null }); void getStrip().preload(ahead); }
             const quick = useDriveUi.getState().quick;
-            if (quick) {
+            if (quick && !corePending()) {
                 useDriveUi.setState({ quick: null });
                 if (!driver && lastGarageCarId) beginDriving(lastGarageCarId);
                 if (driver) startEventById(quick, true);

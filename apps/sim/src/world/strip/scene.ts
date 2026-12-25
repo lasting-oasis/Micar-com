@@ -37,6 +37,7 @@ import type { Box } from '../raceHud';
 import { labelsFor, type Label } from '../raceLabels';
 import type { Sample } from './remote';
 import { apronPose, NEAR_M, startNav, stepNav, type Nav } from './nav';
+import type { Rides } from './racer';
 import { bodyOf, makeAI, parkAI, setWallZone, zoneWallHash, type AI } from './ai';
 import { onLoop } from './traffic';
 import { LAP, leftWarmup, resultOf, startWarmup, stepWarmup, WARM, wayOn, type Run, type Warmup, type WarmNote } from './warmup';
@@ -98,6 +99,8 @@ export type StripSceneOpts = {
   best?: (ev: EventDef) => BestRun | null;
   /** the player's language, for the words painted on the ground and the map (the prompts and banners are English here and put into words on their way to the screen: world/words.ts); default English */
   lang?: () => Lang;
+  /** the cars of a race's rivals, for a player's car on the physics core (core/index.ts ridesOf); null: the old model's */
+  rides?: () => Rides | null;
   /** whether the driver wants to see its ghost, asked on every frame (it can be turned off in the middle of a race); default yes */
   ghost?: () => boolean;
   /** the player's style rating (visualRating of their cfg); default 0 */
@@ -217,7 +220,7 @@ export class StripScene {
       styleRating: () => opts.styleRating?.() ?? 0,
     };
     this.sim = new StripSim(this.PV, {
-      fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered,
+      fx: this.fx, params: () => this.PV.P, roads: () => zoneRoads(this.zone), ground: () => zoneGround(this.zone), hub: () => this.zone.kind === 'hub', entered: () => this.entered, rides: () => opts.rides?.() ?? null,
       onResults: r => opts.onResults?.(r), onOutrun: (won, rival) => opts.onOutrun?.(won, rival), onOutrunOver: () => this.clearOutrun(), onNearMiss: () => opts.onNearMiss?.(),
     });
     this.runner.onCleanup = () => { this.dropRibbon(); this.dropGhost(); };

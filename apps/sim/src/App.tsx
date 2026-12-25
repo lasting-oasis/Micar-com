@@ -35,6 +35,7 @@ import { LIBRARY_BOOKS } from './libraryData';
 import { getCarSpec, specLine } from './carSpecs';
 import { panelSpecOf } from './world/vehicle';
 import { panelLine } from './world/vehicleWords';
+import { useRoadFigures } from './world/core/figures';
 import { CardStats } from './world/CardStatsPanel';
 
 
@@ -747,6 +748,11 @@ const ConditionDisplay = ({ car, expandedCarId, setExpandedCarId, buyPsi, money 
   );
 };
 
+/** What a car on a list is: the figures it drives on, on the new physics; else the car table's. */
+function ListedSpec({ car, top }: { car: { make: string; model: string; year: number; bodyStyle?: string }; top?: boolean }) {
+  const s = { ...getCarSpec(car), ...useRoadFigures(car) }; return <>{specLine(s)}{top ? ` · ${s.topSpeedMph} mph top` : ''}</>;
+}
+
 const AuctionCarCard = ({ car, me, buyCar, buyPsi, expandedCarId, setExpandedCarId, isAuctionOpen }: any) => {
   const [isFlipped, setIsFlipped] = useState(false);
 
@@ -787,7 +793,7 @@ const AuctionCarCard = ({ car, me, buyCar, buyPsi, expandedCarId, setExpandedCar
                 </div>
               </div>
               <div className="text-[10px] text-gray-500 font-mono mt-1 mb-1 tracking-widest">{car.vin} | {car.mileage.toLocaleString()} mi</div>
-              <div className="text-[10px] text-gray-400 mb-1">{specLine(getCarSpec(car))} · {getCarSpec(car).topSpeedMph} mph top</div>
+              <div className="text-[10px] text-gray-400 mb-1"><ListedSpec car={car} top /></div>
               <ConditionDisplay car={car} expandedCarId={expandedCarId} setExpandedCarId={setExpandedCarId} buyPsi={buyPsi} money={me?.money} />
             </div>
             <div className="text-success font-bold mt-1 mr-5">${car.buyPrice.toLocaleString()}</div>
@@ -1871,7 +1877,8 @@ const RacingHud = ({ isMobile }: { isMobile?: boolean }) => {
   const toggleCar = () => setCarOpen(o => { try { localStorage.setItem('micar.carPanel', o ? 'closed' : 'open'); } catch { /* storage blocked */ } return !o; });
   const fuel = drivingFuel ?? 100;
   const drivingCar = drivingKey ? (() => { const [year, make, model, bodyStyle, rental, testCar] = drivingKey.split('|'); return { year: Number(year), make, model, bodyStyle, rental: !!rental, testCar: !!testCar }; })() : null;
-  const drivingSpec = drivingCar ? panelSpecOf(drivingCar) : null; // what it drives as, not what a dealer's list says
+  const listedSpec = drivingCar ? panelSpecOf(drivingCar) : null, road = useRoadFigures(drivingCar); // what it drives as, not what a dealer's list says
+  const drivingSpec: typeof listedSpec = listedSpec && road ? { ...listedSpec, ...road, kind: road.source === 'style' ? 'style' : 'table' } : listedSpec;
   const fuelColor = fuel > 50 ? '#22c55e' : fuel > 20 ? '#eab308' : '#ef4444';
   const stranded = drivingCarId && fuel <= FUEL_OUT;
   // on a phone an event keeps the fuel out of the way until it is low, then shows only the number, in the top bar
@@ -2496,7 +2503,7 @@ function App() {
                           <div className="font-bold flex items-center justify-between">
                             <div className="flex flex-col">
                               <span>{car.year} {car.make} {car.model}</span>
-                              <span className="text-[10px] text-gray-400 font-normal mt-0.5">{specLine(getCarSpec(car))}</span>
+                              <span className="text-[10px] text-gray-400 font-normal mt-0.5"><ListedSpec car={car} /></span>
                               <span className="text-[9px] text-gray-500 font-mono tracking-widest uppercase mt-0.5">{car.vin}</span>
                             </div>
                             <div className="flex gap-2 items-center">

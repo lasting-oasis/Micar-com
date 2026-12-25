@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { STOCK_CFG, TUNE_DEF, FLEET_SPECS } from '../data';
+import { CoreDriver } from '../core/driver';
+import { corePhysics } from '../core/switch';
+import { STOCK_CFG, TUNE_DEF, FLEET_SPECS, driveSpecFor } from '../data';
 import { STEP } from '../driver';
 import { NO_INPUT, PHYSICS_VERSION, carParams } from '../physics';
 import { PHYSICS, PHYSICS_PRINT } from '../rules';
@@ -9,7 +11,7 @@ import { soundFactsFor } from '../../sound/carSound';
 import { TRACKS } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
 import { LabWorld } from './race';
-import { cameraOf, redrive, replayed, rerace, soundOf, whyNot } from './replay';
+import { cameraOf, paramsOf, redrive, replayed, rerace, soundOf, whyNot } from './replay';
 import { BLOCK_STEPS, COLUMNS, cell, csv, inputAt, readTrace } from './trace';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
@@ -44,6 +46,25 @@ describe('a recording of a drive', () => {
     expect(() => readTrace('{}')).toThrow('not a recording'); const t = JSON.parse(recorded('royal_drag', 2).json); expect(() => readTrace(JSON.stringify({ ...t, v: 99 }))).toThrow('version 99');
     t.blocks[0].steps.pop(); expect(() => readTrace(JSON.stringify(t))).toThrow('steps missing');
   });
+});
+
+describe('a recording of a car on the physics core', () => {
+  const ronin = { make: 'Ronin', model: 'GT', rental: true }, camry = { make: 'Toyota', model: 'Camry', bodyStyle: 'sedan', year: 2024 };
+  const run = (o: ConstructorParameters<typeof LabWorld>[0], seconds: number) => { const w = new LabWorld({ seed: 5, ...o }), r = w.record('core'); if (o!.event) w.pilot(); else w.hands = () => { const t = w.D.ticks * STEP; return { ...NO_INPUT, fwd: t < 9 ? 1 : .6, back: t > 12 ? .5 : 0, steer: t < 9 ? 0 : .06 }; }; w.play(seconds, 1 / 60); return { w, t: readTrace(JSON.stringify(r.data())) }; };
+  it('says which car, which aids and which physics it was', () => { const { t } = run({ circuit: 'bathurst', core: camry, aids: 'pure' }, 1); expect(t.header).toMatchObject({ core: camry, aids: 'pure', physics: corePhysics('pure') }); expect(PHYSICS).not.toBe(t.header.physics); });
+  it('the same controls find the same road, grass and wall, from any block of it: the tyres are as warm as they were', () => {
+    const { w, t } = run({ circuit: 'bathurst', core: ronin }, 32); expect(t.blocks.length).toBeGreaterThan(2); const all = redrive(t); expect(all.steps).toBe(w.D.ticks); expect(all.exact).toBe(true);
+    expect(redrive({ ...t, blocks: t.blocks.slice(-1) }).exact).toBe(true);
+  });
+  it('a race and a drag are run again from the seed, rivals, tows and all', () => {
+    for (const event of ['mountain_sprint', 'royal_drag']) { const { w, t } = run({ event, core: camry, aids: 'casual', stage: 2 }, 30), again = rerace(t); expect(again.difference.exact, event).toBe(true); expect(again.world.D.V.x).toBe(w.D.V.x); }
+  }, 30_000);
+  it('its controls alone follow it too, tows and all, until another car is touched', () => {
+    const { t } = run({ event: 'mountain_sprint', core: ronin, stage: 5 }, 40), d = redrive(t); let touched = 0, towed = 0;
+    for (const b of t.blocks) for (let i = 0; i < b.n; i++) { if (!touched && cell(b, i, 'hit') > 0) touched = cell(b, i, 'tick'); towed = Math.max(towed, cell(b, i, 'draft')); }
+    expect(towed).toBeGreaterThan(.3); expect(touched).toBeGreaterThan(0); expect(d.first!.tick).toBeGreaterThanOrEqual(touched);
+  });
+  it('is heard and seen as it was driven', () => { const { t } = run({ circuit: 'bathurst', core: ronin }, 2); expect(paramsOf(t).mass).toBeCloseTo(new CoreDriver(ronin, driveSpecFor(ronin), { cfg: STOCK_CFG, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }).V.P.mass, 6); expect(cameraOf(t, 30).length).toBeGreaterThan(50); });
 });
 
 describe('a recording put through the game again', () => {

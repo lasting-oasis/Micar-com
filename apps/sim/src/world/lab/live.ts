@@ -7,7 +7,7 @@ import type { PerfCfg, Tune } from '../physics';
 import { seedWorld } from '../random';
 import type { ActiveEvent, EventFx } from '../strip/events';
 import { routeVersion } from '../strip/routes';
-import { Recorder, headerOf, type TraceHeader } from './trace';
+import { Recorder, headerOf, onCore, physicsHead, type TraceHeader } from './trace';
 
 export type LiveDrive = { perf: PerfCfg; tune: Tune; drift: boolean; manual: boolean; device: TraceHeader['device']; stage: number; build: string };
 
@@ -41,7 +41,7 @@ export class LiveRecording {
   private begin(D: Driver): void {
     const w = this.what(), a = this.event;
     this.D = D; this.P = D.V.P;
-    D.trace = this.rec = new Recorder(headerOf({ test: a ? a.ev.id : 'drive', car: D.V.P.spec, ...w, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: a ? this.seed : null, ...(a ? { grid: a.slot, round: a.round, ...(a.falseStart ? { falseStart: true } : {}), ...(a.close ? { close: true } : {}) } : {}), people: a?.net?.others.length ?? 0 }), D.V, a ? Math.max(600, this.seconds) : this.seconds);
+    D.trace = this.rec = new Recorder(headerOf({ ...physicsHead(D), test: a ? a.ev.id : 'drive', car: D.V.P.spec, ...w, event: a?.ev.id ?? null, route: a ? routeVersion(a.route) : null, seed: a ? this.seed : null, ...(a ? { grid: a.slot, round: a.round, ...(a.falseStart ? { falseStart: true } : {}), ...(a.close ? { close: true } : {}) } : {}), people: a?.net?.others.length ?? 0 }), D.V, a ? Math.max(600, this.seconds) : this.seconds, onCore(D));
     this.rec.at(this.where()); this.rec.hold(a?.state === 'count');
   }
   /** An event is about to line up: from here on the race's chance is a seed the recording has. */

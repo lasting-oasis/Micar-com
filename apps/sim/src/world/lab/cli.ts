@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { soundFactsFor } from '../../sound/carSound';
 import { EVENTS } from '../data';
+import { corePhysics } from '../core/switch';
 import { PHYSICS } from '../rules';
 import { TRACKS, routeFor } from '../strip/district';
 import { readTrackSync, setTrackDir } from '../strip/districtNode';
@@ -46,7 +47,8 @@ const pathOf = (n: string): string => './suites/' + n + '.ts';
 
 function replay(file: string): number {
   const t = readTrace(readFileSync(file, 'utf8')), h = t.header, steps = t.blocks.reduce((a, b) => a + b.n, 0);
-  console.log(`${h.test}: ${h.car.name}, ${h.event ?? 'free driving'}, ${(steps / h.hz).toFixed(1)} s, build ${h.build || 'unknown'}, physics ${h.physics}${h.physics === PHYSICS ? '' : ` (this build: ${PHYSICS})`}`);
+  const here = h.core ? corePhysics(h.aids ?? 'standard') : PHYSICS;
+  console.log(`${h.test}: ${h.car.name}, ${h.event ?? 'free driving'}, ${(steps / h.hz).toFixed(1)} s, build ${h.build || 'unknown'}, physics ${h.physics}${h.physics === here ? '' : ` (this build: ${here})`}`);
   if (h.event) { const now = routeVersion(routeFor(h.event)); if (h.route && h.route !== now) console.log(`  its route was ${h.route}; here it is ${now}`); }
   const say = (what: string, d: Difference) => { console.log(d.first ? `  ${what}: differs from step ${d.first.tick} (${d.first.what} was ${d.first.was}, is ${d.first.now}); at most ${d.gap.toFixed(2)} m apart (step ${d.gapAt}), ${d.speed.toFixed(2)} m/s, ${d.turn.toFixed(3)} rad` : `  ${what}: the same on all ${d.steps} steps${d.exact ? '' : ', but for rounding (it was recorded in another JavaScript engine)'}`); };
   const { controls, race, why, same } = replayed(t);

@@ -201,6 +201,11 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'opt.falseStart.d': { en: 'Drag races: a throttle already down when the light turns green ends the run.', es: 'En los arrancones: si ya acelera cuando la luz se pone verde, pierde la carrera.' },
   'opt.closeRacing': { en: 'Close racing', es: 'Carreras reñidas' },
   'opt.closeRacing.d': { en: 'A rival far ahead of you eases off and one far behind tries harder, within what their car can do.', es: 'El rival que va muy adelante afloja y el que va muy atrás se esfuerza más, dentro de lo que da su auto.' },
+  'opt.assists': { en: 'Driving aids', es: 'Ayudas a la conducción' },
+  'opt.assists.0': { en: 'Casual', es: 'Fácil' },
+  'opt.assists.1': { en: 'Standard', es: 'Normal' },
+  'opt.assists.2': { en: 'Pure', es: 'Puro' },
+  'opt.assists.d': { en: 'Casual helps you catch a slide and changes gear for you. Pure leaves the steering to you. Tyres and brakes heat up and wear: the tyres shown by your speed are blue when cold, green when right, red when too hot.', es: 'Fácil le ayuda a corregir los derrapes y cambia de marcha. Puro le deja la dirección a usted. Los neumáticos y frenos se calientan y se gastan: junto a la velocidad se ven azules si están fríos, verdes si están bien y rojos si están demasiado calientes.' },
   'opt.ghost': { en: 'Ghost', es: 'Fantasma' },
   'opt.ghost.d': { en: 'In a race on your own you see your best run of it, driven again. It touches nothing.', es: 'En una carrera en solitario ve su mejor recorrido, otra vez en marcha. No choca con nada.' },
 };

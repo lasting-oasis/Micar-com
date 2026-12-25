@@ -44,18 +44,34 @@ export function skillOf(stage: number, r: () => number = rnd): Skill {
 /** What a driver plans a lap on: the friction a steady bend gets at a hairpin's speed, where the tyres hold least of theirs (0.86 at 8 m/s, 0.93 at 30: racer.test.ts), and three quarters of it on the brakes. At the wheel the car can do a little more, and that is what is left for a mistake. */
 export const limitsOf = (P: Params): Limits => ({ lat: .86 * P.mu * G9, wing: .9 * P.mu * P.downK / P.mass, brake: .74 * P.mu * G9 });
 
+const powerOf = (stage: number, r: () => number): number => .86 + .05 * stage + r() * .06;
 /** A rival's car: the player's own as they built it, but on the tyres and brakes it came with, and with a little less power in the first stage and a little more in the last (the drag strip's rule). */
 export function rivalParams(P: Params, stage: number, r: () => number = rnd): Params {
-  const S = carParams(P.spec, STOCK_CFG.perf, TUNE_DEF), k = .86 + .05 * stage + r() * .06;
+  const S = carParams(P.spec, STOCK_CFG.perf, TUNE_DEF), k = powerOf(stage, r);
   return { ...P, mu: S.mu, B: S.B, yawDamp: S.yawDamp, brakeMu: S.brakeMu, stop: S.stop, bias: S.bias, steerMul: S.steerMul, nos: S.nos, tqMul: P.tqMul * k, peakT: P.peakT * k };
 }
 
 /** How far ahead (m) the point lies that it steers for: nearer where it has to keep to a lane, for the way there cuts the bend. */
 const ahead = (v: number, near: boolean): number => near ? 3 + v * .36 : 5 + v * .42;
 
+/** The car under a driver, as its hands and feet know it: the old model's (below), or one on the physics core (core/rivals.ts). Each is asked about the car it is given (`V`, the rival's own). */
+export type Ride = {
+  readonly kind: 'classic' | 'core';
+  readonly V: Vehicle;
+  /** what a lap is planned on */ readonly limits: Limits;
+  /** the most sideways the tyres have in them at this speed (m/s²) */ most(V: Vehicle, v: number): number;
+  /** how far off its nose the car travels in a bend this sharp (rad, positive to the left), as its driver allows for it: on real tyres it points into a fast one */ course(V: Vehicle, bend: number): number;
+  /** the steering (-1..1, positive to the right) that makes the path bend this sharply (steerFor) */ steer(V: Vehicle, bend: number, loose: number): number;
+  /** the pedal the driven wheels can put down with this share of the grip free (seatedGrip) */ pedal(V: Vehicle, free: number): number;
+  /** one physics step; `held`: standing on the line */ step(V: Vehicle, I: Input, dt: number, held?: boolean): void;
+};
+/** Where rivals' cars come from when the player's own is not on the old model. `k`: their power, as a share of the player's. */
+export type Rides = { /** a new race: the last one's cars are gone */ start(): void; rival(k: number): Ride; drag(k: number): Ride; stage(r: Ride): void; /** after every step: who runs in whose tow */ tow(): void; /** the player's own tow, everybody on the road counted: people, traffic, an outrun's rival */ wake(all: readonly AI[]): void };
+const oldRide = (P: Params): Ride => ({ kind: 'classic', V: makeVehicle(P), limits: limitsOf(P), most: ({ P }, v) => P.mu * G9 + P.mu * P.downK / P.mass * v * v, course: () => 0, steer: (V, bend, loose) => steerFor(V.P, V, bend, loose), pedal: seatedGrip, step: (V, I, dt) => stepVehicle(V, I, dt, false) });
+
 /** One rival: the figures everybody else reads (A), the car under them (V), and what its driver has in mind. */
 export type Rival = {
-  A: AI; V: Vehicle; K: Skill; I: Input; rnd: () => number;
+  A: AI; V: Vehicle; ride: Ride; K: Skill; I: Input; rnd: () => number;
   /** m to the right of the middle of the road */ o: number;
   /** the share of grip for this stretch; the stretch; how far along a late braking lasts */ grip: number; zone: number; late: number;
   /** the part of the road it may use as it last looked, and that as it moves over */ lo: number; hi: number; lo1: number; hi1: number;
@@ -67,9 +83,9 @@ export type Rival = {
   /** for the tests and the lab */ resets: number; hits: number;
 };
 /** Somebody at the wheel of a car standing where A stands. */
-export function seat(A: AI, P: Params, stage: number): Rival {
-  const r = seededRandom(Math.floor(rnd() * 0x7fffffff)), V = makeVehicle({ ...rivalParams(P, stage, r), hull: A.hull }), K = skillOf(stage, r); startVehicle(V, A.x, A.z, A.h); // the player's car, in a body of its own
-  return { A, V, K, I: { ...NO_INPUT }, rnd: r, o: 0, grip: K.effort, zone: -1, late: -1, lo: 0, hi: 0, lo1: 0, hi1: 0, cap: Infinity, wary: 1, by: Infinity, gives: false, chase: 0, side: new Int8Array(0), cover: NaN, wait: K.react, stuck: 0, free: 1, v: 0, resets: 0, hits: 0 };
+export function seat(A: AI, P: Params, stage: number, rides: Rides | null = null): Rival {
+  const r = seededRandom(Math.floor(rnd() * 0x7fffffff)), ride = rides ? rides.rival(powerOf(stage, r)) : oldRide(rivalParams(P, stage, r)), V = ride.V, K = skillOf(stage, r); V.P = { ...V.P, hull: A.hull }; startVehicle(V, A.x, A.z, A.h); // the player's car, in a body of its own
+  return { A, V, ride, K, I: { ...NO_INPUT }, rnd: r, o: 0, grip: K.effort, zone: -1, late: -1, lo: 0, hi: 0, lo1: 0, hi1: 0, cap: Infinity, wary: 1, by: Infinity, gives: false, chase: 0, side: new Int8Array(0), cover: NaN, wait: K.react, stuck: 0, free: 1, v: 0, resets: 0, hits: 0 };
 }
 
 export type PackOpts = {
@@ -85,7 +101,7 @@ export class Pack {
   /** the player's car, and the same car where it is on another piece of road as well */ private readonly me = seen({ x: 0, z: 0, h: 0, hull: HULL_BOX }); private readonly there = seen(this.me.box);
   private readonly at = { s: 0, o: 0 }; private readonly aim = { x: 0, z: 0 }; private n = 0; private far = 0;
   constructor(readonly c: Course, readonly cars: Rival[], readonly opts: PackOpts = {}) {
-    this.w = c.half - EDGE; this.paces = pacesOf(c, limitsOf(cars[0].V.P)); // the rivals of a race are on the same tyres
+    this.w = c.half - EDGE; this.paces = pacesOf(c, cars[0].ride.limits); // the rivals of a race are on the same tyres
     this.seen = [...cars.map(M => seen(M.A)), this.me, this.there];
     for (const M of cars) { this.find(M); M.lo = M.lo1 = -this.w; M.hi = M.hi1 = this.w; M.side = new Int8Array(this.seen.length); }
   }
@@ -124,16 +140,16 @@ export class Pack {
     if (M.hi < M.hi1) M.hi1 = Math.max(M.hi, Math.min(M.hi1, Math.max(o, M.hi)) - move); else M.hi1 = Math.min(M.hi, M.hi1 + move);
     // steer for a point on its line, or as near to it as that lets it, further ahead the faster it goes
     const la = Math.min(ahead(v, wary), Math.max(M.by, v * .36)), sa = s + (wary ? la / clamp(1 + sample(c, c.k, s + la) * o, .5, 1) : la), to = clamp(sample(c, c.line, sa) * K.line, M.lo1, Math.max(M.lo1, M.hi1)), aim = this.aim; spot(c, sa, to, aim);
-    const ex = aim.x - V.x, ez = aim.z - V.z; let e = Math.atan2(ex, ez) - V.h; e = Math.atan2(Math.sin(e), Math.cos(e)); const arc = 2 * Math.sin(e) / Math.max(4, Math.hypot(ex, ez)), tail = Math.abs(Math.atan2(V.v - P.b * V.w, Math.max(v, 1.2))), loose = clamp((tail - LOOSE) * 8, 0, 1); I.steer = steerFor(P, V, arc, loose);
+    const ex = aim.x - V.x, ez = aim.z - V.z; let e = Math.atan2(ex, ez) - V.h; e = Math.atan2(Math.sin(e), Math.cos(e)); const arc = 2 * Math.sin(e - M.ride.course(V, sample(c, c.k, s))) / Math.max(4, Math.hypot(ex, ez)), tail = Math.abs(Math.atan2(V.v - P.b * V.w, Math.max(v, 1.2))), loose = clamp((tail - LOOSE) * 8, 0, 1); I.steer = M.ride.steer(V, arc, loose);
     const pace = paceAt(c, this.paces, s + v * .1, o, this.kept(M, s)), over = v - Math.min(Math.sqrt(pace * E), M.cap); I.back = clamp(over * .5 - .15, 0, 1); I.fwd = I.back > 0 ? 0 : clamp(.35 - over * .8, 0, ease > 0 ? 1 - .4 * ease : 1);
     // what turning leaves of the tyres is what there is to brake or pull with
-    const turn = Math.min(.98, Math.abs(V.u * V.w) / (P.mu * G9 + P.mu * P.downK / P.mass * v * v)), free = M.free = Math.sqrt(1 - turn * turn);
-    I.back = Math.min(I.back, free + .1); I.fwd = Math.min(I.fwd, grips(V, free)); if (Math.abs(I.steer) >= 1 && v > 6) I.fwd = 0; // on full lock and not round yet: off the pedal, or it runs wide onto the grass
+    const turn = Math.min(.98, Math.abs(V.u * V.w) / M.ride.most(V, v)), free = M.free = Math.sqrt(1 - turn * turn);
+    I.back = Math.min(I.back, free + .1); I.fwd = Math.min(I.fwd, M.ride.pedal(V, free)); if (Math.abs(I.steer) >= 1 && v > 6) I.fwd = 0; // on full lock and not round yet: off the pedal, or it runs wide onto the grass
     // making room, the bend comes first (what the tyres can do, not what it would like for caution), then the steering, and only then the brakes: tyres that brake with all they have do not steer, and with its tail out (from .08 rad) a car points at its lane but goes on along the road
-    if (M.gives) { const asks = Math.min(1, v * v * Math.abs(arc) / (P.mu * G9)); I.back = Math.min(I.back, Math.max(clamp((v - Math.sqrt(pace * own)) * .5 - .15, 0, 1), Math.max(.3, Math.sqrt(1 - asks * asks)) * (1 - clamp((tail - .08) * 8, 0, 1)))); }
+    if (M.gives) { const asks = Math.min(1, v * v * Math.abs(arc) / M.ride.most(V, 0)); I.back = Math.min(I.back, Math.max(clamp((v - Math.sqrt(pace * own)) * .5 - .15, 0, 1), Math.max(.3, Math.sqrt(1 - asks * asks)) * (1 - clamp((tail - .08) * 8, 0, 1)))); }
     if (Math.abs(e) > 1.2) I.fwd = Math.min(I.fwd, .4); if (Math.abs(V.beta) > .1) I.fwd *= clamp(1 - (Math.abs(V.beta) - .1) * 4, .1, 1); I.back *= 1 - loose; // turned round, or sliding: gently, and off the brakes
     if (v < 3 && I.back === 0) I.fwd = M.cap > 2 ? Math.max(I.fwd, .8) : M.cap > 0 ? I.fwd : 0; // at walking pace on full lock the front tyres scrub: a light foot would not move it
-    this.opts.ground?.(V); stepVehicle(V, I, dt, false); if ((this.opts.road ?? collideWalls)(V) > 0) M.hits++;
+    this.opts.ground?.(V); M.ride.step(V, I, dt); if ((this.opts.road ?? collideWalls)(V) > 0) M.hits++;
     // stopped with the pedal down (nose to a wall, turned round): put back on the road, as R does for the player, once nobody is coming
     M.stuck = V.u < 2 && (c.loop || !A.done) ? M.stuck + dt : 0; if (M.stuck > 2.5) { const x = clamp(sample(c, c.line, s) * K.line, M.lo, Math.max(M.lo, M.hi)); if (M.stuck > 10 || !this.seen.some((b, i) => { const g = this.gap(b, s); return this.cars[i] !== M && g > -25 - Math.max(0, b.v) * 3 && g < 8 - Math.min(0, b.v) * 3 && !(b.still > 2 && Math.abs(b.o - x) > 2 * BODY + b.w); })) { M.stuck = 0; M.resets++; M.lo1 = M.lo; M.hi1 = M.hi; spot(c, s, x, aim); resetVehicle(V, aim.x, aim.z, Math.atan2(sample(c, c.tx, s), sample(c, c.tz, s))); } }
     A.x = V.x; A.z = V.z; A.h = V.h; A.steer = V.delta; A.v = M.v = Math.max(0, V.u); this.find(M);
@@ -222,7 +238,7 @@ export function bump(list: readonly AI[]): number {
 }
 
 /** The pedal (0..1) the driven wheels can put down with this share of the tyres' grip free to pull with. */
-function grips(V: Vehicle, free: number): number {
+export function seatedGrip(V: Vehicle, free: number): number {
   const P = V.P, m = P.mass, dyn = m * V.ax * P.h / P.L, down = P.downK * V.u * V.u, [sf, sr] = P.split, f = P.mu * Math.max(.15 * m * G9, m * G9 * P.b / P.L - dyn + down * .45), r = P.mu * 1.03 * Math.max(.15 * m * G9, m * G9 * P.a / P.L + dyn + down * .55);
   const most = torqueAt(P, V.rpm, V.boost) * P.gears[Math.max(0, V.gear - 1)] * P.fin * P.eff / P.r; return most > 1 ? clamp(.95 * free * Math.min(sf > 0 ? f / sf : Infinity, sr > 0 ? r / sr : Infinity) / most, .05, 1) : 1;
 }

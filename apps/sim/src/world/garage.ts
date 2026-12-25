@@ -6,11 +6,13 @@
    buying, equipping and tuning go through the ctx callbacks. The dyno sliders move a preview and the
    tune is saved once on leaving the dyno (Night Tuner saved on every tick). What the car does comes from
    predict.ts, the road's own physics: its power and top speed at once, its times a little a frame (predictor).
+   With the new driving model chosen all of it is that model's instead (ctx.works, core/works.ts), and nothing here is worked out on the old one.
    An electric car's rows say which parts do not fit it, and it has no sliders for what it has not got. */
 import { CATS, EVENTS, EV_NAME, TRACK_NAMES, PERF, STOCK_CFG, TUNES, getV, isOwned, paintOf, visualRating, withV, type CarCfg, type PartValue, type EventDef } from './data';
-import { carParams, clamp, dynoCurve, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
-import { MPH, peaks, predict, predicted, topSpeed, type Prediction, type Predictor } from './predict';
+import { carParams, clamp, type Params, type PerfCfg, type Tune, type VehicleSpec } from './physics';
+import { MPH, dynoFor, figuresOf, peaks, predict, predicted, topSpeed, type Prediction, type Predictor } from './predict';
 import { partFits, tuneFits, type Power } from './vehicle';
+import type { Works } from './core';
 import { t, type Lang } from '../i18n';
 import { routeFor, trackLoaded, TRACKS } from './strip/district';
 import { OPTION_DEFAULTS, type DriveOptions } from './options';
@@ -26,6 +28,8 @@ const money = (n: number): string => '$' + Math.round(n).toLocaleString('en-US')
 export type CarStateLite = { cfg: CarCfg; tune: Tune; owned: string[] };
 export type GarageCtx = {
   money: () => number;
+  /** The car on the new physics, when the next drive is on it. */
+  works?: () => Works | null;
   stage: () => number;
   /** `driverKg`: how much of the specification's weight is not the car's; `color`: the paint it came with. */
   car: () => { id: string; spec: VehicleSpec; driverKg?: number; state: CarStateLite; color?: string };
@@ -105,6 +109,8 @@ export const lenOf = (ev: EventDef): number => {
 
 /** The braking bar, by the stop from 60 mph (ft): empty at the first and full at the second. The longest of a car on sale is 137, the shortest with every part 91. */
 const STOPS = [145, 88];
+/** The same on the new physics, where a stock truck takes 153; what its bend is measured on (g: a stock truck 0.73, a sports car with every part 1.24); and the most a shot of nitrous gives (hp). */
+const CORE_STOPS = [165, 88], CORE_GRIP = [.6, 1.3], CORE_SHOT = 200;
 /** What a set-up is worth without driving it: its most power, its top speed and its grip. Cached per Params object. */
 const statCache = new WeakMap<Params, { hp: number; hpRpm: number; top: number; bars: { top: number; handling: number; nitrous: number } }>();
 function statsOf(P: Params) {
@@ -131,7 +137,7 @@ export class GarageModel {
   state: MenuState = { stack: [{ id: 'root', sel: 0 }], preview: null };
   private camName = 'orbit';
   private opts: Record<string, unknown> = { ...OPT_DEF };
-  private pCache: { key: string; P: Params }[] = [];
+  private pCache: { key: string; spec: VehicleSpec; P: Params }[] = [];
   /** With one, the times are worked out by whoever pumps it, a little each frame, and are '…' until they are there; without one, at once. */
   predictor: Predictor | null = null;
 
@@ -310,9 +316,9 @@ export class GarageModel {
 
   // ------------------------------------------------------------------------- stats
   private params(cfg: CarCfg, tune: Tune): Params {
-    const spec = this.ctx.car().spec, key = spec.id + '|' + spec.name + '|' + JSON.stringify(cfg.perf) + JSON.stringify(tune);
+    const spec = this.ctx.car().spec, works = this.ctx.works?.() ?? null, key = (works ? works.key + '|' : '') + this.ctx.car().id + '|' + spec.id + '|' + spec.name + '|' + JSON.stringify(cfg.perf) + JSON.stringify(tune);
     // (the one used last stays longest: the car as it is, asked for at every draw, outlasts any number of settings tried on it)
-    const i = this.pCache.findIndex(p => p.key === key && p.P.spec === spec), e = i < 0 ? { key, P: carParams(spec, cfg.perf as PerfCfg, tune) } : this.pCache.splice(i, 1)[0];
+    const i = this.pCache.findIndex(p => p.key === key && p.spec === spec), e = i < 0 ? { key, spec, P: works ? works.params(cfg.perf as PerfCfg, tune) : carParams(spec, cfg.perf as PerfCfg, tune) } : this.pCache.splice(i, 1)[0];
     this.pCache.unshift(e); this.pCache.length = Math.min(this.pCache.length, 8); return e.P;
   }
   currentParams(): Params { const c = this.cur(); return this.params(c.cfg, c.tune); }
@@ -322,7 +328,19 @@ export class GarageModel {
   private times(P: Params): Prediction | null { return this.predictor ? this.predictor.ask(P) : predict(P); }
   /** Whether something on the screen is still being worked out: pump the predictor and draw again. */
   busy(): boolean { return !!this.predictor && [this.currentParams(), this.previewParams()].some(P => !predicted(P)); }
+  /** The rows on the new physics: the top speed and the handling are driven as well, so they come with the times. */
+  private coreRows(P: Params, power: number): StatRow[] {
+    const T = this.times(P), mph = this.units() === 'mph', bar = (v: number, [from, to]: readonly number[]): number => clamp((v - from) / (to - from), 0, 1), time = T && (mph ? T.t60 : T.t100), shot = P.nos.pow * power;
+    return [
+      { n: this.say('stat.top'), v: T && bar(T.topMs * 3.6, [140, 340]), txt: (T ? Math.round(mph ? T.topMs / MPH : T.topMs * 3.6) : '…') + (mph ? ' mph' : ' km/h') },
+      { n: this.say('stat.acceleration'), v: T && bar(T.t100 ?? 12, [9.5, 2.5]), txt: (T ? time?.toFixed(1) ?? '--' : '…') + (mph ? ' s 0–60 mph' : ' s 0–100 km/h') },
+      { n: this.say('stat.handling'), v: T && bar(T.grip ?? 0, CORE_GRIP), txt: (T ? (T.grip ?? 0).toFixed(2) : '…') + ' g' },
+      { n: this.say('stat.braking'), v: T && bar(T.stop60Ft, CORE_STOPS), txt: (T ? mph ? Math.round(T.stop60Ft) + ' ft' : Math.round(T.stop100M) + ' m' : '…') + (mph ? ' 60–0 mph' : ' 100–0 km/h') },
+      { n: this.say('stat.nitrous'), v: clamp(shot / CORE_SHOT, 0, 1), txt: P.nos.cap ? '+' + Math.round(shot) + ' hp' : this.say('stat.none') },
+    ];
+  }
   statRows(P: Params): StatRow[] {
+    const f = figuresOf(P); if (f) return this.coreRows(P, f.power.hp);
     const { top, bars } = statsOf(P), T = this.times(P), mph = this.units() === 'mph', time = T && (mph ? T.t60 : T.t100);
     return [
       { n: this.say('stat.top'), v: bars.top, txt: mph ? Math.round(top / 3.6 / MPH) + ' mph' : Math.round(top) + ' km/h' },
@@ -346,9 +364,9 @@ export class GarageModel {
   }
   /** Night Tuner's renderStats as data: header, hp line, and per bar the 12 segments of now vs preview. */
   stats(): { title: string; changed: boolean; hp: number; hpRpm: number; mass: number; drive: string; bars: { n: string; txt: string; segs: ('on' | 'up' | 'down' | '')[] }[]; Pn: Params; Pp: Params } {
-    const Pn = this.currentParams(), Pp = this.previewParams(), now = this.statRows(Pn), pv = this.statRows(Pp), s = statsOf(Pp);
+    const Pn = this.currentParams(), Pp = this.previewParams(), now = this.statRows(Pn), pv = this.statRows(Pp), f = figuresOf(Pp), s = f ? { hp: Math.round(f.power.hp), hpRpm: Math.round(f.power.hpRpm / 100) * 100 } : statsOf(Pp);
     return {
-      title: this.say(this.dynoPanel() ? 'stat.dyno' : 'stat.title'), changed: Pn !== Pp, hp: s.hp, hpRpm: s.hpRpm, mass: Math.round(Pp.mass - (this.ctx.car().driverKg ?? 0)), drive: Pp.drive, Pn, Pp,
+      title: this.say(this.dynoPanel() ? 'stat.dyno' : 'stat.title'), changed: Pn !== Pp, hp: s.hp, hpRpm: s.hpRpm, mass: Math.round(Pp.mass - (f ? f.driverKg : this.ctx.car().driverKg ?? 0)), drive: Pp.drive, Pn, Pp,
       bars: now.map((b, i) => {
         const n = b.v ?? pv[i].v ?? 0, a = Math.round(n * 12), c = Math.round((pv[i].v ?? n) * 12), segs: ('on' | 'up' | 'down' | '')[] = []; // (no gain and no loss before both are known)
         for (let q = 0; q < 12; q++) segs.push(q < Math.min(a, c) ? 'on' : q < c ? 'up' : q < a ? 'down' : '');
@@ -364,7 +382,7 @@ export function drawDyno(c: HTMLCanvasElement, Pn: Params, Pp: Params): void {
   c.width = W * d; c.height = H * d;
   const g = c.getContext('2d'); if (!g) return;
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
-  const cn = dynoCurve(Pn), cp = dynoCurve(Pp);
+  const cn = dynoFor(Pn), cp = dynoFor(Pp);
   const maxR = Math.max(Pn.redline, Pp.redline) + 300, maxH = Math.max(...cn.map(p => p[2]), ...cp.map(p => p[2])) * 1.1, maxT = Math.max(...cn.map(p => p[1]), ...cp.map(p => p[1])) * 1.1;
   const X = (r: number) => 24 + (r - 800) / (maxR - 800) * (W - 30), YH = (h: number) => H - 18 - h / maxH * (H - 30), YT = (t: number) => H - 18 - t / maxT * (H - 30);
   g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1;

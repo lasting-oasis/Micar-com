@@ -103,8 +103,8 @@ try {
   await p.waitForFunction(c => window.__micar.money() < c, cash0);
   const cash1 = await M(() => window.__micar.money());
   ok(cash1 < cash0, `buying the nitrous kit took money ($${cash0} -> $${cash1})`);
-  await nitrous.getByText('4.0 s', { exact: true }).waitFor();
-  ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows 4.0 s');
+  await nitrous.getByText(/^\+\d+ hp$/).waitFor();
+  ok(await nitrous.locator('i.bg-market').count() > 0, 'the equipped kit fills the nitrous bar and shows its power');
   // a paint bought here is on the car outside too
   const mine = await M(() => window.__micar.cars()[0]), paint = () => M(id => window.__micar.paint(id), mine), paint0 = await paint();
   await p.keyboard.press('Escape'); await option('Nitrous').waitFor(); await p.keyboard.press('Escape');
@@ -244,10 +244,10 @@ try {
     await counter.waitFor({ timeout: 120000 });
     await t.waitForFunction(() => window.__micar.money() === 1000000, null, { timeout: 30000 });
     ok(true, '"Swap car" is back at the counter, the money full again');
-    // the road is given a car with its model year: a new Mustang is the researched one, which turns 7,500 (one before 2024 has the listed figures, and 6,200)
+    // the road is given a car with its model year: a new Mustang is the researched one, whose published 7,150 rev/min of peak power puts its red line at 7,508
     ok(await T(() => window.__micar.testCar('Ford', 'Mustang')), 'took a Mustang of this year');
     await t.waitForFunction(() => window.__micar.pose().driving === true, null, { timeout: 120000 });
-    ok(await T(() => window.__micar.pose().redline) === 7500, `it drives as the car of its year (redline ${await T(() => window.__micar.pose().redline)})`);
+    ok(await T(() => window.__micar.pose().redline) === 7508, `it drives as the car of its year (redline ${await T(() => window.__micar.pose().redline)})`);
   }
 
   // 10. the phone's stick controls: a guest on a phone-sized touch screen rents a car and drives it with the sticks
