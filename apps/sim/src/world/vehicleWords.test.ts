@@ -16,7 +16,7 @@ describe('what a panel says of a car, in words', () => {
     expect(sourceLine(resolveVehicle(sedan), 'en')).toBe('');
     for (const lang of ['en', 'es'] as const) for (const bodyStyle of STYLES) for (const make of ['Zork', 'Tezla']) expect(panelLine(panelSpecOf({ ...sedan, make, bodyStyle }), lang)).not.toMatch(/style\.|spec\.|\{/);
   });
-  it('for an electric one: a typical electric one', () => { const car = { make: 'Audy', model: 'e-trom GT', year: 2024, bodyStyle: 'sedan' }; expect(panelSpecOf(car)).toMatchObject({ kind: 'style', power: 'electric' }); expect(panelLine(panelSpecOf(car), 'en')).toBe('Typical electric sedan · about 262 hp · 0–60 mph 6.6 s'); expect(panelLine(panelSpecOf(car), 'es')).toBe('Tipo sedán eléctrico · unos 262 hp · 0–60 mph 6.6 s'); });
+  it('for an electric one: a typical electric one', () => { const car = { make: 'Audy', model: 'e-trom GT', year: 2024, bodyStyle: 'sedan' }; expect(panelSpecOf(car)).toMatchObject({ kind: 'style', power: 'electric' }); expect(panelLine(panelSpecOf(car), 'en')).toBe('Typical electric sedan · about 261 hp · 0–60 mph 6.6 s'); expect(panelLine(panelSpecOf(car), 'es')).toBe('Tipo sedán eléctrico · unos 261 hp · 0–60 mph 6.6 s'); });
   it('for a car with figures, and for a rental: its own, and nothing to explain', () => {
     const civic = panelSpecOf({ make: 'Honda', model: 'Civic', bodyStyle: 'sedan' }); expect(panelLine(civic, 'en')).toMatch(/^2\.0L I4 · 158 hp · 0–60 mph \d\.\d s$/); expect(panelNote(civic, 'en')).toBe('');
     const ronin = panelSpecOf({ make: 'Ronin', model: 'GT', rental: true }); expect(panelLine(ronin, 'es')).toBe('3.0L V6 · 221 hp · 0–60 mph 6.1 s'); expect(panelNote(ronin, 'es')).toBe('');

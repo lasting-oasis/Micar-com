@@ -34,14 +34,14 @@ export const FLEET_VERSION = 1;
 export const STYLE_VERSION = 1;
 
 type Road = Pick<Got, 'hp' | 't60' | 'topMph'>;
-/** What each body style's car does on the road (vehicle.test.ts drives them): a panel must not wait for a drive. */
+/** What each body style's car does on the road (vehicle.test.ts drives them): a panel must not wait for a drive. Thousandths of a second: rounded twice, a tenth on the panel would now and then be another than in the Garage. */
 const ROAD: Record<BodyStyle, Road> = {
-  hatchback: { hp: 157, t60: 8.03, topMph: 131 }, coupe: { hp: 221, t60: 6.05, topMph: 144 }, sedan: { hp: 264, t60: 5.83, topMph: 149 }, sports: { hp: 255, t60: 5.74, topMph: 151 },
-  truck: { hp: 301, t60: 7.05, topMph: 128 }, suv: { hp: 256, t60: 7.2, topMph: 128 }, van: { hp: 264, t60: 8.8, topMph: 134 },
+  hatchback: { hp: 157, t60: 8.034, topMph: 131 }, coupe: { hp: 221, t60: 6.049, topMph: 144 }, sedan: { hp: 264, t60: 5.829, topMph: 149 }, sports: { hp: 255, t60: 5.736, topMph: 151 },
+  truck: { hp: 301, t60: 7.051, topMph: 128 }, suv: { hp: 256, t60: 7.203, topMph: 128 }, van: { hp: 264, t60: 8.797, topMph: 134 },
 };
 const ROAD_ELECTRIC: Record<BodyStyle, Road> = {
-  hatchback: { hp: 154, t60: 7.73, topMph: 105 }, coupe: { hp: 221, t60: 7.31, topMph: 135 }, sedan: { hp: 262, t60: 6.56, topMph: 125 }, sports: { hp: 255, t60: 6.7, topMph: 145 },
-  truck: { hp: 302, t60: 7.89, topMph: 110 }, suv: { hp: 255, t60: 8.4, topMph: 115 }, van: { hp: 262, t60: 7.98, topMph: 100 },
+  hatchback: { hp: 154, t60: 7.728, topMph: 105 }, coupe: { hp: 221, t60: 7.31, topMph: 135 }, sedan: { hp: 261, t60: 6.562, topMph: 125 }, sports: { hp: 255, t60: 6.697, topMph: 145 },
+  truck: { hp: 302, t60: 7.885, topMph: 110 }, suv: { hp: 255, t60: 8.395, topMph: 115 }, van: { hp: 261, t60: 7.975, topMph: 100 },
 };
 /** What an ordinary electric car of each body style is held to (mph). */
 export const ELECTRIC_TOP: Record<BodyStyle, number> = { sedan: 125, coupe: 135, sports: 145, hatchback: 105, suv: 115, van: 100, truck: 110 };

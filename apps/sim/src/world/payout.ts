@@ -16,11 +16,12 @@ export type FinishMsg = { eventId: string; pos: number; time: number | null; sco
 export type EventEntry = { eventId: string; startedAt: number; carId?: string; car?: string; key?: string; style?: number; until?: number };
 export type Reward = { cash: number; octane: number; rep: number; stamps: string[] };
 
-/** Faster than any car goes round an event of this type, on average, m/s: with every part there is the quickest one averages under 46. */
+/** Faster than any car goes round an event of this type, on average, m/s: with every part there is the quickest one averages under 47. */
 export const VMAX: Readonly<Record<Exclude<EventType, 'drag'>, number>> = { sprint: 65, circuit: 65, streetx: 65, drift: 65 };
-/** Harder than any car pulls from a standstill to the end of a drag, on average, m/s²: with every part there is the quickest one pulls 13.8 over the quarter mile (7.62 s) and 12.1 over
- *  the half mile (11.55 s). The lab drives them all, and says when a car comes near (lab/suites/endings.ts). */
-export const DRAG_PULL = 16;
+/** Harder than any car can pull from a standstill to the end of a drag, on average, m/s²: with every part there is, the best gear always in, boost and nitrous full all the way and the tyres at
+ *  the edge of their grip the whole time, the quickest one would still pull no more than 17.6 over the quarter mile (6.77 s) and 14.4 over the half mile (10.59 s). The best drives that a search
+ *  has found take 7.16 and 11.2 s. The lab drives every car, and says when one comes near (lab/suites/endings.ts). */
+export const DRAG_PULL = 18;
 /** The countdown before the green light (EventRunner counts 3.6 → 0.6, so 3.0 s of wall clock): on the server's clock, but not in the run's time. */
 export const COUNTDOWN_S = 3.0;
 /** Paid events are at least this far apart per socket (a finish sooner pays nothing). */
