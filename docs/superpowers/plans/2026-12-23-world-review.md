@@ -120,16 +120,17 @@ The branch also holds repairs of the dealer game that came with `main` (pull req
 
 ## What comes next
 
-Each of these is a piece of work of its own. Tasks 8, 9 and 11 wait for the owner: for leave to open the sites, for a go, and for a load test on the paid server.
+Each of these is a piece of work of its own. Tasks 8, 9 and 12 wait for the owner: for leave to open the sites, for a go, and for a load test on the paid server.
 
 ### Task 8: The five cars' sources
 
 **Files:** `src/world/vehicleRecords.ts` (`read`)
 
-The five records name a page for 134 of their 161 figures. The other 27 are what cars of that class have, or worked out from the rest, and say so. Nobody has opened a page: the session that wrote them could not reach the sites (makers, agencies, a magazine's tests, forums, price lists) and read the figures in the excerpts a web search shows.
+The five records name a source for 143 of their 171 figures. The other 28 are what cars of that class have, or worked out from the rest, and say so. One source has been opened, the EPA's list of the cars tested for fuel economy in 2024, and has 24 of them. The other 119 were read in the excerpts a web search shows: the session that wrote them could not reach the sites (makers, the agency's filings, a magazine's tests, forums, price lists).
 
-- [ ] Open each page the record names; correct the figure where the page says something else, and raise that record's `version` with it
-- [ ] Put the figure's name into `read`: the Garage counts it ("0 of 30 checked" for the Mustang now). Three tests hold the lists empty until then and are changed with the first figure: `vehicleRecords.test.ts`, `vehicle.test.ts`, `vehicleWords.test.ts`
+- [x] The EPA's list opened, 24 figures found in it, and the drag of the five put right against its coast-downs: `520319d`
+- [ ] Open each other page the record names; correct the figure where the page says something else, and raise that record's `version` with it
+- [ ] Put the day into the source's `opened` and the figure's name into `read`: the Garage counts it ("4 of 31 checked at the source so far" for the Mustang now), and `vehicleRecords.test.ts` holds the two together
 - [ ] `pnpm --filter @micar/sim vehicles`, then `pnpm --filter @micar/sim lab records`: the quarter mile must stay within 4%
 
 ### Task 9: The new physics core
@@ -145,7 +146,16 @@ Where a researched car's test has a stop or a skidpad, today's car meets it, bec
 - [ ] One set of records for the five cars that both have researched: they agree on most figures, and each says of the rest where it was read
 - [ ] Measured braking and skidpad figures for cars that nobody has fitted (MW-19's own check)
 
-### Task 10: People, phones and ears
+### Task 10: Figures of their own for the cars that have none
+
+298 cars with an engine drive as the typical car of their body. The EPA's yearly lists of tested cars (https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy, free to use) have 240 of them under their own names in the years 2010 to 2026, each with its power, engine, gears, axle, weight class and what holds it back as it coasts. Most of the other 58 stand there under another name ("E 350" for an E-Class) or are older.
+
+- [ ] A script that reads the lists into one row for each model and year, with the test vehicle's number beside it
+- [ ] The 36 cars of the table built from the same lists and held against their listed 0-60 and top speed, before any other car is changed: that is the check that this makes a car more like itself
+- [ ] The 240 built the same way, the panel saying where their figures come from; grip and brakes stay those of their class, which no list has
+- [ ] `lab cars`, `lab rivals --full`, and the prizes and stages looked at again: many of these cars will be quicker or slower than today
+
+### Task 11: People, phones and ears
 
 - [ ] A phone of each kind: `__micar.time()`, `__micar.loads()` and `__micar.held()` after two circuits (the phone on a cable, read with the browser's tools on a computer); ten minutes with sound
 - [ ] Blind listening on headphones and on a phone's speaker: which side a rival passes on, when the front lets go (MW-21). `PART=mix CAR=tsubasa` of `e2e/sound.smoke.mjs` leaves such a drive in `e2e/out/`
@@ -153,7 +163,7 @@ Where a researched car's test has a stop or a skidpad, today's car meets it, bec
 - [ ] How often players win, by stage. What sets it: `skillOf` in `strip/racer.ts`, and `driftAim` in `strip/drift.ts` for the drifts. The save counts wins and not the races that were lost, so these have to be counted first
 - [ ] A native speaker reads the Spanish
 
-### Task 11: More people in a race
+### Task 12: More people in a race
 
 - [ ] The paid server's load test with rooms of 16, when the owner asks for it: `RACE_ROOM_MAX=16` is set for the test only and taken out straight after (`e2e/load.ts`; the command is in `docs/superpowers/plans/2026-11-13-trial-lane-a-foundation.md`, "Finishing Part 1", step 4)
 - [ ] When it has passed, the owner sets `RACE_ROOM_MAX=16` for good (`docs/superpowers/specs/2026-11-14-big-races-design.md`, "Owner steps")

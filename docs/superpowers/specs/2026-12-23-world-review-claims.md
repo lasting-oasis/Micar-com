@@ -146,6 +146,7 @@ Beside `2026-12-23-world-review-design.md`. The claims of the two studies about 
 | Among the cars that share a fallback, sound can pick an engine by year. | true | drivingSoundFacts.ts:17. Cars of the table ignore the year: 11 of the 23 of them with a year entry name another engine for 2024. |
 | Drivetrain, garage and sound each work out the car on their own. | true | specFor (data.ts:233), getCarSpec (carSpecs.ts:80) and drivingSoundFacts (drivingSoundFacts.ts:11). A Golf GTI reads 110 hp in the HUD, drives as a 1,180 kg generic hatchback and sounds like a 2.0 turbo. |
 | Verified records can be built from the cars researched earlier in `packages/engine/data/research`. (ours) | in part | The five we chose (Golf GTI, Mustang GT, RAV4, Tacoma, Model 3) fit cars in the game, but all of their 109 fields say 'page not opened', and none gives a wheelbase, ratios, tyre size, weight split, drag or quarter mile. |
+| The five researched cars are held back by the air and their tyres as the real ones are. (ours) | in part | Against the coast-downs in the EPA's list of the cars tested for fuel economy in 2024, at 70 mph: 11 to 21% too hard as long as a stock car carried half of the aero slider's drag (physics.ts: 1 + .35 of it), from 1% too little to 9% too much since that comes off. At 30 mph still 10 to 38% too hard, because the rolling of the tyres is a fixed 1.3% of the weight. |
 
 ## MW-16
 
