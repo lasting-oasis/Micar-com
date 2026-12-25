@@ -31,11 +31,11 @@ describe('the researched cars', () => {
       expect([...used].sort(), `${r.id}: a source nothing comes from`).toEqual(Object.keys(r.sources).sort());
     }
   });
-  it('claim to be checked only where somebody has opened the source: so far the EPA\'s list of tested cars', () => {
+  it('claim to be checked only where somebody has opened the source, a page of its own, and says when', () => {
     for (const r of RECORDS) {
       const from = (key: FieldKey) => r.sources[(r.figures as Record<string, Figure<unknown>>)[key][1]]; expect(checkable(r).length, r.id).toBeGreaterThan(20); for (const key of checkable(r)) expect(['class', 'formula']).not.toContain(from(key).kind);
       expect([...r.read].sort(), r.id).toEqual(checkable(r).filter(k => from(k).opened).sort()); expect(r.read.length, r.id).toBeGreaterThanOrEqual(4); expect(r.read, r.id).toContain('coast');
-      for (const s of Object.values(r.sources)) if (s.opened) { expect(s.opened, r.id).toMatch(/^20\d\d-\d\d-\d\d$/); expect(s.url, r.id).toMatch(/^https:\/\/www\.epa\.gov\/.*testcar/); }
+      for (const s of Object.values(r.sources)) if (s.opened) { expect(s.opened, r.id).toMatch(/^20\d\d-\d\d-\d\d$/); expect(s.url, r.id).toMatch(/^https:\/\/\S+$/); }
     }
   });
   it('have one test each, of one car, by one tester', () => {

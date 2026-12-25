@@ -4,6 +4,7 @@ import { chassisOf, specCacheSize, specFor, type BodyStyle } from './data';
 import { STEP } from './driver';
 import { FIT_VERSION, MOST_LAUNCH, MOST_STOP, NEAR_PAD, POWER_BAND, engineFamily, fitCar, fitRecord, madeFrom, nearSixty, nearStop, recordFrom, rowOf, skidpad, stopFt, type RecordRow, type VehicleRow } from './fit';
 import { baselines, stock } from './lab/cars';
+import { coastDowns, heldBack } from './lab/coastDowns';
 import { NO_INPUT, makeVehicle, stepVehicle, type Params, type VehicleSpec } from './physics';
 import { MPH, predict } from './predict';
 import { RECORDS, recordSpec, type VehicleRecord } from './vehicleRecords';
@@ -20,6 +21,15 @@ describe('a real car on the road', () => {
       expect(Math.abs(p.t60! - real.zeroToSixty), `${name} 0-60`).toBeLessThanOrEqual(nearSixty(real.zeroToSixty)); expect(Math.abs(p.topMs / MPH - real.topSpeedMph), `${name} top speed`).toBeLessThanOrEqual(1);
       expect(p.hp / real.hp, `${name} power`).toBeGreaterThan(POWER_BAND[0] - .01); expect(p.hp / real.hp, `${name} power`).toBeLessThan(POWER_BAND[1] + .01);
     }
+  });
+  it('is held back at 70 mph as the middle one of the cars like it in the EPA\'s lists, and near that at speeds nothing was fitted to', () => {
+    expect([...coastDowns().keys()].sort()).toEqual(ROWS.map(r => r.name).sort()); const less: string[] = [], off: Record<number, number> = { 50: 0, 100: 0 };
+    for (const { name, make, model, style } of ROWS) {
+      const real = getCarSpec({ make, model }), P = stock(specFor({ make, model, bodyStyle: style })), at = (mph: number): number => (P.cdA * (mph * MPH) ** 2 + P.roll) / 4.4482216;
+      expect(coastDowns().get(name)!.length, `${name}: tested cars`).toBeGreaterThanOrEqual(2); expect(Math.abs(heldBack(name, 70) - real.heldAt70!), `${name}: carSpecs.ts against coastDowns.tsv`).toBeLessThanOrEqual(.51);
+      if (at(70) < real.heldAt70! * .99) less.push(name); else expect(at(70) / real.heldAt70! - 1, name).toBeLessThan(.01); for (const mph of [50, 100]) off[mph] += Math.abs(at(mph) / heldBack(name, mph) - 1) / ROWS.length;
+    }
+    expect(less).toEqual(['BMW Z4']); expect(off[50]).toBeLessThan(.07); expect(off[100]).toBeLessThan(.07); // the Z4's power would not reach its listed 155 mph against all of it
   });
   it('has the power it is listed with, exactly, when its launch is what was missing', () => { const f = fitCar(chassisOf('sports'), getCarSpec({ make: 'Ford', model: 'Mustang' })); expect(f.power).toBe(1); expect(f.launch).toBeGreaterThan(1.2); expect(f.launch).toBeLessThan(MOST_LAUNCH); expect(f.got.hp).toBe(460); });
   it('changes when its figures do: 15 hp more is a faster quarter mile, 0.2 s less another launch, and what does not fit is said', () => {
@@ -74,7 +84,7 @@ describe('the table of fitted cars', () => {
   });
   it('notices any change to what a row is made from', () => {
     const base = chassisOf('sedan'), real = getCarSpec({ make: 'Toyota', model: 'Camry' }), was = madeFrom(base, real); expect(madeFrom({ ...base, name: 'x' }, { ...real })).toBe(was);
-    for (const now of [madeFrom({ ...base, h: base.h + .01 }, real), madeFrom(base, { ...real, hp: real.hp + 1 }), madeFrom(base, { ...real, engine: '2.5L I4 Hybrid' }), madeFrom(base, { ...real, drive: 'AWD' })]) expect(now).not.toBe(was);
+    for (const now of [madeFrom({ ...base, h: base.h + .01 }, real), madeFrom(base, { ...real, hp: real.hp + 1 }), madeFrom(base, { ...real, engine: '2.5L I4 Hybrid' }), madeFrom(base, { ...real, drive: 'AWD' }), madeFrom(base, { ...real, heldAt70: real.heldAt70! + 1 })]) expect(now).not.toBe(was);
     const gti = RECORDS[0], f = gti.figures, print = recordFrom(gti); expect(recordFrom({ ...gti })).toBe(print);
     for (const now of [{ ...gti, figures: { ...f, curbLb: [f.curbLb[0] + 1, 'sheet'] } }, { ...gti, figures: { ...f, sixty: [6, 'test'] } }, { ...gti, figures: { ...f, tyreFront: ['225/40R18', 'sheet'] } }] as VehicleRecord[]) expect(recordFrom(now)).not.toBe(print);
   });

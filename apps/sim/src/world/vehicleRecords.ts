@@ -1,7 +1,7 @@
 /* Five real cars, looked up figure by figure: what each one is, where every figure was seen, and how it becomes a car on the road.
    Most figures were read in the excerpts a web search shows, and nobody has opened the pages behind them yet. A figure is marked by the
    best of what was seen: a maker's sheet on the maker's own pages is the manufacturer's, the same sheet copied to a forum is not. What no
-   page gave is a class value and says so. One source has been opened, the EPA's list of the cars tested for fuel economy: `read` names what
+   page gave is a class value and says so. One source has been opened, the EPA's list of tested cars for the model year 2024: `read` names what
    stands there. It also gave two figures that nothing is fitted to: what holds a car back as it coasts, and how fast its engine turns in top gear.
    A record has everything a car needs (body, gears, tyres, engine or motor, limiter, the engine a listener hears) and one published
    test. fit.ts meets that test's 0-60, stop and skidpad; its quarter mile is left alone, so that it can prove the rest.
@@ -45,8 +45,8 @@ const CLASS: Source = { kind: 'class', who: 'no page gives it: what cars of its 
 const EDMUNDS = 'Edmunds, its own test';
 /** The EPA's list of tested cars, by the car's own number in it: what its maker told the agency of it, and what holding it back took in the test. */
 const LIST = { url: 'https://www.epa.gov/system/files/documents/2025-05/24-testcar-2025-05.xlsx', opened: '2026-12-25' };
-const told = (car: string): Source => ({ kind: 'maker', who: `the maker, in the US EPA's list of the cars tested for fuel economy in 2024, test vehicle ${car}`, ...LIST });
-const found = (car: string): Source => ({ kind: 'agency', who: `US EPA, its list of the cars tested for fuel economy in 2024, test vehicle ${car}`, ...LIST });
+const told = (car: string): Source => ({ kind: 'maker', who: `the maker, in the US EPA's list of tested cars for the model year 2024, test vehicle ${car}`, ...LIST });
+const found = (car: string): Source => ({ kind: 'agency', who: `US EPA, its list of tested cars for the model year 2024, test vehicle ${car}`, ...LIST });
 
 export const RECORDS: readonly VehicleRecord[] = [
   { id: 'vw-golf-gti-2024', version: 1, make: 'Volkswagen', model: 'Golf GTI', years: [2024, 2024], style: 'hatchback', car: '2024 Golf GTI 380, 6-speed manual, US', power: 'combustion', read: ['displacementL', 'cylinders', 'hp', 'drive', 'coast', 'topRevs'],
@@ -83,8 +83,8 @@ export const RECORDS: readonly VehicleRecord[] = [
       wheelbaseIn: [107, 'sheet25'], trackFrontIn: [62.4, 'europe', '62.0 on the US sheets of 2024 and 2025, whose base car has narrower wheels'], trackRearIn: [64.65, 'europe', '64.7 on the US sheet of 2025, 64.9 on that of 2026'], lengthIn: [189.4, 'sheet25'], widthIn: [75.4, 'sheet25'], heightIn: [55, 'sheet25'],
       curbLb: [3866, 'test', 'as weighed, with the package; the maker gives 3,827 without it'], frontShare: [.54, 'class'], cgM: [.5, 'class'], cd: [.35, 'class'], areaM2: [2.25, 'class', AREA], tyreFront: ['255/40R19', 'guide'], tyreRear: ['275/40R19', 'guide'], tyres: ['summer', 'guide'],
       drive: ['RWD', 'list'], gears: [[3.237, 2.104, 1.422, 1, .814, .622], 'europe'], finals: [[3.73], 'sheet26', 'the package\'s axle; 3.55 without it'], reverse: [3.32, 'sheet26'], limitMph: [155, 'biscuit', '"governed"; no page of the maker says so for the US car'],
-      displacementL: [5, 'list'], cylinders: [8, 'list'], layout: ['V', 'release'], induction: ['na', 'release'], hp: [480, 'crate', 'the EPA\'s list still has the 450 of the year before'], hpRpm: [7150, 'crate'], lbft: [415, 'crate'], lbftFrom: [4900, 'crate'], lbftTo: [4900, 'crate', 'a peak, not a plateau'], redline: [7500, 'motor1'],
-      sixty: [4.8, 'test', 'the slowest of the published ones: others print 4.2 and 4.3'], quarter: [12.7, 'test'], trapMph: [111.6, 'test'], stop: [[60, 103], 'test'], skidpadG: [.97, 'test'], coast: [[36.15, .2252, .01911], 'epa', 'a GT without the package'], topRevs: [29.7, 'sum', 'the EPA\'s list has 28.3 for the axle without the package, 3.55'],
+      displacementL: [5, 'list'], cylinders: [8, 'list'], layout: ['V', 'release'], induction: ['na', 'release'], hp: [480, 'crate', 'the EPA\'s lists have 450 for it since 2024, and 460 for the generation before'], hpRpm: [7150, 'crate'], lbft: [415, 'crate'], lbftFrom: [4900, 'crate'], lbftTo: [4900, 'crate', 'a peak, not a plateau'], redline: [7500, 'motor1'],
+      sixty: [4.8, 'test', 'the slowest of the published ones: others print 4.2 and 4.3'], quarter: [12.7, 'test'], trapMph: [111.6, 'test'], stop: [[60, 103], 'test'], skidpadG: [.97, 'test'], coast: [[36.15, .2252, .01911], 'epa', 'a GT without the package'], topRevs: [29.7, 'sum', 'from the 28.3 the EPA\'s list has with the 3.55 axle, on the same tyres; its own manual with this axle, 3.73, has 29.5'],
     } },
   { id: 'toyota-rav4-xle-awd-2024', version: 1, make: 'Toyota', model: 'RAV4', years: [2019, 2025], style: 'suv', car: '2024 RAV4 XLE AWD, 8-speed automatic, US', power: 'combustion', read: ['displacementL', 'cylinders', 'hp', 'coast', 'topRevs'],
     sources: {

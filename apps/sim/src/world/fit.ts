@@ -1,5 +1,6 @@
 /* How the published figures of a real car become a car on the road. Its weight, driven wheels and power are taken as they are listed; its
-   torque curve from the kind of engine it has; its gearing and its limiter from its top speed. That leaves the launch: the listed 0-60 is
+   torque curve from the kind of engine it has; its gearing and its limiter from its top speed; its drag from what holds cars like it back at
+   70 mph in the EPA's coast-downs. That leaves the launch: the listed 0-60 is
    met with the grip its tyres have for pulling, and only when that is not enough, or the car is too quick without any, with a little more
    or less power, inside a band. What still cannot be met is said (`misses`), never hidden in some other figure.
    A car somebody has researched (vehicleRecords.ts) brings its own gears and torque, so only its tyres are fitted: to the skidpad, the
@@ -12,7 +13,7 @@ import { FT, MPH, peaks, predict, timeTo, topSpeed, type Prediction } from './pr
 import { SCHEMA, recordSpec, type RecordFit, type VehicleRecord } from './vehicleRecords';
 
 /** Raise it when the rules below change: every row is then out of date. */
-export const FIT_VERSION = 2;
+export const FIT_VERSION = 3;
 /** The most a launch may ask of the tyres, and how far from the listed power a car may go. */
 export const MOST_LAUNCH = 1.6, POWER_BAND: readonly [number, number] = [.85, 1.2];
 export { MOST_STOP };
@@ -39,6 +40,9 @@ const round = (v: number, places: number): number => Math.round(v * 10 ** places
 /** The least x from lo to hi at which `ok` holds (it holds from some x on), to about a thousandth; hi if that is where it starts. */
 function least(lo: number, hi: number, ok: (x: number) => boolean): number { for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m; } return hi; }
 
+/** The drag with which a stock car is held back at 70 mph by this many pounds, what the game takes for its tyres among them. */
+function dragOf(s: VehicleSpec, lbf: number): number { const P = stock({ ...s, cd: 1 }), v = 70 * MPH; return round((lbf * 4.4482216 - P.roll) / (P.cdA * v * v), 3); }
+
 /** What the car does on the road, beside its listing. */
 export type Got = { hp: number; t60: number; quarter: number; trapMph: number; topMph: number };
 const gotOf = (R: Prediction): Got => ({ hp: Math.round(R.hp), t60: round(R.t60 ?? 99, 2), quarter: round(R.slip?.quarter ?? 99, 2), trapMph: round(R.slip?.trapMph ?? 0, 1), topMph: round(R.topMs / MPH, 1) });
@@ -56,11 +60,11 @@ export function fitCar(base: VehicleSpec, real: CarSpec): Fitted {
   const fam = engineFamily(real.engine), curve = CURVES[fam === 'electric' ? 'turbo' : fam], redline = REDLINE[fam] ?? base.redline, vmax = round(real.topSpeedMph * MPH, 3), goal = real.zeroToSixty;
   const shape: VehicleSpec = { ...base, mass: round(real.weightLb * .4536, 1), drive: real.drive === '4WD' ? 'AWD' : real.drive, redline, vmax, tq: curve.map(([r, f]) => [Math.round(r * redline), f]) };
   const reach = redline * .97 * 2 * Math.PI / 60 / (base.gears[base.gears.length - 1] * base.fin) * base.r; if (reach < vmax) shape.fin = round(base.fin * reach / vmax, 3); // its last gear has to reach its top speed
-  const peak = real.hp / peaks(stock(shape)).hp; let cd = base.cd;
+  const peak = real.hp / peaks(stock(shape)).hp, most = real.heldAt70 ? dragOf(shape, real.heldAt70) : base.cd; let cd = most;
   const car = (launch: number, power: number): VehicleSpec => ({ ...shape, cd, launch: round(launch, 3), tq: shape.tq.map(([r, f]) => [r, round(f * peak * power, 1)]) });
   let [launch, power] = meet(car, goal);
   const fast = (): boolean => topSpeed({ ...stock(car(launch, power)), vmax: Infinity }) >= vmax;
-  if (!fast()) { const most = base.cd; cd = most * .6; if (fast()) { cd = round(most * .6 + most * .4 * (1 - least(0, 1, x => { cd = most * (1 - .4 * x); return fast(); })), 3); } else cd = round(cd, 3); [launch, power] = meet(car, goal); } // less drag than its body style's, when its own power could not reach the listed top speed
+  if (!fast()) { cd = most * .6; if (fast()) { cd = round(most * .6 + most * .4 * (1 - least(0, 1, x => { cd = most * (1 - .4 * x); return fast(); })), 3); } else cd = round(cd, 3); [launch, power] = meet(car, goal); } // less than that, when its own power could not reach the listed top speed
   const spec = car(launch, power), R = predict(stock(spec)), t60 = R.t60 ?? 99, topMph = R.topMs / MPH, misses: Fitted['misses'] = [];
   if (Math.abs(t60 - goal) > nearSixty(goal)) misses.push('0-60'); if (Math.abs(topMph - real.topSpeedMph) > 1) misses.push('top speed');
   return { spec, launch: spec.launch!, power: round(power, 3), misses, got: gotOf(R) };
@@ -91,7 +95,7 @@ export function fitRecord(rec: VehicleRecord): RecordRow {
 /** One row of vehicles.json: what it was made from, what the fit changed of the body style's car, and what that does. */
 export type VehicleRow = { from: string; spec: Pick<VehicleSpec, 'mass' | 'drive' | 'redline' | 'fin' | 'cd' | 'tq' | 'vmax' | 'launch'> } & Omit<Fitted, 'spec'>;
 /** What a row depends on, in 14 characters: another chassis, another figure or another FIT_VERSION gives another. (The physics is not in it: the test that fits every row again finds that.) */
-export const madeFrom = (base: VehicleSpec, real: CarSpec): string => print([FIT_VERSION, { ...base, id: '', name: '' }, real.engine, real.hp, real.weightLb, real.zeroToSixty, real.topSpeedMph, real.drive]);
+export const madeFrom = (base: VehicleSpec, real: CarSpec): string => print([FIT_VERSION, { ...base, id: '', name: '' }, real.engine, real.hp, real.weightLb, real.zeroToSixty, real.topSpeedMph, real.drive, real.heldAt70]);
 /** The same for a researched car: its figures as they drive, and its test. */
 export const recordFrom = (rec: VehicleRecord): string => { const f = rec.figures; return print([FIT_VERSION, SCHEMA, rec.version, recordSpec(rec), f.sixty[0], f.stop?.[0], f.skidpadG?.[0], f.testLb?.[0]]); };
 function print(of: unknown): string {
