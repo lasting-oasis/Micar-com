@@ -380,9 +380,11 @@ braking. An electric motor (no idle) is always engaged. Without `autoClutch`: `1
 
 **Torque converter** (`launch === 'converter'`, unlocked): no constraint. The turbine turns at `G * omegaDrive`
 (counted as stopped when it turns backward); speed ratio `sr = turbine / engineOmega`. Pump torque
-`= k * engineOmega * (engineOmega - turbine)`, with `k` the engine's full-throttle torque at `stallOmega` over
-`stallOmega^2`, so that a stalled converter holds a floored engine at `stallOmega`; it turns negative on the overrun,
-when the wheels drive the engine. Torque ratio falls linearly from `torqueRatio` at `sr = 0` to 1 at `couplingRatio`.
+`= k * engineOmega^2 * share(sr)`, with `k` the engine's full-throttle torque at `stallOmega` over `stallOmega^2`, so
+that a stalled converter holds a floored engine at `stallOmega`, and `share` the US EPA's measured curve (a GM 6T40:
+1 at stall, 1.09 at 0.7, 0.79 at 0.9, 0 at 1). On the overrun, when the wheels drive the engine, it is
+`k * engineOmega * (engineOmega - turbine)`, negative. The torque is taken at the speeds the substep ends on (linearly
+implicit), or a light spinning axle would be thrown past the engine and back, further each time. Torque ratio falls linearly from `torqueRatio` at `sr = 0` to 1 at `couplingRatio`.
 The pump torque comes off the engine; torque ratio times it goes to the wheels through `G` (with `eff`, or `1 / eff`
 on the overrun). The lock-up clutch (the clutch constraint, at `clutchCapacity`) closes from `lockGear` up once
 `sr > couplingRatio`, never with the turbine below 1.5 x idle, and opens again below 1.25 x idle or below `lockGear`:
@@ -627,8 +629,7 @@ resolver's own formulas. Rules:
   `frontShare = b / L` (a motor per axle), a 4WD's part-time (locked), and a car with a mid or rear engine, or of the
   sports, coupe, pickup or off-road class, or of eight cylinders or more, rear-on-demand; any other front-on-demand.
   Differentials on file; else a limited-slip rear for a sports car, and for a coupe of 0.115 hp per lb or more, when
-  the rear is driven; open for the rest. A pickup's or off-roader's automatic gets a truck converter (stall
-  2,000 rpm, torque ratio 2.0); every stall speed is held between 1.3 x idle and 0.6 x redline. Clutch capacity is
+  the rear is driven; open for the rest. Every converter's stall speed is held between 1.3 x idle and 0.6 x redline. Clutch capacity is
   1.6 x the built engine's peak torque (`enginePeaks`), for a clutch, a lock-up and a direct drive alike.
 - Setup (`applySetup`, from `build.setup`): bars, springs and dampers as multiples of the car's own; a ride-height drop
   `d` lowers the sprung centre of gravity by `d` and the whole car's by `(ms / m) d` (keeping `ms hs + mu hu = m h`),
@@ -641,7 +642,7 @@ The class tables are frozen, every row and every table: copy a row's figures int
 written as the deg/g the trade quotes; ride frequencies are Hz, engine speeds rad/s, governors m/s. A few typical
 figures a blank sheet needs live in resolve.ts until they move to classes.ts (rule 2): `CLASS_BLANK` (below),
 `TORQUE_BMEP`, `BOOSTED_ABOVE_HP_PER_LITRE` (100), `HP_PER_LITRE` (72, 110), `EV_SPEED_RANGE` (3),
-`TRUCK_CONVERTER` and `FRONTAL_AREA_SHARE` (0.84).
+`FRONTAL_AREA_SHARE` (0.84).
 
 **Class tables: starting values** (all `estimated`; tune for every car at once, never for one):
 
@@ -694,7 +695,7 @@ pickup's 3.73, not 3.55: with 3.55 and 0.40 m tyres it was the tallest-geared cl
 | --- | --- | --- | --- | --- | --- | --- |
 | manual | 0.92 | 0.30 | 0 | clutch | 6; 4.2; 0.67 to 0.80 | 0.95 |
 | dual-clutch | 0.92 | 0.08 | 0.9 | clutch | 7; 6.0; 0.67 to 0.80 | 0.90 |
-| automatic | 0.88 | 0.25 | 0.6 | converter (stall 2300 rpm, torque ratio 1.9, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
+| automatic | 0.88 | 0.25 | 0.6 | converter (stall 2900 rpm, torque ratio 1.82, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
 | cvt | 0.85 | 0 | 1 | converter (stall 2100 rpm, torque ratio 1.9, coupling 0.88, locks from the start of ratio change: `lockGear` 1); ratio rate 1.5 a second | the two ends; 6.5; highest 0.40 to 0.80 | 0.90 |
 | ecvt | 0.90 | 0 | 1 | direct; ratio rate 3.0 a second | the two ends; 6.5; highest 0.40 to 0.80 | 1 |
 | single-speed | 0.94 | 0 | 1 | direct | one gear of 1; the reduction in the final drive (9.0 when not on file) | 1 |
@@ -1051,7 +1052,7 @@ export function weakerBasis(a: Basis, b: Basis): Basis;
 export function derivedBasis(...inputs: Basis[]): Basis;
 export const CLASS_BLANK: Readonly<Record<BodyClass, ClassBlank>>, TORQUE_BMEP: Readonly<{ natural: number; turbo: number; supercharged: number; diesel: number }>,
   BOOSTED_ABOVE_HP_PER_LITRE: number, HP_PER_LITRE: Readonly<{ unboosted: number; boosted: number }>, EV_SPEED_RANGE: number,
-  TRUCK_CONVERTER: Readonly<{ stallOmega: number; torqueRatio: number }>, FRONTAL_AREA_SHARE: number;
+  FRONTAL_AREA_SHARE: number;
 
 // drivers.ts   (made once per run; control() allocates nothing)
 export type Driver = { control(s: VehicleState, c: Controls): void };

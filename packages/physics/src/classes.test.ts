@@ -13,7 +13,7 @@ import {
   CLUTCH_CAPACITY_RATIO, COMPRESSOR_EFFICIENCY, DIFF_DEFAULT, FMEP, HANDBRAKE_TORQUE, KNOCK_LIMIT_PR, LIMITER_RAISE_BAND,
   LOADED_RADIUS_RATIO, PITCH_GYRATION_PER_LENGTH, ROLL_GYRATION_PER_WIDTH, SINGLE_SPEED_FINAL_DRIVE, SUSPENSION_GRADE,
   SUSPENSION_GRADES, TRANSMISSION, TRANSMISSION_TYPES, TYRE_CATEGORIES, TYRE_CATEGORY, brakeFrontShare, defaultIdle,
-  defaultRedline, drivelineEfficiency, engineInertia, fmepFor, gearRatioAt, peakSpeedShares, tyreGripScaleRange,
+  CONVERTER_INERTIA, ENGINE_INERTIA, defaultRedline, drivelineEfficiency, engineInertia, fmepFor, gearRatioAt, peakSpeedShares, tyreGripScaleRange,
   tyreReferenceLoad, weightFrontShare, wheelInertia, wheelMass,
 } from './classes';
 
@@ -416,13 +416,13 @@ describe('transmissions and gearing', () => {
     expect(TRANSMISSION.cvt.cvtRatioRate).toBeGreaterThan(0);
     for (const t of stepped) expect(TRANSMISSION[t].cvtRatioRate).toBe(0);
   });
-  it('torque converters stall at 1,800 to 2,800 rpm and multiply torque 1.7 to 2.5 times; an automatic locks up from second, a CVT from the start', () => {
+  it('torque converters stall at 1,800 to 3,100 rpm (the four EPA tested: 2,800 to 3,100) and multiply torque 1.7 to 2.5 times; an automatic locks up from second, a CVT from the start', () => {
     for (const t of boxes) {
       const k = TRANSMISSION[t].converter;
       expect(k !== null).toBe(TRANSMISSION[t].launch === 'converter');
       if (k === null) continue;
       expect(rpm(k.stallOmega)).toBeGreaterThanOrEqual(1800);
-      expect(rpm(k.stallOmega)).toBeLessThanOrEqual(2800);
+      expect(rpm(k.stallOmega)).toBeLessThanOrEqual(3100);
       expect(k.torqueRatio).toBeGreaterThanOrEqual(1.7);
       expect(k.torqueRatio).toBeLessThanOrEqual(2.5);
       expect(k.couplingRatio).toBeGreaterThanOrEqual(0.8);
@@ -592,6 +592,13 @@ describe('engines', () => {
     expect(engineInertia(6.2, false)).toBeGreaterThanOrEqual(0.25);
     expect(engineInertia(6.2, false)).toBeLessThanOrEqual(0.45);
     expect(engineInertia(0, true)).toBeLessThan(engineInertia(1.0, false));
+  });
+  it('an engine turns its torque converter too: 0.2135 kg m^2 on a Charger\'s 353 N m, as EPA measured, in the place of a flywheel and clutch', () => {
+    const crank = engineInertia(3.6, false) - ENGINE_INERTIA.base;
+    expect(engineInertia(3.6, false, 353) - crank).toBeCloseTo(0.2135, 12);
+    // The other published figure, a Honda CR-V's converter by itself: 0.130 behind about 220 N m.
+    expect(CONVERTER_INERTIA * 220).toBeGreaterThan(0.12); expect(CONVERTER_INERTIA * 220).toBeLessThan(0.15);
+    expect(engineInertia(1.0, false, 90)).toBe(engineInertia(1.0, false)); expect(engineInertia(2.0, true, 400)).toBe(engineInertia(0, true));
   });
 });
 

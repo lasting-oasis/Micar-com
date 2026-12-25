@@ -438,6 +438,24 @@ describe('the torque converter between stall and lock-up', () => {
     expect(ratioAt(0.95).tr).toBeCloseTo(1, 9);
   });
 
+  it('holds the engine as the measured one does: as hard as at stall or a little harder to 0.8 of its speed, then lets go', () => {
+    // EPA's 6T40: K 204.07 at stall, 196.27 at half speed, 195.49 at 0.7; torque at one engine speed goes with 1 / K^2.
+    const stalled = ratioAt(0).pump;
+    expect(ratioAt(0.5).pump / stalled).toBeCloseTo((204.07 / 196.27) ** 2, 2);
+    expect(ratioAt(0.7).pump / stalled).toBeCloseTo((204.07 / 195.49) ** 2, 2);
+    expect(ratioAt(0.97).pump / stalled).toBeLessThan(0.4);
+  });
+
+  it('never throws a light spinning axle past the engine: floored on ice in a low gear, neither runs away', () => {
+    const s = createState(car({ ...AUTOMATIC, gears: new Float64Array([5.6]), finalDrive: 4.2 }));
+    s.engineOmega = 300;
+    for (let k = 0; k < 4000; k++) {
+      once(s, ctl(), 1, k % 400 < 300 ? 1 : 0);
+      expect(s.engineOmega, `step ${k}`).toBeLessThan(1000);
+      expect(Math.abs(s.wheelOmega[2]) * 5.6 * 4.2, `step ${k}`).toBeLessThan(1200);
+    }
+  });
+
   it('never gives out more power than it takes: torque ratio x speed ratio stays at or under 1 from stall to coupling', () => {
     for (let sr = 0.05; sr < 0.99; sr += 0.05) {
       const { tr, pump } = ratioAt(sr);

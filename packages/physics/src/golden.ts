@@ -114,11 +114,12 @@ export function goldenRun(name: string): number {
  * through a filter, which the hash now folds in, so an automatic no longer hunts when the pedal dips; and set again when
  * ABS began settling wheels under the peak and automatics and CVTs took 2 points more loss (classes.ts); and set again when
  * ABS began holding the gripping side back on split grip and opening a centre coupling (brakes.ts), and the state took on
- * the ride, heat, wear and tow.)
+ * the ride, heat, wear and tow; and set again when torque converters took the grip, stall, multiplication and inertia
+ * the US EPA measured (driveline.ts PUMP_SHARE, classes.ts).)
  */
 export const GOLDEN: Readonly<Record<string, number>> = {
-  sedan: 111126331,
+  sedan: 3131537636,
   sports: 2787997663,
   coupe: 3083164110,
-  pickup: 2391599339,
+  pickup: 3496140221,
 };

@@ -351,12 +351,16 @@ export const TRANSMISSION: Readonly<Record<TransmissionType, TransmissionRow>> =
   manual: { efficiency: 0.92, shiftTime: 0.30, shiftTorqueHold: 0, launch: 'clutch', converter: null, cvtRatioRate: 0, gearCount: 6, spread: 4.2, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.95 },
   // Two clutches hand drive over in about 80 ms with almost no gap.
   'dual-clutch': { efficiency: 0.92, shiftTime: 0.08, shiftTorqueHold: 0.9, launch: 'clutch', converter: null, cvtRatioRate: 0, gearCount: 7, spread: 6.0, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.90 },
-  // Planetary automatic behind a torque converter (stall 2,000 to 2,600 rpm, multiplication 1.7 to 2.2 in road cars).
+  // Planetary automatic behind a torque converter (multiplication 1.7 to 2.2 in road cars). Stall and
+  // multiplication from the EPA's tests of four automatics: K at stall (rpm / sqrt(N m)) 204 on a Malibu's 6T40, 185 on
+  // a Camry's UB80E, 157 on a Charger's 845RE, about 145 on a Silverado's 6L80 (off its map from half speed up), which
+  // with each one's engine flat out is a stall of 2,800 to 3,100 rpm; multiplication 1.81 (6T40) and 1.83 (845RE).
+  // Against it: the same Camry's own stall test, on the brake, stopped at 2,230 rpm, held down by its engine's computer.
   automatic: {
     // The whole driveline: the gearbox alone is 86 to 94% efficient (National Academies, Cost, Effectiveness and Deployment
     // of Fuel Economy Technologies, 2015, ch. 5), times about 0.97 for the final drive.
     efficiency: 0.88, shiftTime: 0.25, shiftTorqueHold: 0.6, launch: 'converter',
-    converter: { stallOmega: 2300 * RPM, torqueRatio: 1.9, couplingRatio: 0.88, lockGear: 2 },
+    converter: { stallOmega: 2900 * RPM, torqueRatio: 1.82, couplingRatio: 0.88, lockGear: 2 },
     cvtRatioRate: 0, gearCount: 8, spread: 7.0, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.80,
   },
   // Belt or chain CVT behind a converter that locks as soon as the ratio starts to move. The highest ratio of a real
@@ -573,9 +577,21 @@ export const KNOCK_LIMIT_PR = 2.6;
 /** Engine and flywheel inertia: base + perLitre x litres, kg m^2 (an electric motor's rotor: electric). */
 export const ENGINE_INERTIA = deepFreeze({ base: 0.08, perLitre: 0.04, electric: 0.05 });
 
-/** Inertia of the engine with its flywheel and clutch, or of an electric motor's rotor, kg m^2. */
-export function engineInertia(litres: number, electric: boolean): number {
-  return electric ? ENGINE_INERTIA.electric : ENGINE_INERTIA.base + ENGINE_INERTIA.perLitre * litres;
+/**
+ * What a torque converter, its oil and the gearbox behind it add to the engine, kg m^2 per N m of the engine's peak
+ * torque: 0.2135 measured on the 845RE automatic of a 3.6 litre Charger (353 N m; US EPA's 2014 FCA HFE 845RE test data
+ * package, 2019-04, file 4a, as driven from its input). A Honda CR-V's converter alone, published at 0.130 (pump 0.092,
+ * turbine 0.026, stator 0.012; Adibi Asl et al., 2014) behind about 220 N m, lies on the same line.
+ */
+export const CONVERTER_INERTIA = 0.2135 / 353;
+
+/**
+ * Inertia of the engine with its flywheel and clutch, or of an electric motor's rotor, kg m^2. An engine with a torque
+ * converter (give its peak torque, N m) has that in the flywheel and clutch's place, whichever is the heavier.
+ */
+export function engineInertia(litres: number, electric: boolean, converterFor = 0): number {
+  if (electric) return ENGINE_INERTIA.electric;
+  return Math.max(ENGINE_INERTIA.base, CONVERTER_INERTIA * converterFor) + ENGINE_INERTIA.perLitre * litres;
 }
 
 /* ------------------------------------------------------------------ differentials and all-wheel drive */

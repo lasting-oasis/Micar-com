@@ -84,12 +84,6 @@ export const HP_PER_LITRE = Object.freeze({ unboosted: 72, boosted: 110 });
 /** An electric motor's top speed over its base speed (where torque gives way to power): 2.2 (Bolt) to 3.2 (Leaf). */
 export const EV_SPEED_RANGE = 3;
 
-/**
- * A torque converter behind a pickup's or an off-roader's automatic: tighter than a car's (stall about 2,000 rpm, to
- * tow without heat), and multiplying more at stall, as heavy-duty converters do.
- */
-export const TRUCK_CONVERTER = Object.freeze({ stallOmega: 2000 * RPM, torqueRatio: 2.0 });
-
 /** Frontal area over body width times height: the body is not a rectangle (0.81 to 0.85 for cars and trucks). */
 export const FRONTAL_AREA_SHARE = 0.84;
 
@@ -686,7 +680,7 @@ export function resolveEngineSpec(sheet: PhysicsSheet, layout: SheetLayout, basi
     peakPower: power, peakPowerOmega: powerOmega,
     peakTorque: torque, peakTorqueOmegaLow: torqueLow, peakTorqueOmegaHigh: torqueHigh,
     redline, idle, boostPa,
-    inertia: engineInertia(litres, electric),
+    inertia: engineInertia(litres, electric, TRANSMISSION[layout.transmission].converter !== null ? torque : 0),
     curve,
   };
 }
@@ -894,13 +888,10 @@ export function resolveDriveline(sheet: PhysicsSheet, layout: SheetLayout, input
     }
   }
 
-  // The launch device: a truck's automatic gets a tighter converter that multiplies more.
+  // The launch device. A truck's converter is a car's: the one measured (classes.ts, a Silverado's) stalls where theirs do.
   let converter: DrivelineModel['converter'] = null;
   if (row.converter !== null) {
     converter = { stallOmega: row.converter.stallOmega, torqueRatio: row.converter.torqueRatio, couplingRatio: row.converter.couplingRatio, lockGear: row.converter.lockGear };
-    if (type === 'automatic' && (bc === 'pickup' || bc === 'offroad')) {
-      converter.stallOmega = TRUCK_CONVERTER.stallOmega; converter.torqueRatio = TRUCK_CONVERTER.torqueRatio;
-    }
     // A stall speed is matched to its engine: never near redline, never at idle.
     const hi = 0.6 * redline, lo = 1.3 * engine.idle;
     if (converter.stallOmega > hi) converter.stallOmega = hi;

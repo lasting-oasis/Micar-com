@@ -144,7 +144,19 @@ export function drivelineStep(s: VehicleState, c: Controls, gearWanted: number, 
       } else mode = FLUID;
       if (mode === FLUID) {
         pump = pumpTorque(e, cv, wE, turbine);
-        const turbineTorque = pump * torqueRatio(cv, wE, turbine);
+        const ratio = torqueRatio(cv, wE, turbine);
+        // Near the speed of its turbine a converter's grip changes too fast for a step taken from the speeds as they
+        // were: a light spinning axle would be thrown past the engine and back, further each time. So the torque is the
+        // one at the speeds the step ends on (linearly implicit): where they hold steady it is pumpTorque's own.
+        if (pumpSlope > 0) {
+          let free = T * invIe, give = invIe;
+          for (let i = 0; i < 4; i++) {
+            free += G * weight[i] * s.wheelFx[i] * radius[i] * invJ[i];
+            give += G * weight[i] * hold * G * weight[i] * eta * ratio * invJ[i];
+          }
+          pump = (pump + h * pumpSlope * free) / (1 + h * pumpSlope * give);
+        }
+        const turbineTorque = pump * ratio;
         spread(turbineTorque * hold * G, turbineTorque >= 0 ? eta : 1 / eta);
       }
     } else if (shiftPhase !== 0) {
@@ -492,19 +504,39 @@ function converterLocked(s: VehicleState, d: DrivelineModel, e: EngineModel, cv:
   return isCvt(d) && turbine >= cvtTargetOmega(e, th);
 }
 
+let pumpSlope = 0;
 /**
- * Torque the converter's pump takes from the engine, N m (DESIGN.md 5.2): k x engine^2 x (1 - speed ratio), with k
- * set so that at the stall speed it equals the engine's full-throttle torque there, so a stalled converter holds a
- * floored engine at stallOmega. Written as k x engine x (engine - turbine), it needs no division and turns negative
- * on the overrun, when the wheels drive the engine. A turbine turning backward counts as stalled.
+ * How much torque a converter's pump takes at one engine speed as its turbine catches up, against what it takes
+ * stalled: speed ratio, share. Measured on a GM 6T40 at 93 C, from stall up (US EPA, 2013 GM 6T40 Transmission test data
+ * package, 2019-05, file 4d): (K at stall / K)^2, K being rpm / sqrt(N m). It holds the engine as hard as at stall, or a
+ * little harder, until the turbine turns at 0.8 of its speed, and lets go only near the end. The one other converter
+ * EPA mapped (a ZF 8HP45, same series, file 4h) has the same shape and holds up to a fifth harder in between.
+ */
+const PUMP_SR = [0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 1];
+const PUMP_SHARE = [1, 1, 1.042, 1.048, 1.081, 1.083, 1.09, 1.078, 1.051, 0.975, 0.794, 0.653, 0.482, 0.281, 0];
+
+/**
+ * Torque the converter's pump takes from the engine, N m (DESIGN.md 5.2): k x engine^2 x the share above, with k set so
+ * that at the stall speed it equals the engine's full-throttle torque there, so a stalled converter holds a floored
+ * engine at stallOmega. On the overrun, when the wheels drive the engine, it is k x engine x (engine - turbine):
+ * negative, and nothing where the two meet. A turbine turning backward counts as stalled. Leaves in pumpSlope how
+ * much the torque grows for each rad/s the engine gains on the turbine.
  */
 function pumpTorque(e: EngineModel, cv: NonNullable<DrivelineModel['converter']>, wE: number, turbine: number): number {
   const stall = cv.stallOmega;
+  pumpSlope = 0;
   if (!(stall > 0) || !(wE > 0)) return 0;
   const atStall = engineTorque(e, stall, 1, 1);
   if (!(atStall > 0)) return 0;
   const t = turbine > 0 ? turbine : 0;
-  return atStall / (stall * stall) * wE * (wE - t);
+  const k = atStall / (stall * stall);
+  if (t >= wE) { pumpSlope = k * wE; return k * wE * (wE - t); }
+  const sr = t / wE;
+  let i = 1;
+  while (sr > PUMP_SR[i]) i++;
+  const a = PUMP_SR[i - 1], sa = PUMP_SHARE[i - 1], rise = (PUMP_SHARE[i] - sa) / (PUMP_SR[i] - a);
+  pumpSlope = -k * wE * rise;
+  return k * wE * wE * (sa + rise * (sr - a));
 }
 
 /** The converter's torque multiplication: torqueRatio at stall falling straight to 1 at the coupling point, 1 beyond. */

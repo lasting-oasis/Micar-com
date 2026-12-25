@@ -614,13 +614,10 @@ describe('the driveline', () => {
     expect(d.converter?.lockGear).toBe(1);
   });
 
-  it('a pickup\'s automatic stalls at 2,000 rpm and multiplies 2.0; a sedan\'s at 2,300 rpm and 1.9', () => {
+  it('a pickup\'s automatic stalls and multiplies as a sedan\'s does: 2,900 rpm and 1.82', () => {
     const truck = resolveModel(tableSheet('pickup', 'RWD', TABLE.pickup)).model.driveline.converter;
     const sedan = resolveModel(tableSheet('sedan', 'FWD', TABLE.sedan)).model.driveline.converter;
-    expect(truck?.stallOmega).toBeCloseTo(2000 * RPM, 12);
-    expect(truck?.torqueRatio).toBe(2.0);
-    expect(sedan?.stallOmega).toBeCloseTo(2300 * RPM, 12);
-    expect(sedan?.torqueRatio).toBe(1.9);
+    for (const c of [truck, sedan]) { expect(c?.stallOmega).toBeCloseTo(2900 * RPM, 12); expect(c?.torqueRatio).toBe(1.82); }
   });
 
   it('all-wheel drive by layout: a transverse sedan is front-driven with a coupling, a coupe rear-driven with one, a 4WD truck locked, a fixed split as the sheet says', () => {

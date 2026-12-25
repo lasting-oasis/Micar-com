@@ -248,7 +248,7 @@ describe('race starts and pulling away', () => {
       held = false;
       let low = Infinity;
       run(d, { ...NO_INPUT, fwd: 1 }, 1.5, o, () => { low = Math.min(low, d.V.rpm); });
-      expect(d.V.u).toBeGreaterThan(8);                       // off the line: 30 km/h in 1.5 s
+      expect(d.V.u).toBeGreaterThan(car === camaro ? 8 : 7);                       // off the line: 30 km/h in 1.5 s, or 25 through a converter
       expect(low).toBeGreaterThan(d.V.P.idle * 1.2);          // without bogging to idle
     }
   });

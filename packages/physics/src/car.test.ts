@@ -129,16 +129,16 @@ describe('invariants', () => {
 
   it('an automatic with all four wheels driven, held on a light brake in drive, does not creep: its brakes out-pull the converter', () => {
     // The pickup (part-time four-wheel drive engaged, so the centre is locked; open differentials) idles at about 720
-    // rpm, where its converter pushes about 1,900 N m through first gear to the wheels; the tyres' rolling resistance
-    // holds a little of that, so 2,150 N m of brake must hold it. The sedan with an on-demand coupling: about 800 N m
-    // of creep, held by 850 N m. Below those (1,600 and 600 N m) both must creep, which shows the brake is the margin.
+    // rpm, where its converter pushes about 1,250 N m through first gear to the wheels; the tyres' rolling resistance
+    // holds a little of that, so 1,300 N m of brake must hold it. The sedan with an on-demand coupling: about 450 N m
+    // of creep, held by 480 N m. Below those (970 and 340 N m) both must creep, which shows the brake is the margin.
     // The pedal is set to give those torques on each car's own brakes.
     const awd = variant('sedan', (s) => { s.drivetrain = n('AWD'); });
     expect(awd.driveline.centre.kind).toBe('coupling');
     const pedal = (m: VehicleModel, torque: number): number => torque / (2 * (m.brakes.maxTorqueFront + m.brakes.maxTorqueRear));
     const cases: [string, VehicleModel, number, number][] = [
-      ['pickup', model('pickup'), pedal(model('pickup'), 2150), pedal(model('pickup'), 1600)],
-      ['sedan AWD', awd, pedal(awd, 850), pedal(awd, 600)],
+      ['pickup', model('pickup'), pedal(model('pickup'), 1300), pedal(model('pickup'), 970)],
+      ['sedan AWD', awd, pedal(awd, 480), pedal(awd, 340)],
     ];
     for (const [name, m, hold, light] of cases) {
       const s = createVehicle(m), c = ctl({ brake: hold });

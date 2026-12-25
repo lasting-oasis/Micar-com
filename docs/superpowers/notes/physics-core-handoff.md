@@ -34,8 +34,8 @@ came along because a test here reads it; it is not exported.
   Curb weight is the test weight less 300 lb, to the EPA's 125 or 250 lb steps. Estimates, and marked so: a car only its twin or its two-wheel-drive
   version was tested as; a hybrid's power (the list rates its engine alone, so it is that times 1.23); Toyota's, Lexus's and Subaru's battery cars' power
   (listed as what they hold for half an hour); and a car with no test at all, whose weight is its model's nearest tested year. Where the engine sits is a list by hand.
-- Checked against the game's own car table, which none of this read: 18 cars with the same engine and power. 0 to 60 misses by 9.6% (middle), with no lean
-  either way (-0.8% on average): slow automatics come out too quick, turbocharged BMWs too slow. The table's figures are rounded and partly other years.
+- Checked against the game's own car table, which none of this read: 18 cars with the same engine and power. 0 to 60 misses by 9.8% (middle), with no lean
+  either way (+1.5% on average): slow cars come out too quick, with any gearbox, turbocharged BMWs too slow. The table's figures are rounded and partly other years.
 - Heat, fade and wear act with every preset and in the rivals' cars, and the HUD shows them (`world/tyreView.ts`): four tyres, blue cold to red hot,
   as full as their life left, each with its brake lit once it fades; with degrees on a desk, in colour in a phone's dash. A drag shows none (its rev strip has the
   place). A race starts on new warm tyres and cold brakes. Over three laps rivals on stock tyres lose 1 to 5% of grip on average and under 1 s in most races (one field of three
@@ -89,13 +89,14 @@ switch instead of into the old code.
 | 5 Standing handling tests | Done, all 16 cars (`handling.test.ts`); frame rates in the game's tests |
 | 6 Drift assist | Done: the drift button or event turns stability and traction control off; a front-drive car is told it cannot |
 | 7 Test figures | **Open.** 1 car with 5 or more tests; the gate wants 10. Needs the magazines' own sheets |
-| 8 Launches | **Open.** Automatics about 10% quick to 60. Needs a published converter inertia |
+| 8 Launches | Done for the converter: grip, stall and inertia as the US EPA measured (`VALIDATION.md`, 2026-12-25). Slow cars are still 5 to 10% quick to 60 with any gearbox; the F-150 Raptor is now 0.5 s slow |
 | 9 EV braking | Done: the pedal regenerates first |
 | 10 Suspension limits, setup | Done: travel, bump stops, camber, pressure. **Toe is still not modelled** |
 | 11 Contact and slipstream | Slipstream is in the game. The game keeps its own contact, which works on the new car |
 | 12 Heat and wear | Done (`wear.ts`), every preset, on the HUD. The parts exam's 12 misses stand (`EXAM.md`) |
 
-**Next, in order of worth:** somebody to play it (rivals' difficulty, drifting on hot tyres); the automatics' launches (row 8);
+**Next, in order of worth:** somebody to play it (rivals' difficulty, drifting on hot tyres);
+why slow cars are quick with any gearbox (row 8);
 the car panel's figures; toe.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the
