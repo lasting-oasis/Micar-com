@@ -256,8 +256,9 @@ peak power is not a positive, finite number. Then:
    falls, so neither peak can be beaten anywhere. (A Hermite in torque against rpm through the same knots puts a 2.0
    four 0.51% over its torque peak just after it and a 6.2 pushrod V8 0.12% over its power peak just before it.) A
    turbocharged engine rises like an unboosted one (elasticity 0.15, about 11% more torque for each doubling of
-   speed) from idle to its boost threshold, then one monotone cubic climbs to the plateau: without that a 3.5 L truck
-   V6 made 515 N m with no boost at 1,350 rpm, about 18.5 bar BMEP. Below idle the table holds the idle figure (there
+   speed) from idle to its boost threshold, then climbs to 98% of the plateau by `wFull = min(torqueOmegaLow, max(2,000 rpm,
+   2/3 of it))` and creeps to the peak at its published speed: four turbo engines EPA measured were at full torque by
+   about 2,000 rpm, whatever speed the maker quotes. Without the unboosted part a 3.5 L truck V6 made 515 N m with no boost at 1,350 rpm, about 18.5 bar BMEP. Below idle the table holds the idle figure (there
    is no stall model). Both published peaks must come out within 0.5% in value, and at their published speeds to
    within one table step (a uniform table of 64 to 96 points cannot put any two speeds on points: the sports car's
    6,450 and 5,150 rpm share only a 50 rpm divisor, which would need about 180), and no other point may exceed them.
@@ -272,7 +273,7 @@ peak power is not a positive, finite number. Then:
    shaft. An electric motor's friction table holds its regeneration instead (below).
 3. **Air model** (a combustion engine built from its peaks; an electric motor and an authored curve have none).
    Pressure ratio at full boost: 1 for an unboosted engine. A turbo's rises from 1 at the boost threshold
-   (`max(0.45 torqueOmegaLow, idle)`) to `prMax = 1 + boost / ambient` at `torqueOmegaLow`, in step with the target
+   (`max(0.45 wFull, idle)`) to `prMax = 1 + boost / ambient` at `torqueOmegaLow`, in step with the target
    curve's rise (the boost is what makes that rise). A supercharger's is driven by the crank: 60% of its boost at
    idle, growing with the target's rise to `prMax` at `torqueOmegaLow`. Both hold `prMax` to the power peak; past it
    `pr - 1` scales with the target over its value at the power peak, as the compressor runs out of flow. Charge
@@ -473,7 +474,7 @@ percent of the ideal: 3.5% dry, 2.2% wet and 1.1% on packed snow as built (the t
 
 `tractionControl` has two halves, both off when the car lacks it or the control turns it off (it then returns 1 and
 brakes nothing). A wheel's spin is its rim speed less the road speed under it, in the direction its gear drives; its
-peak spin is its tyre's peak slip ratio on that surface times the road speed, at least 1 m/s (so about 0.15 m/s of
+peak spin is its tyre's peak slip ratio on that surface times the road speed, at least `TCS_SLIP_FLOOR` = 2 m/s (so about 0.3 m/s of
 spin is let through at a standstill). The driven wheels are 2 and 3 for rear drive, 0 and 1 for front drive and all
 four for all-wheel drive.
 - **The brake half** (the brake-based lock every system since Bosch's ASR has had, and most cars keep with stability
@@ -695,7 +696,7 @@ pickup's 3.73, not 3.55: with 3.55 and 0.40 m tyres it was the tallest-geared cl
 | --- | --- | --- | --- | --- | --- | --- |
 | manual | 0.92 | 0.30 | 0 | clutch | 6; 4.2; 0.67 to 0.80 | 0.95 |
 | dual-clutch | 0.92 | 0.08 | 0.9 | clutch | 7; 6.0; 0.67 to 0.80 | 0.90 |
-| automatic | 0.88 | 0.25 | 0.6 | converter (stall 2900 rpm, torque ratio 1.82, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
+| automatic | 0.88 | 0.25 | 1 | converter (stall 2900 rpm, torque ratio 1.82, coupling 0.88, locks from 2nd) | 8; 7.0; 0.67 to 0.80 | 0.80 |
 | cvt | 0.85 | 0 | 1 | converter (stall 2100 rpm, torque ratio 1.9, coupling 0.88, locks from the start of ratio change: `lockGear` 1); ratio rate 1.5 a second | the two ends; 6.5; highest 0.40 to 0.80 | 0.90 |
 | ecvt | 0.90 | 0 | 1 | direct; ratio rate 3.0 a second | the two ends; 6.5; highest 0.40 to 0.80 | 1 |
 | single-speed | 0.94 | 0 | 1 | direct | one gear of 1; the reduction in the final drive (9.0 when not on file) | 1 |
@@ -704,7 +705,8 @@ Spreads from makers' ratios: six-speed manuals run 3.9 (S2000) to 5.6 (Mustang),
 seven-speed dual-clutches 5.9 to 6.3 (PDK 6.3); eight-speed automatics 6.7 to 7.6 (ZF 8HP 7.07, GM 8L90 7.0). A
 real CVT's highest ratio is 0.38 to 0.56 behind a final drive of 4.5 to 5.7; the range reaches 0.80 so a class final
 drive can carry it. A power-split hybrid has no real lowest ratio, so the eCVT's is a stand-in. All-wheel (and
-four-wheel) drive takes 0.04 off the efficiency. Clutch capacity: 1.6 x peak torque. Engine inertia:
+four-wheel) drive takes 0.04 off the efficiency. An unboosted four of 85 hp a litre or less puts 0.94 of its rating to the
+wheels (`FAMILY_FOUR`: EPA measured four of them at 0.92 to 0.97); the published figure on the car's sheet stays. Clutch capacity: 1.6 x peak torque. Engine inertia:
 `0.08 + 0.04 * litres` kg m^2 (an electric motor 0.05). Wheel inertia: `0.8 * mWheel * radius^2 + 0.1`, with
 `mWheel = 8 + 55 * width * (rim inches / 17)` kg. Idle 750 rpm (650 for eight cylinders or more).
 Peak power speed when not on file: 0.92 x redline unboosted, 0.85 boosted; peak torque speed 0.68 x redline unboosted,

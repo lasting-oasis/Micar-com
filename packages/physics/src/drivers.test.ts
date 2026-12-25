@@ -5,14 +5,14 @@ import type { Controls, VehicleModel, VehicleState } from './types';
 import { AUTO_GEAR } from './types';
 import { setRolling } from './bench';
 import {
-  CIRCLE_ENGINE_SHARE, STAGE_TIME, brakeDriver, circleDriver, crankTorqueFor, cruiseDriver, flatOutDriver, holdingGear,
+  CIRCLE_ENGINE_SHARE, LIFT_TIME, STAGE_TIME, brakeDriver, circleDriver, crankTorqueFor, cruiseDriver, flatOutDriver, holdingGear,
   launchDriver, restControls, stageSpeed, tractionLimit, worstDrivenSlip,
 } from './drivers';
 import { fixtureModel } from './fixtures';
 import { G } from './math';
 import { FLAT, defaultControls } from './state';
 import { peakSlipRatio, tyreMuX } from './tyre';
-import { RPM } from './units';
+import { MPH, RPM } from './units';
 import { STEP, createVehicle, hashState, step, telemetry } from './vehicle';
 import { proofSheet } from './golden';
 import { resolveModel } from './resolve';
@@ -101,7 +101,30 @@ describe('the launch driver', () => {
     expect(Math.abs(high.s.x)).toBeLessThan(1e-4);
     for (let k = 0; k < 3; k++) { high.d.control(high.s, high.c); step(high.s, high.c, FLAT); }
     expect(high.d.released).toBe(true);
+    // Let go as a foot lets go: within LIFT_TIME, not in one step.
+    expect(high.c.brake).toBeGreaterThan(0.8);
+    for (let k = 0; k < seconds(LIFT_TIME); k++) { high.d.control(high.s, high.c); step(high.s, high.c, FLAT); }
     expect(high.c.brake).toBe(0);
+  });
+
+  it('a few rpm of launch speed never make or break a run: the foot eases a spinning tyre, it does not slam shut', () => {
+    // A rear-drive V8 automatic of 3,100 lb, no traction control: it lost 0.6 s to the eighth mile at 1,796 rpm and none at 1,811.
+    const sheet = proofSheet('coupe');
+    sheet.curbWeightLb = { ...sheet.curbWeightLb!, value: 3100 }; sheet.transmissionType = { ...sheet.transmissionType!, value: 'automatic' };
+    sheet.horsepower = { ...sheet.horsepower!, value: 250 }; sheet.torqueLbFt = { ...sheet.torqueLbFt!, value: 297 }; sheet.identity = { ...sheet.identity, year: 2008 };
+    const model = resolveModel(sheet).model, times: number[] = [];
+    for (let rpm = 1000; rpm <= 2200; rpm += 200) {
+      const s = createVehicle(model), c = defaultControls(), d = launchDriver(model, rpm * RPM, 1);
+      let moved = NaN, least = 1;
+      while (s.u < 30 * MPH && s.time < 20) {
+        d.control(s, c); step(s, c, FLAT);
+        if (moved !== moved && s.u > 0.05) moved = s.time;
+        if (moved === moved && c.throttle < least) least = c.throttle;
+      }
+      times.push(s.time - moved);
+      expect(least, `${rpm} rpm`).toBeGreaterThan(0.2);
+    }
+    expect(Math.max(...times) / Math.min(...times)).toBeLessThan(1.08);
   });
 
   it('works the driven tyres at their peak in first gear: the car pulls at their traction limit and the tyres use about all of their grip', () => {

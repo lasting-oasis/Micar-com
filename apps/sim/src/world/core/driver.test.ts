@@ -176,13 +176,12 @@ describe('what the readers get back, in their old units and sense', () => {
   });
 
   it('nos in seconds: a full bottle is P.nos.cap seconds of full shot, and a second of full shot takes a second off it', () => {
-    // A car whose traction control leaves the pedal whole in the shot's window (the Camry's record, 203 hp through
-    // the front wheels in a low gear, has its own cut it to 0.97 there).
+    // Rolling, past first gear: there a front-drive car's traction control cuts the pedal, and the shot with it.
     const d = make(corolla, { x: 0, z: 0, h: 0 }, build({ nos: 1 }));
     const cap = d.V.P.nos.cap, n = d.s.model.nitrous!;
     expect(cap).toBeCloseTo(n.bottleMass / n.flow, 9);
     expect(d.V.nos).toBeCloseTo(cap, 9);
-    run(d, { ...NO_INPUT, fwd: 1 }, 1);
+    run(d, { ...NO_INPUT, fwd: 1 }, 5); expect(d.s.gear).toBeGreaterThan(1);
     let on = false, fastest = 0, last = d.V.nos;
     const before = d.V.nos;
     run(d, { ...NO_INPUT, fwd: 1, nos: true }, 2, opts(), () => { on = on || d.V.nosOn; fastest = Math.max(fastest, last - d.V.nos); last = d.V.nos; });

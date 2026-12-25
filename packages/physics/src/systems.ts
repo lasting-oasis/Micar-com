@@ -20,9 +20,11 @@ export const TCS_CUT_TAU = 0.05;
 export const TCS_RESTORE_TAU = 0.15;
 /**
  * Road speed, m/s, below which wheelspin is judged against this speed instead of the road's: pulling away there is
- * no road speed to take a ratio of, so about 0.15 m/s of wheel speed over the road is let through at a standstill.
+ * no road speed to take a ratio of, and a wheel-speed sensor reads nothing useful below a couple of km/h. So about
+ * 0.3 m/s (1 km/h) of wheel speed over the road is let through at a standstill. (At half of that the jump of the wheels
+ * as the brakes come off, which is mostly the size of the step, cut a strong pickup's engine for a third of a second.)
  */
-export const TCS_SLIP_FLOOR = 1;
+export const TCS_SLIP_FLOOR = 2;
 
 /**
  * The brake half of traction control (the "brake-based" or "electronic differential lock" action every system since

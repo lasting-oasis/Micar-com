@@ -48,7 +48,7 @@ export function drivenWheels(model: VehicleModel): { first: number; last: number
  * Road speed, m/s, below which wheelspin is judged against this speed: pulling away there is no road speed to take a
  * ratio of. The same floor the car's own traction control uses.
  */
-export const SLIP_FLOOR = 1;
+export const SLIP_FLOOR = 2;
 
 /**
  * How far the most-spinning driven wheel is past its tyre's peak, as a share of the peak slip ratio (1 at the peak),
@@ -134,10 +134,18 @@ export function crankTorqueFor(s: VehicleState, force: number, accel: number): n
 export const HAND_GAIN = 1.5;
 /** The slip, in peak slips, the launch driver aims the driven wheels at: the peak of the tyre's force. */
 export const HAND_TARGET = 1;
+/**
+ * The most over-slip, in peak slips, the foot answers to: past it the wheels are spinning, and a foot comes back at its
+ * own pace however fast they spin. (Unbounded, one lurch at walking pace shut the throttle to a fifth, and a rear-drive
+ * automatic lost half a second off the line or none by 15 rpm of launch speed.)
+ */
+export const HAND_OVER_SLIP = 0.5;
 /** The most the feel takes off the throttle the driver's sense of the grip asks for: it corrects that sense, it does not replace it. */
 export const HAND_FEEL_LOW = -0.5;
 /** Seconds a converter car is held on the brake at its launch speed before it is let go. */
 export const STAGE_TIME = 1.2;
+/** Seconds the foot takes to come off the brake at the start, evenly: quick, but not an instant (let go in one step, the wheels jumped by the size of the step). */
+export const LIFT_TIME = 0.2;
 /**
  * On the brake, a driven wheel turning faster than this, rad/s, means the brakes are no longer holding the drive (full
  * pedal is sized for stopping, at 1.3 g, not for holding a converter at stall): the driver eases the throttle by
@@ -193,7 +201,7 @@ export type LaunchDriver = Driver & {
 /**
  * The bench's launch driver (DESIGN.md 8): an expert's drag launch at a given launch speed and shift speed.
  *  - A converter automatic is stood on the brake with the throttle trimmed to hold the engine at launchOmega (or at
- *    the converter's stall, if that is lower, or as high as the brakes hold the car), for STAGE_TIME, then let go. A clutch car is not: the auto-clutch is
+ *    the converter's stall, if that is lower, or as high as the brakes hold the car), for STAGE_TIME, then let go over LIFT_TIME. A clutch car is not: the auto-clutch is
  *    told to bite at launchOmega (Controls.launchOmega) and the throttle goes down at once, so it pulls away the
  *    moment the engine reaches that speed.
  *  - Once going, the throttle is the driver's traction control, as an expert's right foot is: it asks the engine for
@@ -220,7 +228,7 @@ export function launchDriver(model: VehicleModel, launchOmega: number, shiftShar
   const converter = d.launch === 'converter';
   const mass = model.chassis.mass;
   const { first, last } = drivenWheels(model);
-  let gear = 1, throttle = 1, staged = 0, feel = 0, backOff = 1;
+  let gear = 1, throttle = 1, staged = 0, feel = 0, backOff = 1, lift = converter ? 1 : 0;
   const staging = converter ? stageSpeed(model, launchOmega) : 0;
   const driver: LaunchDriver = {
     launchOmega, shiftOmega, released: !converter,
@@ -242,6 +250,7 @@ export function launchDriver(model: VehicleModel, launchOmega: number, shiftShar
         if (staged >= STAGE_TIME) driver.released = true;
         return;
       }
+      if (lift > 0) { lift -= DRIVER_STEP / LIFT_TIME; if (lift > 0) c.brake = lift; }
       c.launchOmega = converter ? 0 : launchOmega;
       // Up a gear at the shift speed (a request mid-shift would be ignored, so wait for the box). A box that changed up
       // on its own (an automatic's guard against the output turning the engine past redline, a moment before the engine
@@ -257,7 +266,8 @@ export function launchDriver(model: VehicleModel, launchOmega: number, shiftShar
       const want = crankTorqueFor(s, grip, grip / mass);
       const t0 = engineTorque(e, s.engineOmega, 0, s.boost), t1 = engineTorque(e, s.engineOmega, 1, s.boost);
       const ask = t1 > want && t1 > t0 ? (want - t0) / (t1 - t0) : 1;
-      feel += DRIVER_STEP * HAND_GAIN * (HAND_TARGET - worstDrivenSlip(s, 1));
+      const spare = HAND_TARGET - worstDrivenSlip(s, 1);
+      feel += DRIVER_STEP * HAND_GAIN * (spare > -HAND_OVER_SLIP ? spare : -HAND_OVER_SLIP);
       if (ask + feel > 1) feel = 1 - ask;
       if (feel < HAND_FEEL_LOW) feel = HAND_FEEL_LOW;
       throttle = ask + feel;

@@ -14,7 +14,7 @@ Read this, then only the file your stage needs. `packages/physics/DESIGN.md` is 
 | 5 Validation and write-up | Done. **The real-car gate is not passed**: `packages/physics/VALIDATION.md` |
 | 6 The gaps, engine side | Done: split grip, surfaces, ride, heat and wear, contact, standing handling tests |
 | 7 In the game, behind the switch | Done: the player's car, the rivals and the drag opponents |
-| 8 A real identity for each car | Done: engine, drive, gearbox, and what the EPA measured on 970 of 1,072 engines (power, weight, gearing, road load) |
+| 8 A real identity for each car | Done: engine, drive, gearbox, and what the EPA measured on 1,569 of 1,690 records (power, weight, gearing, road load) |
 
 The live game is on the old physics. With the switch off the game builds the old `Driver` exactly as before. `packages/engine/src/simulated.ts`
 came along because a test here reads it; it is not exported.
@@ -28,9 +28,10 @@ came along because a test here reads it; it is not exported.
 - The core is a download of its own (134 kB), fetched only when it is chosen: the way in to the game must stay under 3 MB. A car got into before
   it has arrived drives the old model; the next one the new.
 - `GameGround` gives each wheel the material the game found under it (`Vehicle.on`). Kerbs, grass and gravel also have a roughness that works the suspension.
-- `identity.ts` builds a sheet per catalogue car: engine by year, drive, gearbox and gears off fueleconomy.gov records (`identity.json`, from
-  `scripts/build-identity.ts`), and **power, weight, axle, top gearing and road load off the EPA's test-car list** (`testcars.json`, from
-  `scripts/build_testcars.py`, which says where to download it): 970 of 1,072 engines matched, by make, model, size, driven wheels and gearbox.
+- `identity.ts` builds a sheet per catalogue car: engine by year, drive, gearbox and gears off fueleconomy.gov records, each model year its own
+  (`catalogYears.json` and `identity.json`, from `scripts/build-identity.ts`; until 2026-12-25 a car kept the gearbox of the year its engine last changed). The 28 best-known models use the car
+  table (one trim for all years) only when the car has no year, and **power, weight, axle, top gearing and road load off the EPA's test-car list** (`testcars.json`, from
+  `scripts/build_testcars.py`, which says where to download it): 1,569 of 1,690 records matched, by make, model, size, driven wheels and gearbox.
   Curb weight is the test weight less 300 lb, to the EPA's 125 or 250 lb steps. Estimates, and marked so: a car only its twin or its two-wheel-drive
   version was tested as; a hybrid's power (the list rates its engine alone, so it is that times 1.23); Toyota's, Lexus's and Subaru's battery cars' power
   (listed as what they hold for half an hour); and a car with no test at all, whose weight is its model's nearest tested year. Where the engine sits is a list by hand.
@@ -89,14 +90,14 @@ switch instead of into the old code.
 | 5 Standing handling tests | Done, all 16 cars (`handling.test.ts`); frame rates in the game's tests |
 | 6 Drift assist | Done: the drift button or event turns stability and traction control off; a front-drive car is told it cannot |
 | 7 Test figures | **Open.** 1 car with 5 or more tests; the gate wants 10. Needs the magazines' own sheets |
-| 8 Launches | Done for the converter: grip, stall and inertia as the US EPA measured (`VALIDATION.md`, 2026-12-25). Slow cars are still 5 to 10% quick to 60 with any gearbox; the F-150 Raptor is now 0.5 s slow |
+| 8 Launches | Done for the converter: grip, stall and inertia as the US EPA measured (`VALIDATION.md`, 2026-12-25). Turbo torque, family fours, shifts and the test driver corrected the same day: 5 of 8 cars pass every check, middle 0-60 miss 3.9%. Left, against the game's own table: small turbos 8 to 14% quick; BMW turbos, Camaro SS, F-150 and Tundra 11 to 17% slow |
 | 9 EV braking | Done: the pedal regenerates first |
 | 10 Suspension limits, setup | Done: travel, bump stops, camber, pressure. **Toe is still not modelled** |
 | 11 Contact and slipstream | Slipstream is in the game. The game keeps its own contact, which works on the new car |
 | 12 Heat and wear | Done (`wear.ts`), every preset, on the HUD. The parts exam's 12 misses stand (`EXAM.md`) |
 
 **Next, in order of worth:** somebody to play it (rivals' difficulty, drifting on hot tyres);
-why slow cars are quick with any gearbox (row 8);
+small turbos quick, BMW turbos and big pickups slow (row 8);
 the car panel's figures; toe.
 
 **The engine comparison** (Rapier, Jolt, PhysX, Pacejka, brush) has not been measured. The design chose a custom core and the

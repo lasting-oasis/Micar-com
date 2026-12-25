@@ -53,7 +53,7 @@ knock limit, pressure ratio 2.6).
 | case | car (check) | change, as fitted | figure | measured | bench | predicted | error / band | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | 2015 Mustang EcoBoost (confirmed) | SCT 93-octane map, 20 to 25 psi: tune-1 set to 25 psi | power | 273.2 to 291.8 hp (+6.8%) | +11.4% | 304.5 | +12.7 / 14.6 | pass |
-| | | | torque | 303.8 to 339.9 lb ft (+11.9%) | +9.1% | 331.3 | -8.6 / 17.0 | pass |
+| | | | torque | 303.8 to 339.9 lb ft (+11.9%) | +9.0% | 331.3 | -8.6 / 17.0 | pass |
 | 1 | 2017 Mustang EcoBoost (confirmed) | COBB Stage 1, 21 to 22.93 psi: tune-1 set to 22.93 psi | power | 230.32 to 275.16 (+19.5%) | +4.9% | 241.6 | -33.6 / 13.8 | MISS |
 | | | | torque | 275.49 to 345.41 (+25.4%) | +4.8% | 288.8 | -56.6 / 17.3 | MISS |
 | 2 | Mustang EcoBoost S550 (confirmed) | COBB Stage 1: tune-1 | power | 221 to 230 (+4.1%) | +10.0% | 243.2 | +13.2 / 11.5 | MISS |
@@ -66,11 +66,11 @@ knock limit, pressure ratio 2.6).
 | | | | torque | 282.84 to 332.27 (+17.5%) | +9.9% | 310.9 | -21.3 / 16.6 | MISS |
 | 6 | 2019 Civic Si (unconfirmed) | FlashPro, 18.87 to 22.49 psi: tune-1 set to 22.49 psi | power | 189.81 to 203.88 (+7.4%) | +9.8% | 208.4 | +4.5 / 10.2 | pass |
 | | | | torque | 190.58 to 214.7 (+12.7%) | +9.7% | 209.1 | -5.6 / 10.7 | pass |
-| 7 | 2015 Golf R, DSG (confirmed) | APR Stage I: tune-1 | 0-60 | 4.641 to 3.869 s (-16.6%) | -6.3% | 4.35 | +0.48 / 0.30 | MISS |
-| | | | quarter | 12.849 to 11.956 s (-6.9%) | -2.7% | 12.51 | +0.55 / 0.48 | MISS |
+| 7 | 2015 Golf R, DSG (confirmed) | APR Stage I: tune-1 | 0-60 | 4.641 to 3.869 s (-16.6%) | -6.2% | 4.35 | +0.49 / 0.30 | MISS |
+| | | | quarter | 12.849 to 11.956 s (-6.9%) | -2.7% | 12.50 | +0.55 / 0.48 | MISS |
 | | | | trap | 105.3 to 113.733 mph (+8.0%) | +3.2% | 108.7 | -5.0 / 4.5 | MISS |
-| 8 | Golf R Mk8 (unconfirmed) | Racing Line plug-in module: tune-1 | 0-60 | 4.18 to 4.07 s (-2.6%) | -5.8% | 3.94 | -0.13 / 0.30 | pass |
-| | | | quarter | 12.46 to 12.28 s (-1.4%) | -2.6% | 12.14 | -0.14 / 0.49 | pass |
+| 8 | Golf R Mk8 (unconfirmed) | Racing Line plug-in module: tune-1 | 0-60 | 4.18 to 4.07 s (-2.6%) | -5.9% | 3.93 | -0.14 / 0.30 | pass |
+| | | | quarter | 12.46 to 12.28 s (-1.4%) | -2.6% | 12.13 | -0.15 / 0.49 | pass |
 | 9 | GTI Mk7 (unconfirmed) | Unitronic Stage 1+, intake on both runs: intake-1, then tune-1 | power | 207 to 282 (+36.2%) | +10.3% | 228.4 | -53.6 / 14.1 | MISS |
 
 Why the misses stand. The part's boost is right: where the record gives both boosts the tune raised them by 0.13,
@@ -122,13 +122,13 @@ tune-2.
 
 | case | car (check) | change | figure | measured | bench | predicted | error / band | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 2011 Mustang GT, bolt-ons (confirmed) | ZEX, 75 hp jets | power | 415.5 to 483.8 (+16.4%) | +16.6% | 484.4 | +0.6 / 24.2 | pass |
-| | | | torque | 400.8 to 498.6 (+24.4%) | +29.1% | 517.6 | +19.0 / 24.9 | pass |
-| 2 | Ford 347 stroker, engine (confirmed) | ZEX, 100 hp | power | 441 to 569 (+29.0%) | +27.5% | 562.3 | -6.7 / 28.5 | pass |
-| | | | torque | 405 to 519 (+28.1%) | +42.4% | 576.6 | +57.6 / 26.0 | MISS |
-| 3 | Ford 347 stroker, engine (confirmed) | ZEX, 150 hp | power | 441 to 612 (+38.8%) | +36.1% | 600.3 | -11.7 / 30.6 | pass |
-| | | | torque | 405 to 574 (+41.7%) | +65.5% | 670.1 | +96.1 / 28.7 | MISS |
-| 6 | 2005 Mustang GT (unconfirmed) | 100 shot, strip | quarter | 13.723 to 12.926 s (-5.8%) | -3.3% | 13.27 | +0.34 / 0.52 | pass |
+| 0 | 2011 Mustang GT, bolt-ons (confirmed) | ZEX, 75 hp jets | power | 415.5 to 483.8 (+16.4%) | +16.2% | 482.9 | -0.9 / 24.2 | pass |
+| | | | torque | 400.8 to 498.6 (+24.4%) | +28.2% | 513.7 | +15.1 / 24.9 | pass |
+| 2 | Ford 347 stroker, engine (confirmed) | ZEX, 100 hp | power | 441 to 569 (+29.0%) | +23.4% | 544.2 | -24.8 / 28.5 | pass |
+| | | | torque | 405 to 519 (+28.1%) | +42.1% | 575.5 | +56.5 / 26.0 | MISS |
+| 3 | Ford 347 stroker, engine (confirmed) | ZEX, 150 hp | power | 441 to 612 (+38.8%) | +35.8% | 598.8 | -13.2 / 30.6 | pass |
+| | | | torque | 405 to 574 (+41.7%) | +65.0% | 668.2 | +94.2 / 28.7 | MISS |
+| 6 | 2005 Mustang GT (unconfirmed) | 100 shot, strip | quarter | 13.723 to 12.926 s (-5.8%) | -3.1% | 13.29 | +0.37 / 0.52 | pass |
 
 Why the misses stand. The shot's power is right on all three dynos (within 2%). Its torque is P / engine speed, so
 the torque with the bottle is set by the speed at which the shot comes in: the core's window opens at 0.4 of redline
@@ -190,10 +190,10 @@ from two different cars on the maker's own day.
 
 | case | car (check) | change, as fitted | figure | measured | bench | predicted | error / band | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 2017 Fusion Sport (confirmed) | all-season to summer: tyres-summer | skidpad, 300 ft | 0.84 to 0.89 g (+6.0%) | +8.9% | 0.914 | +0.024 / 0.040 | pass |
-| | | | 70-0 | 178 to 155 ft (-12.9%) | -10.4% | 159.4 | +4.4 / 10.9 | pass |
-| 2 | 2025 Maverick Lobo (unconfirmed) | all-season to Pilot Sport 4: tyres-summer | skidpad, 300 ft | 0.85 to 0.90 g (+5.9%) | +8.3% | 0.920 | +0.020 / 0.040 | pass |
-| | | | 70-0 | 188 to 164 ft (-12.8%) | -10.2% | 168.8 | +4.8 / 11.5 | pass |
+| 0 | 2017 Fusion Sport (confirmed) | all-season to summer: tyres-summer | skidpad, 300 ft | 0.84 to 0.89 g (+6.0%) | +8.9% | 0.915 | +0.025 / 0.040 | pass |
+| | | | 70-0 | 178 to 155 ft (-12.9%) | -10.2% | 159.9 | +4.9 / 10.9 | pass |
+| 2 | 2025 Maverick Lobo (unconfirmed) | all-season to Pilot Sport 4: tyres-summer | skidpad, 300 ft | 0.85 to 0.90 g (+5.9%) | +8.3% | 0.921 | +0.021 / 0.040 | pass |
+| | | | 70-0 | 188 to 164 ft (-12.8%) | -10.4% | 168.5 | +4.5 / 11.5 | pass |
 
 Both pass, both a little generous on the skidpad (+0.020 and +0.024 g) and a little short on the stop (about 3%): the category step
 in `classes.ts TYRE_CATEGORY` (0.92 to 1.02 friction) is about the size two magazine tests measured.
@@ -202,16 +202,16 @@ in `classes.ts TYRE_CATEGORY` (0.92 to 1.02 friction) is about the size two maga
 
 | case | car (check) | change, on the sheet | figure | measured | bench | predicted | error / band | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 2025 Ram 1500 Tungsten (confirmed) | +1,000 lb over the rear axle | 0-60 | 4.75 to 5.27 s (+10.9%) | +10.6% | 5.26 | -0.01 / 0.37 | pass |
-| | | | quarter | 13.00 to 13.53 s (+4.1%) | +4.1% | 13.54 | +0.01 / 0.54 | pass |
+| 0 | 2025 Ram 1500 Tungsten (confirmed) | +1,000 lb over the rear axle | 0-60 | 4.75 to 5.27 s (+10.9%) | +11.1% | 5.28 | +0.01 / 0.37 | pass |
+| | | | quarter | 13.00 to 13.53 s (+4.1%) | +4.3% | 13.55 | +0.02 / 0.54 | pass |
 | | | | trap | 104.91 to 101.85 mph (-2.9%) | -4.4% | 100.3 | -1.5 / 4.1 | pass |
-| 1 | 2024 F-150 PowerBoost (confirmed) | +1,000 lb over the rear axle | 0-60 | 5.62 to 6.18 s (+10.0%) | +11.1% | 6.24 | +0.06 / 0.43 | pass |
-| | | | quarter | 13.82 to 14.40 s (+4.2%) | +4.3% | 14.41 | +0.01 / 0.58 | pass |
-| | | | trap | 99.88 to 96.04 mph (-3.8%) | -4.2% | 95.7 | -0.4 / 3.8 | pass |
-| 2 | 2024 Sierra Denali Ultimate (confirmed) | +1,000 lb over the rear axle | 0-60 | 6.16 to 6.99 s (+13.5%) | +11.6% | 6.88 | -0.11 / 0.49 | pass |
-| | | | quarter | 14.17 to 14.92 s (+5.3%) | +4.4% | 14.80 | -0.12 / 0.60 | pass |
+| 1 | 2024 F-150 PowerBoost (confirmed) | +1,000 lb over the rear axle | 0-60 | 5.62 to 6.18 s (+10.0%) | +12.3% | 6.31 | +0.13 / 0.43 | pass |
+| | | | quarter | 13.82 to 14.40 s (+4.2%) | +4.5% | 14.44 | +0.04 / 0.58 | pass |
+| | | | trap | 99.88 to 96.04 mph (-3.8%) | -4.3% | 95.6 | -0.5 / 3.8 | pass |
+| 2 | 2024 Sierra Denali Ultimate (confirmed) | +1,000 lb over the rear axle | 0-60 | 6.16 to 6.99 s (+13.5%) | +13.4% | 6.99 | -0.00 / 0.49 | pass |
+| | | | quarter | 14.17 to 14.92 s (+5.3%) | +4.9% | 14.87 | -0.05 / 0.60 | pass |
 | | | | trap | 99.34 to 94.6 mph (-4.8%) | -4.6% | 94.8 | +0.2 / 3.8 | pass |
-| 3 | Crown Victoria P71 (confirmed) | -1,005 lb at the centre of gravity | eighth | 10.79 to 10.32 s (-4.4%) | -5.8% | 10.17 | -0.15 / 0.41 | pass |
+| 3 | Crown Victoria P71 (confirmed) | -1,005 lb at the centre of gravity | eighth | 10.79 to 10.32 s (-4.4%) | -6.3% | 10.11 | -0.21 / 0.41 | pass |
 Not examined: case 5 (BMW 330xi). The record gives no pounds removed ("about 10%" in one summary, "~200 lbs" in
 another), its 0-60 before is an average and after a best run, and its stop 17% shorter from a tenth less weight is not
 a mass effect (a first stop is the tyres': a tenth less weight takes a tenth off the load and nearly a tenth off the
@@ -222,7 +222,7 @@ the 0-60 band and missed the 60-0 by 26.9 ft against 9.9; the Tesla beside it, w
 
 | case | car (check) | change, as fitted | figure | measured | bench | predicted | error / band | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2018 Mustang GT, 10R80 (unconfirmed) | 3.55 to 3.15 axle: the setup's finalDrive x0.887 | quarter | 11.48 to 11.3 s (-1.6%) | -0.3% | 11.45 | +0.15 / 0.45 | pass |
+| 1 | 2018 Mustang GT, 10R80 (unconfirmed) | 3.55 to 3.15 axle: the setup's finalDrive x0.887 | quarter | 11.48 to 11.3 s (-1.6%) | +0.1% | 11.49 | +0.19 / 0.45 | pass |
 
 Within the band; the record's own check puts 3.15 and 3.55 cars within 0.1 s of each other, which is what the bench
 says (a ten-speed box hides most of an axle change).

@@ -23,14 +23,14 @@ import { buildEngine, enginePeaks, rebuildTables } from './engine';
 import { fitBuild } from './parts';
 import { tyreMuX } from './tyre';
 import { G, PI, RHO_AIR, datan } from './math';
-import { FT, HP, IN, LB, LBF, LBFT, MPH, PSI, RPM, SQFT, parseTyreSize } from './units';
+import { FT, HP, IN, LB, LBF, LBFT, LITRE, MPH, PSI, RPM, SQFT, parseTyreSize } from './units';
 import {
   ANTI_DIVE, ANTI_SQUAT, AWD_CENTRE, BRAKE_AXLE_MARGIN, BRAKE_BIAS_RANGE, BRAKE_SIZING_G, CHARGE_AIR, CHASSIS_CLASS, CLASS_DIMENSIONS, CLASS_FINAL_DRIVE,
   CLASS_LIMITER, CLASS_LIMITER_PERFORMANCE, CLASS_STEER_RATIO, CLASS_TYRES, CLUTCH_CAPACITY_RATIO, DIFF_DEFAULT,
   DRIVER_MASS, FMEP, FZ_STIFF_PEAK_RATIO, HANDBRAKE_TORQUE, LIMITER_RAISE_BAND, LOADED_RADIUS_RATIO, MAX_STEER_DEFAULT,
   PITCH_GYRATION_PER_LENGTH, REDLINE, ROLL_GYRATION_PER_WIDTH, SINGLE_SPEED_FINAL_DRIVE, SUSPENSION_GRADE,
   CLASS_TRAVEL, DISC_HEAT_PER_TORQUE, FADE_TEMP, SYSTEMS_STANDARD_FROM, TRAIL0, SPREAD_BY_GEARS, TRANSMISSION, TYRE_CATEGORY, brakeFrontShare, defaultIdle, defaultRedline,
-  drivelineEfficiency, engineInertia, gearRatioAt, peakSpeedShares, tyreGripScaleRange, tyreReferenceLoad,
+  drivelineEfficiency, engineInertia, gearRatioAt, peakSpeedShares, ratingShare, tyreGripScaleRange, tyreReferenceLoad,
   weightFrontShare, wheelInertia, wheelMass,
 } from './classes';
 
@@ -835,7 +835,7 @@ export function resolveDriveline(sheet: PhysicsSheet, layout: SheetLayout, input
   const frontDrive = layout.layout === 'FWD' ? 1 : layout.layout === 'RWD' ? 0 : centre.frontShare;
   const rDrive = frontDrive * tyres.front.radius + (1 - frontDrive) * tyres.rear.radius;
 
-  const efficiency = drivelineEfficiency(type, layout.drive);
+  const efficiency = drivelineEfficiency(type, layout.drive) * ratingShare(engine.kind, engine.cylinders, engine.displacement / LITRE, peaks.power / HP);
   const vMax = powerLimitedSpeed(efficiency * peaks.power, chassis, tyres, aero);
   const vTop = systems.limiterSpeed < vMax ? systems.limiterSpeed : vMax;
   const redline = engine.redline;

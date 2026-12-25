@@ -146,10 +146,12 @@ export function coreSheetFor(car: CoreCar): SheetChoice {
   } else {
     const bodyClass = STYLE_CLASS[style], real = realName(car), row = hasModelSpec(real) ? getCarSpec(real, style) : null;
     const found = real.make && real.model ? researchedFor(real, row, researchedSheets()) : null;
-    const researched = found && (row || sameCar(found, real, car.year)) ? found : null;
-    const own = researched || row ? null : identitySheet({ ...real, year: car.year }, style, bodyClass, panelSpecOf(car).hp);
+    const researched = found && sameCar(found, real, car.year) ? found : null;
+    // The table has one trim for all years. A car of a known year is that year's, where the EPA measured one.
+    const dated = row === null || car.year !== undefined;
+    const own = researched || !dated ? null : identitySheet({ ...real, year: car.year }, style, bodyClass, panelSpecOf(car).hp);
     if (researched) out = { sheet: researched, source: 'researched', bodyClass: researched.identity.bodyClass };
-    else if (row) {
+    else if (row && own?.horsepower?.source.kind !== 'agency') {
       out = {
         sheet: sheetFromTable({ make: real.make, model: real.model, bodyClass, engine: row.engine, hp: row.hp, weightLb: row.weightLb, zeroToSixty: row.zeroToSixty, topSpeedMph: row.topSpeedMph, drive: row.drive }),
         source: 'table', bodyClass,

@@ -148,13 +148,13 @@ function drive(s: VehicleState, c: Controls, d: Driver): void {
 }
 
 /**
- * Flat out from rest with the bench's launch driver (at the middle of the launch speeds the bench tries, the car's own
- * shift points): the time the speed first passed each step of dv (index 0: the first movement), and the top speed.
+ * Flat out from rest with the bench's launch driver (at the second of the launch speeds the bench tries, within 0.1 s of
+ * the best to 60 mph on every proof car: higher, a strong turbo pickup beats its own brakes; the car's own shift points): the time the speed first passed each step of dv (index 0: the first movement), and the top speed.
  */
 function accelRun(model: VehicleModel, dv: number): { times: Float64Array; top: number } {
   const s = createVehicle(model), c = defaultControls();
   const speeds = launchSpeeds(model);
-  const d = launchDriver(model, speeds[speeds.length >> 1], 1);
+  const d = launchDriver(model, speeds[speeds.length > 1 ? 1 : 0], 1);
   // Room for every step of speed up to 200 m/s, past any road car's top speed.
   const times = new Float64Array(Math.ceil(200 / dv) + 2).fill(NaN);
   const window = Math.round(1 / STEP), held = new Float64Array(window);

@@ -359,7 +359,9 @@ export const TRANSMISSION: Readonly<Record<TransmissionType, TransmissionRow>> =
   automatic: {
     // The whole driveline: the gearbox alone is 86 to 94% efficient (National Academies, Cost, Effectiveness and Deployment
     // of Fuel Economy Technologies, 2015, ch. 5), times about 0.97 for the final drive.
-    efficiency: 0.88, shiftTime: 0.25, shiftTorqueHold: 0.6, launch: 'converter',
+    // Through a shift the clutches hand over with the drive still on: in the EPA's road log of a Camry's eight-speed,
+    // its hard upshifts (manifold at 86 kPa or more) kept 95 to 101% of the push at the wheels while the engine came down.
+    efficiency: 0.88, shiftTime: 0.25, shiftTorqueHold: 1, launch: 'converter',
     converter: { stallOmega: 2900 * RPM, torqueRatio: 1.82, couplingRatio: 0.88, lockGear: 2 },
     cvtRatioRate: 0, gearCount: 8, spread: 7.0, topMin: 0.67, topMax: 0.80, reverseOverFirst: 0.80,
   },
@@ -390,6 +392,19 @@ export const SPREAD_BY_GEARS: Readonly<Partial<Record<TransmissionType, Readonly
 
 /** Efficiency lost to a transfer case, prop shaft and second differential with all- or four-wheel drive. */
 export const AWD_EFFICIENCY_PENALTY = 0.04;
+
+/**
+ * What a family car's unboosted four-cylinder makes of its rating. The EPA put four on its dynamometer (Toyota 2.5, Mazda
+ * 2.0 and 2.5, GM 2.5; 74 to 81 hp a litre) and from 2,500 rpm up they made 0.92 to 0.97 of the curve their published
+ * peaks describe, 0.94 on average. Its turbo engines made theirs, and no sporting or larger unboosted engine
+ * was measured, so those are taken at their word. The rating stays the engine's own: this is taken on the way to the wheels.
+ */
+export const FAMILY_FOUR = Object.freeze({ share: 0.94, maxHpPerLitre: 85 });
+
+/** The share of its rated output an engine delivers (FAMILY_FOUR; 1 for every other). */
+export function ratingShare(kind: 'na' | 'turbo' | 'supercharged' | 'electric', cylinders: number, litres: number, hp: number): number {
+  return kind === 'na' && cylinders === 4 && litres > 0 && hp <= FAMILY_FOUR.maxHpPerLitre * litres ? FAMILY_FOUR.share : 1;
+}
 
 /** Driveline efficiency of a transmission type with this drivetrain. */
 export function drivelineEfficiency(type: TransmissionType, drive: Drivetrain): number {

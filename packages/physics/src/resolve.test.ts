@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyClass, Drivetrain, Induction, PhysicsSheet, Powertrain, Source, Sourced, VehicleModel } from './types';
-import { BODY_CLASSES, CHASSIS_CLASS, SUSPENSION_GRADE, TYRE_CATEGORY, tyreGripScaleRange } from './classes';
+import { BODY_CLASSES, CHASSIS_CLASS, FAMILY_FOUR, SUSPENSION_GRADE, TYRE_CATEGORY, tyreGripScaleRange } from './classes';
 import { rollGradient } from './chassis';
 import { enginePeaks, engineTorque } from './engine';
 import { G, PI, RHO_AIR } from './math';
@@ -629,10 +629,19 @@ describe('the driveline', () => {
     expect(truck).toEqual({ kind: 'coupling', frontShare: 0, lockTorque: Infinity });
     const fixed = tableSheet('wagon', 'AWD', TABLE.wagon); fixed.awdKind = n('fixed');
     expect(resolveModel(fixed).model.driveline.centre).toEqual({ kind: 'fixed', frontShare: 0.4, lockTorque: 0 });
-    // Two-wheel drive has no centre, and AWD loses 4 points of efficiency.
+    // Two-wheel drive has no centre, and AWD loses 4 points of efficiency (of what this family four delivers).
     const two = resolveModel(tableSheet('sedan', 'FWD', TABLE.sedan)).model.driveline;
     expect(two.centre.kind).toBe('none');
-    expect(two.efficiency - resolveModel(tableSheet('sedan', 'AWD', TABLE.sedan)).model.driveline.efficiency).toBeCloseTo(0.04, 12);
+    expect(two.efficiency - resolveModel(tableSheet('sedan', 'AWD', TABLE.sedan)).model.driveline.efficiency).toBeCloseTo(0.04 * FAMILY_FOUR.share, 12);
+  });
+
+  it('a family car\'s unboosted four delivers what the EPA measured of its rating; a turbo, a sporting four and a V8 all of theirs; the rating itself stands', () => {
+    const eff = (hp: number, litres: number, cyl: number, induction: 'natural' | 'turbo'): number => resolveModel(tableSheet('sedan', 'FWD', { ...TABLE.sedan, hp, litres, cyl, induction })).model.driveline.efficiency;
+    const all = eff(250, 2.0, 4, 'turbo');
+    expect(eff(203, 2.5, 4, 'natural')).toBeCloseTo(FAMILY_FOUR.share * all, 12);
+    expect(eff(181, 2.0, 4, 'natural')).toBe(all);
+    expect(eff(460, 5.0, 8, 'natural')).toBe(all);
+    expect(enginePeaks(resolveModel(tableSheet('sedan', 'FWD', { ...TABLE.sedan, hp: 203, litres: 2.5, cyl: 4, induction: 'natural' })).model.engine).power / HP).toBeCloseTo(203, 0);
   });
 
   it('a limited-slip rear on a sports car and a 460 hp coupe; open on a 300 hp coupe, a sedan and what the sheet says is open', () => {

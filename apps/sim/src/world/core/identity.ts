@@ -1,5 +1,5 @@
 // What a catalogue car is when nobody has its test figures: its own engine for its year (fueleconomy.gov, by way of
-// sound/catalogVoices.json), its drive and gearbox (the same record, identity.json) and its size as drawn (hulls.json).
+// sound/catalogVoices.json), its drive and gearbox that year (catalogYears.json, identity.json) and its size as drawn (hulls.json).
 // Its power, weight, gearing and road load are what the EPA measured on a car like it (testcars.json, by
 // scripts/build_testcars.py). Where it tested none, weight and power are estimated here, from the same model's other
 // years, else from its size and its engine, and the sheet marks them as estimates.
@@ -9,10 +9,13 @@ import { modelIdOf } from '../../carModels';
 import voices from '../../sound/catalogVoices.json';
 import type { BodyStyle } from '../data';
 import { hullFor } from '../hull';
+import years from './catalogYears.json';
 import table from './identity.json';
 import tests from './testcars.json';
 
 const VOICES = voices as unknown as Record<string, [number, [number, string, number][]] | undefined>;
+/** The record of each model year in which the car changed: engine, driven wheels, gearbox, power or weight (scripts/build-identity.ts). */
+const YEARS = years as unknown as Record<string, [year: number, record: number][] | undefined>;
 const RECORDS = table as unknown as Record<string, [Drivetrain, TransmissionType, number, Powertrain] | undefined>;
 const TESTS = tests as unknown as Record<string, [hp: number, testLb: number, axle: number, rpmPerMph: number, a: number, b: number, c: number, kin: number] | undefined>;
 /** A car is tested at its curb weight and 300 lb (40 CFR 1037.801, loaded vehicle weight), to the nearest step of the list's own scale: 125 lb for most, 250 for heavy ones. */
@@ -22,11 +25,12 @@ export const HYBRID_TOTAL = 1.23;
 /** A car saved without a year is taken for this one, as world/vehicle.ts takes it. */
 const LATEST = 2024;
 
-/** The car's engine from the year it came in, and the record it was read from: null for a car the catalogue does not have. */
+/** The car's engine in a model year, the year the car was last changed, and that year's record: null for a car the catalogue does not have. */
 export function engineOf(make: string, model: string, year?: number): { from: number; engine: string; record: number; wheelbaseM: number } | null {
-  const v = VOICES[modelIdOf(make, model)]; if (!v) return null;
-  let at = v[1][0]; for (const e of v[1]) if (e[0] <= (year ?? LATEST)) at = e;
-  return { from: at[0], engine: at[1], record: at[2], wheelbaseM: v[0] };
+  const id = modelIdOf(make, model), v = VOICES[id], steps = YEARS[id]; if (!v || !steps) return null;
+  const upTo = <T extends readonly [number, ...unknown[]]>(list: readonly T[]): T => { let at = list[0]; for (const e of list) if (e[0] <= (year ?? LATEST)) at = e; return at; };
+  const [from, record] = upTo(steps);
+  return { from, engine: upTo(v[1])[1], record, wheelbaseM: v[0] };
 }
 
 // Engines behind the driver, by model id: common knowledge of the cars, on no register, so the sheet calls it an estimate.
@@ -52,7 +56,7 @@ export function curbKgOf(lengthM: number, widthM: number, style: BodyStyle, elec
 /** The test car of the same model nearest in years, when this engine of it was never tested: the best word on what it weighs. */
 function relative(id: string, from: number): readonly number[] | null {
   let best: readonly number[] | null = null, gap = Infinity;
-  for (const [year, , record] of VOICES[id]?.[1] ?? []) { const t = TESTS[record], d = Math.abs(year - from); if (t && d < gap) { gap = d; best = t; } }
+  for (const [year, record] of YEARS[id] ?? []) { const t = TESTS[record], d = Math.abs(year - from); if (t && d < gap) { gap = d; best = t; } }
   return best;
 }
 
@@ -67,7 +71,7 @@ function sportsPower(engine: string): number | undefined {
 export function identitySheet(car: { make: string; model: string; year?: number }, style: BodyStyle, bodyClass: BodyClass, electricHp: number): PhysicsSheet | null {
   const e = engineOf(car.make, car.model, car.year), r = e && RECORDS[e.record]; if (!e || !r) return null;
   const [drive, transmission, gears, powertrain] = r, id = modelIdOf(car.make, car.model), hull = hullFor({ ...car, bodyStyle: style }), electric = powertrain === 'electric';
-  const where = engineLocationOf(id, car.year), source: Source = { kind: 'agency', name: 'US EPA, fueleconomy.gov', url: `https://www.fueleconomy.gov/feg/noframes/${e.record}.shtml`, note: `One trim of the ${e.from} model year, standing for the years its engine lasted.` };
+  const where = engineLocationOf(id, car.year), source: Source = { kind: 'agency', name: 'US EPA, fueleconomy.gov', url: `https://www.fueleconomy.gov/feg/noframes/${e.record}.shtml`, note: `One trim of the ${e.from} model year, standing for the years until the car next changed.` };
   const lengthM = hull.hl * 2, widthM = hull.hw * 2;
   const t = TESTS[e.record], near = t ?? relative(id, e.from), full = powertrain === 'hybrid' || powertrain === 'plug-in-hybrid' ? HYBRID_TOTAL : 1;
   const guessed = electric ? electricHp : where === 'front' ? undefined : sportsPower(e.engine);

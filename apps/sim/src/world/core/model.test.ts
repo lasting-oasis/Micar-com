@@ -5,6 +5,8 @@ import { clearCoreModels, coreModelFor, coreSheetFor, researchedFor } from './mo
 import { researchedSheets, useResearchedSheets } from './sheets';
 import { CAR_CATALOG } from '../../carCatalog';
 import { getCarSpec } from '../../carSpecs';
+import catalogYears from './catalogYears.json';
+import identity from './identity.json';
 import { CAR_MODELS } from '../../carModels';
 import { resolveVehicle } from '../vehicle';
 import { engineLocationOf } from './identity';
@@ -159,6 +161,19 @@ describe('every car of the catalogue is itself (identity.ts)', () => {
       seen.add([Math.round(chassis.mass), Math.round(hpOf(m.model)), driveline.layout, driveline.gears.length, engine.kind].join('|'));
     }
     expect(register).toBeGreaterThan(300); expect(seen.size).toBeGreaterThan(250); // the old model has seven for these
+  });
+  it('each model year drives its own gearbox and power, not those of the year its engine last changed', () => {
+    const at = (id: string, year: number) => coreModelFor({ ...cars.find(x => x.row.id === id)!.car, year }, stock, TUNE_DEF);
+    expect(at('nissan-altima', 2005).model.driveline).toMatchObject({ transmission: 'automatic' }); expect(at('nissan-altima', 2005).model.driveline.gears).toHaveLength(4);
+    expect(at('nissan-altima', 2016).model.driveline.transmission).toBe('cvt');
+    const truck = at('ford-f-150', 2018); expect(truck.model.driveline.gears).toHaveLength(10); expect(truck.sheet.horsepower!.value).toBe(375); // not the Raptor's 450
+    // The best-known models too: the car table has one trim for all years, so it speaks only for a car of no year.
+    const civic = at('honda-civic', 2005), carrera = at('porsche-911', 2007); expect(civic.source).toBe('register'); expect(civic.sheet.horsepower!.value).toBe(117); // the petrol one's
+    expect(carrera.sheet.horsepower!.value).toBeLessThan(400); // the 3.6 without the GT2's turbos
+    expect(at('toyota-camry', 2005).sheet.identity.year).toBeLessThan(2012); expect(at('toyota-camry', 2024).source).toBe('researched');
+    for (const [id, steps] of Object.entries(catalogYears)) for (let i = 0; i < steps.length; i++) {
+      expect(identity, id).toHaveProperty(String(steps[i][1])); if (i) expect(steps[i][0], id).toBeGreaterThan(steps[i - 1][0]);
+    }
   });
   it('an electric car is one by its year: a motor, one gear, no idle, no nitrous', () => {
     const e = cars.filter(({ car }) => coreSheetFor(car).sheet.powertrain?.value === 'electric'); expect(e.length).toBeGreaterThan(20);

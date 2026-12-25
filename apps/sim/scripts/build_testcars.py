@@ -1,10 +1,14 @@
 """What the EPA measured on each catalogue car: rated power, test weight, axle ratio, engine turns per mile an hour and
-road load, off its yearly lists of the cars it tested for fuel economy, matched to the fueleconomy.gov record each
-catalogue engine already names (src/world/core/identity.json).
+road load, off its yearly lists of the cars it tested for fuel economy, matched to the fueleconomy.gov record of
+each model year (src/world/core/identity.json).
 
   1. download the yearly files for 2005 on (05tstcar.csv ... 27-testcar-*.xlsx) into one folder, from
      https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy
-  2. in apps/sim: python3 -I scripts/build_testcars.py <folder>          (needs openpyxl)
+  2. in apps/sim: pnpm exec tsx scripts/build-identity.ts                 (every model year's record)
+  3. then: python3 -I scripts/build_testcars.py <folder>                  (needs openpyxl)
+
+It ends by dropping, from all three files, each year that changed nothing: the same engine, drive, gearbox and gears as the
+year before, the same power, and a weight within one 125 lb step.
 
 A record is matched on make, model name, displacement, cylinders and driven wheels, within two years either way; a test car
 with the same gearbox is preferred, then the closest name. When only the same car with
@@ -16,8 +20,8 @@ import collections, csv, glob, json, os, re, statistics, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEW = dict(year='Model Year', mfr='Vehicle Manufacturer Name', make='Represented Test Veh Make', model='Represented Test Veh Model', size='Test Veh Displacement (L)', hp='Rated Horsepower', cyl='# of Cylinders and Rotors',
-           box='Tested Transmission Type Code', gears='# of Gears', drive='Drive System Code', etw='Equivalent Test Weight (lbs.)', axle='Axle Ratio', nv='N/V Ratio', a='Target Coef A (lbf)', b='Target Coef B (lbf/mph)', c='Target Coef C (lbf/mph**2)', police='Police - Emergency Vehicle?')
-OLD = dict(year='MDLYR_DT', mfr='VI_MFR_NM', model='CL_NM', size='GBE_CID_MSR', hp='VC_RTD_HP_MSR', box='TRNS', drive='DRV_SYS_CD', etw='VC_DSN_ETW_MSR', axle='VC_AXLE_RAT_MSR', nv='VC_NV_RAT_MSR', a='TPF_DYN_TRK_A_MSR', b='TPF_DYN_TRK_B_MSR', c='TPF_DYN_TRK_C_MSR', police='GBE_PLC_IND_CD')
+           box='Tested Transmission Type Code', gears='# of Gears', drive='Drive System Code', etw='Equivalent Test Weight (lbs.)', axle='Axle Ratio', nv='N/V Ratio', a='Target Coef A (lbf)', b='Target Coef B (lbf/mph)', c='Target Coef C (lbf/mph**2)', police='Police - Emergency Vehicle?', fuel='Test Fuel Type Description')
+OLD = dict(year='MDLYR_DT', mfr='VI_MFR_NM', model='CL_NM', size='GBE_CID_MSR', hp='VC_RTD_HP_MSR', box='TRNS', drive='DRV_SYS_CD', etw='VC_DSN_ETW_MSR', axle='VC_AXLE_RAT_MSR', nv='VC_NV_RAT_MSR', a='TPF_DYN_TRK_A_MSR', b='TPF_DYN_TRK_B_MSR', c='TPF_DYN_TRK_C_MSR', police='GBE_PLC_IND_CD', fuel='VEH_FL_TYP_CD')
 DRIVE = {'F': 'FWD', 'R': 'RWD', '4': 'AWD', 'A': 'AWD', 'P': 'AWD'}
 # words that say nothing of which model it is
 NOISE = set('2WD 4WD AWD FWD RWD 4X4 4X2 4MATIC QUATTRO XDRIVE SDRIVE FFV FLEX FUEL HYBRID PHEV PLUG IN DOOR DR 2DR 4DR 5DR SEDAN COUPE CONVERTIBLE WAGON HATCHBACK HATCH CAB PICKUP TRUCK AUTO MANUAL THE NEW SERIES CLASS MODEL'.split())
@@ -57,6 +61,7 @@ def read(folder):
         for r in it:
             q = {k: r[i] if i < len(r) and r[i] is not None else '' for k, i in at.items()}; year = int(num(q['year']))
             if year < 2005 or str(q.get('police', '')).strip().upper() in ('Y', '1', 'YES'): continue
+            if str(q.get('fuel', '')).strip() == '41' or 'NATURAL GAS' in str(q.get('fuel', '')).upper(): continue   # no catalogue car runs on it: the gas Civic makes 100 hp, the petrol one 117
             if names is OLD:
                 q['size'] = num(q['size']) * 0.016387064; m = re.match(r'([A-Z]+)-?(\d*)', str(q['box']).strip()); q['box'], q['gears'] = (m.group(1), m.group(2)) if m else ('', '')
             car = dict(year=year, make=slug(q.get('make') or ''), mfr=slug(q['mfr']), model=str(q['model']), size=num(q['size']), hp=num(q['hp']), cyl=int(num(q.get('cyl', 0))), box=str(q['box']).strip().upper(), gears=int(num(q['gears'])),
@@ -103,24 +108,52 @@ def middle(xs, digits=4):
     xs = [x for x in xs if x]; return round(statistics.median_low(xs), digits) if xs else 0
 
 
+TURBO_HP_PER_LITRE = 85   # between a family car's unboosted engine (55 to 80) and a boosted one (90 up)
+
+
+NATURAL_HP_PER_LITRE = 130   # the most a road car's unboosted engine makes (911 GT3, 458): past it the test car was the turbo of the same size
+
+
 def power(cars, size, boosted):
-    """The rated power of the cars that match. One size of engine can come with and without a turbo, and the list does not say which: then the figure that suits the record's own engine."""
+    """The rated power most of the cars that match have (the lower, of two as common). One size of engine can come with and
+    without a turbo, and the list does not say which: then only those that make what the record's own kind of engine makes."""
     seen = collections.Counter(c['hp'] for c in cars); lo, hi = min(seen), max(seen)
-    if hi <= lo * 1.15 or not size: return seen.most_common(1)[0][0]
-    split = (lo + hi) / 2; side = {h: n for h, n in seen.items() if (h > split) == boosted}; return max(side, key=side.get)
+    if hi > lo * 1.15 and size: seen = {h: n for h, n in seen.items() if (h > TURBO_HP_PER_LITRE * size) == boosted} or seen
+    return min(seen, key=lambda h: (-seen[h], h))
+
+
+def same_car(engine, ids, out, a, b):
+    """Whether two years' records drive alike. A year nobody tested is taken for the year before it."""
+    if engine[a] != engine[b] or ids[a] != ids[b]: return False
+    x, y = out.get(a), out.get(b)
+    return y is None or (x is not None and x[0] == y[0] and abs(x[1] - y[1]) <= 125)
 
 
 def main(folder):
     cars = read(folder); out = {}; core = os.path.join(HERE, '../src/world/core')
     ids = json.load(open(os.path.join(core, 'identity.json'))); recs = {r['id']: r for r in csv.DictReader(open(os.path.join(HERE, '../../value/data/epa/vehicles.csv'), encoding='utf-8'))}
-    engine = {str(i): e for _, es in json.load(open(os.path.join(HERE, '../src/sound/catalogVoices.json'))).values() for _, e, i in es}
+    voices = json.load(open(os.path.join(HERE, '../src/sound/catalogVoices.json'))); years = json.load(open(os.path.join(core, 'catalogYears.json')))
+    sound = lambda k, y: [e for at, e, _ in voices[k][1] if at <= y][-1]
+    engine = {str(i): sound(k, y) for k, es in years.items() for y, i in es}
     for i, (drive, box, gears, pt) in ids.items():
         got = match(recs[i], drive, box, gears, pt, cars)
         if not got: continue
-        same, exact, kin = got; hp = power(same, num(recs[i]['displ']), bool(re.search('Turbo|Supercharged', engine[i]))); mine = [c for c in same if c['hp'] == hp]
+        same, exact, kin = got; size = num(recs[i]['displ']); boosted = bool(re.search('Turbo|Supercharged', engine[i]))
+        if size and not boosted and 'hybrid' not in pt: same = [c for c in same if c['hp'] <= NATURAL_HP_PER_LITRE * size * (2 if 'rx' in recs[i]['model'].lower() else 1)]   # a rotary counts twice its size
+        if not same: continue
+        hp = power(same, size, boosted); mine = [c for c in same if c['hp'] == hp]
         if pt == 'electric' and slug(recs[i]['make']) in ('toyota', 'lexus', 'subaru'): hp = 0   # these list what the motors hold for half an hour (RZ 450e: 177 hp, sold as 308)
         coef = sorted((c['a'], c['b'], c['c']) for c in mine if c['a'] > 0 and c['c'] > 0) if exact else []
         out[i] = [hp, middle([c['etw'] for c in mine], 0), *((middle([c['axle'] for c in mine], 2), middle([c['nv'] for c in mine], 1)) if exact and pt != 'electric' else (0, 0)), *([round(x, 5) for x in coef[len(coef) // 2]] if coef else (0, 0, 0)), int(kin)]
+    for k, es in years.items():
+        kept = []
+        for y, i in es:
+            if kept and same_car(engine, ids, out, str(kept[-1][1]), str(i)): continue
+            kept.append([y, i])
+        years[k] = kept
+    use = {str(i) for es in years.values() for _, i in es}; ids = {i: v for i, v in ids.items() if i in use}; out = {i: v for i, v in out.items() if i in use}
+    for name, rows in (('catalogYears', years), ('identity', ids)):
+        with open(os.path.join(core, name + '.json'), 'w') as f: f.write('{\n' + ',\n'.join(json.dumps(k) + ':' + json.dumps(v, separators=(',', ':')) for k, v in rows.items()) + '\n}\n')
     with open(os.path.join(core, 'testcars.json'), 'w') as f: f.write('{\n' + ',\n'.join(json.dumps(k) + ':' + json.dumps([int(x) if x == int(x) else x for x in v], separators=(',', ':')) for k, v in out.items()) + '\n}\n')
     print(len(out), 'of', len(ids), 'records')
     return ids, recs, out

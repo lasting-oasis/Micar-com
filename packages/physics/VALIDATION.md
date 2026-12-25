@@ -13,49 +13,79 @@ pnpm --filter @micar/sim exec tsx ../../packages/physics/scripts/validate.ts
 
 ## Verdict, 2026-12-25
 
-**The gate is not passed.** 2 of the 8 cars with a usable test pass every check (911 Carrera, Golf GTI); no gate car misses by more
-than twice its tolerance (the worst is 1.72); the median quarter-mile error is inside its limit; no two cars are put in the wrong order. What
-fails: only 1 car carries 5 or more checks (the gate needs 10), and the median 0-60 error is over its limit.
+**The gate is not passed.** 5 of the 8 cars with a usable test pass every check (F-150 Raptor, Civic, 911 Carrera, Camry, Golf GTI); no
+gate car misses by more than twice its tolerance (the worst is 1.72); both medians are inside their limits; no two cars are put in the wrong
+order. What fails: only 1 car carries 5 or more checks, and the gate needs 10. That takes test figures we do not have, not physics.
 
 ```
 car                                  check                                       real     model     error      tol  x tol  result
 ---------------------------------------------------------------------------------------------------------------------------------
-2024-chevrolet-corvette-stingray-z51 0-60 mph (rollout) (s)                      2.80      3.24     +0.44     0.30   1.47  MISS
-2024-chevrolet-corvette-stingray-z51 quarter mile (s)                           11.20     11.39     +0.19     0.45   0.42  pass
+2024-chevrolet-corvette-stingray-z51 0-60 mph (rollout) (s)                      2.80      3.24     +0.44     0.30   1.45  MISS
+2024-chevrolet-corvette-stingray-z51 quarter mile (s)                           11.20     11.39     +0.19     0.45   0.41  pass
 2024-chevrolet-corvette-stingray-z51 trap speed (mph)                           122.0     122.7      +0.7      4.9   0.15  pass
 2024-chevrolet-corvette-stingray-z51 70-0 mph (ft)                              149.0     139.0     -10.0     10.4   0.95  pass
-2024-ford-f-150-raptor               0-60 mph (rollout) (s)                      5.20      5.71     +0.51     0.36   1.41  MISS
-2024-ford-f-150-raptor               quarter mile (s)                           13.90     14.22     +0.32     0.56   0.58  pass
-2024-ford-f-150-raptor               trap speed (mph)                            98.0      98.2      +0.2      3.9   0.04  pass
+2024-ford-f-150-raptor               0-60 mph (rollout) (s)                      5.20      5.30     +0.10     0.36   0.28  pass
+2024-ford-f-150-raptor               quarter mile (s)                           13.90     13.85     -0.05     0.56   0.08  pass
+2024-ford-f-150-raptor               trap speed (mph)                            98.0      99.6      +1.6      3.9   0.41  pass
 2024-ford-f-150-raptor               70-0 mph (ft)                              214.0     211.0      -3.0     15.0   0.20  pass
 2024-ford-f-150-raptor               top speed (mph)                            120.0     119.6      -0.4      1.0   0.37  pass
-2024-honda-civic-sedan-lx            0-60 mph (s)                                9.70      8.89     -0.81     0.68   1.19  MISS
-2024-porsche-911-carrera             0-60 mph (rollout) (s)                      3.20      3.49     +0.29     0.30   0.97  pass
-2024-porsche-911-carrera             quarter mile (s)                           11.50     11.86     +0.36     0.46   0.77  pass
-2024-tesla-model-3-long-range-awd    0-60 mph (s)                                4.20      4.55     +0.35     0.30   1.18  MISS
-2024-tesla-model-3-long-range-awd    quarter mile (s)                           12.30     12.61     +0.31     0.49   0.64  pass
+2024-honda-civic-sedan-lx            0-60 mph (s)                                9.70      9.50     -0.20     0.68   0.29  pass
+2024-porsche-911-carrera             0-60 mph (rollout) (s)                      3.20      3.47     +0.27     0.30   0.90  pass
+2024-porsche-911-carrera             quarter mile (s)                           11.50     11.84     +0.34     0.46   0.73  pass
+2024-tesla-model-3-long-range-awd    0-60 mph (s)                                4.20      4.53     +0.33     0.30   1.09  MISS
+2024-tesla-model-3-long-range-awd    quarter mile (s)                           12.30     12.60     +0.30     0.49   0.62  pass
 2024-tesla-model-3-long-range-awd    trap speed (mph)                           114.0     110.7      -3.3      4.6   0.73  pass
 2024-tesla-model-3-long-range-awd    skidpad 200 ft (grip fitted to it) (g)     0.920     0.851    -0.069    0.040   1.72  MISS
-2024-toyota-camry-le                 0-60 mph (rollout) (s)                      7.90      7.28     -0.62     0.55   1.12  MISS
-2024-toyota-camry-le                 quarter mile (s)                           16.20     15.64     -0.56     0.65   0.86  pass
-2024-toyota-camry-le                 trap speed (mph)                            90.0      90.9      +0.9      3.6   0.26  pass
-2024-toyota-camry-le                 top speed (mph)                            133.0     132.5      -0.5      1.0   0.50  pass
-2024-toyota-tacoma-trd-off-road      0-60 mph (rollout) (s)                      7.00      6.94     -0.06     0.49   0.11  pass
-2024-toyota-tacoma-trd-off-road      quarter mile (s)                           15.30     15.29     -0.01     0.61   0.02  pass
-2024-toyota-tacoma-trd-off-road      trap speed (mph)                            91.0      89.3      -1.7      3.6   0.48  pass
-2024-toyota-tacoma-trd-off-road      70-0 mph (ft)                              171.0     188.7     +17.7     12.0   1.48  MISS
-2024-volkswagen-golf-gti-s           0-60 mph (s)                                6.10      5.96     -0.14     0.43   0.33  pass
-2024-volkswagen-golf-gti-s           quarter mile (s)                           14.40     14.19     -0.21     0.58   0.36  pass
+2024-toyota-camry-le                 0-60 mph (rollout) (s)                      7.90      7.67     -0.23     0.55   0.41  pass
+2024-toyota-camry-le                 quarter mile (s)                           16.20     15.96     -0.24     0.65   0.38  pass
+2024-toyota-camry-le                 trap speed (mph)                            90.0      89.3      -0.7      3.6   0.18  pass
+2024-toyota-camry-le                 top speed (mph)                            133.0     132.4      -0.6      1.0   0.58  pass
+2024-toyota-tacoma-trd-off-road      0-60 mph (rollout) (s)                      7.00      6.65     -0.35     0.49   0.71  pass
+2024-toyota-tacoma-trd-off-road      quarter mile (s)                           15.30     15.10     -0.20     0.61   0.33  pass
+2024-toyota-tacoma-trd-off-road      trap speed (mph)                            91.0      89.9      -1.1      3.6   0.30  pass
+2024-toyota-tacoma-trd-off-road      70-0 mph (ft)                              171.0     188.8     +17.8     12.0   1.48  MISS
+2024-volkswagen-golf-gti-s           0-60 mph (s)                                6.10      5.93     -0.17     0.43   0.41  pass
+2024-volkswagen-golf-gti-s           quarter mile (s)                           14.40     14.16     -0.24     0.58   0.42  pass
 2024-volkswagen-golf-gti-s           trap speed (mph)                            99.0      99.7      +0.7      4.0   0.19  pass
 2024-volkswagen-golf-gti-s           60-0 mph (ft)                              108.0     110.0      +2.0      7.6   0.27  pass
 
-Cars passing every check: 2 of 8.
+Calibration and basis (model parameters by how each was reached):
+  2024-chevrolet-corvette-stingray-z51 grip scale 1.0019, drag area -; sourced 17, derived 18, calibrated 2, estimated 84  (1834 ms)
+  2024-ford-f-150-raptor               grip scale 0.9718, drag area -; sourced 17, derived 9, calibrated 2, estimated 93  (2155 ms)
+  2024-honda-civic-sedan-lx            grip scale -, drag area -; sourced 17, derived 15, calibrated 0, estimated 89  (401 ms)
+  2024-porsche-911-carrera             grip scale -, drag area -; sourced 15, derived 14, calibrated 0, estimated 92  (415 ms)
+  2024-tesla-model-3-long-range-awd    grip scale 1.0870, drag area -; sourced 15, derived 12, calibrated 2, estimated 92  (617 ms)
+  2024-toyota-camry-le                 grip scale -, drag area -; sourced 17, derived 14, calibrated 0, estimated 90  (370 ms)
+  2024-toyota-tacoma-trd-off-road      grip scale 1.1000, drag area -; sourced 15, derived 9, calibrated 2, estimated 95  (1217 ms)
+  2024-volkswagen-golf-gti-s           grip scale 1.0784, drag area -; sourced 13, derived 13, calibrated 2, estimated 93  (674 ms)
+
+Cars passing every check: 5 of 8.
 Worst miss: 1.72 x its tolerance (2024-tesla-model-3-long-range-awd: skidpad 200 ft (grip fitted to it)).
-Median 0-60 error: 8.38% over every car with the figure, 5.68% over the cars passing every check (limit 4.00%).
-Median quarter-mile error: 2.32% over every car with the figure, 2.27% over the cars passing every check (limit 3.00%).
+Median 0-60 error: 3.91% over every car with the figure, 2.84% over the cars passing every check (limit 4.00%).
+Median quarter-mile error: 1.65% over every car with the figure, 1.58% over the cars passing every check (limit 3.00%).
 Cars more than 10% apart on a published figure that the core orders the other way: 0.
-Gate: 1 car(s) with 5+ checks (need 10); 0 pass every check (need 8); 0 miss(es) by more than 2x tolerance; medians not within their limits; 0 ordering inversion(s). NOT PASSED.
+Gate: 1 car(s) with 5+ checks (need 10); 1 pass every check (need 8); 0 miss(es) by more than 2x tolerance; medians within their limits; 0 ordering inversion(s). NOT PASSED.
 ```
+
+### What changed on 2026-12-25, second pass: slow cars too quick, the Raptor too slow
+
+| What | Was | Is | Source |
+| --- | --- | --- | --- |
+| Turbo engines | full torque only at the maker's quoted speed | full by about 2,000 rpm | EPA curves of a Mazda 2.5T, Ford 1.6 and 2.7, Honda 1.5 |
+| Unboosted fours of 85 hp a litre or less | their rating | 0.94 of it at the wheels | EPA curves of a Toyota 2.5, Mazda 2.0 and 2.5, GM 2.5: 0.92 to 0.97 |
+| An automatic's push through a full-throttle shift | 0.6 | 1 | EPA road log of a Camry: 95 to 101% kept |
+| Traction control pulling away | cut at 0.15 m/s of spin | at 0.3 m/s | Wheel sensors read nothing that slow; it had cut the Raptor's engine for a jump the size of the step |
+| The test driver | let the brake go in one step, slammed the throttle shut on a spinning tyre | lifts over 0.2 s, eases off | 15 rpm of launch speed was worth 0.6 s to one car |
+
+| 0-60, s | real | was | is |
+| --- | --- | --- | --- |
+| F-150 Raptor | 5.2 | 5.71 | **5.30** |
+| Civic | 9.7 | 8.89 | **9.50** |
+| Camry | 7.9 | 7.28 | **7.67** |
+
+The middle 0-60 miss went from 8.4% to 3.9%. The last two rows are judgement, sized to the step and to the fault, not to a car's time. In the game's own
+table (18 cars, none of it read by the model) family fours are now within 6%; still out: small turbos 8 to 14% quick (Equinox, Escape, Malibu,
+CR-V), BMW's turbos 11 to 14% slow, a Camaro SS 17% slow, F-150 and Tundra 11 to 12% slow. The middle miss there is 10.3%, no better than before.
 
 ### What changed on 2026-12-25: torque converters as the US EPA measured them
 
@@ -96,10 +126,6 @@ Checked and left alone: the Camry's engine. EPA's full-throttle curve for it and
 
 ### The misses that remain
 
-- **Camry** 0-60: 0.07 s outside. EPA's own full-pedal stall of this car stopped at 2,230 rpm where its converter would allow 2,800: its computer
-  holds the engine back on the line, which is not modelled.
-- **Raptor** 0-60: 0.15 s outside, see above.
-- **Civic** 0-60: one Consumer Reports figure for a heavier Sport. The CVT's behaviour from rest is the likely rest of it (design stage 5).
 - **Corvette** 0-60: 0.14 s outside. Held by traction off the line.
 - **Tesla** 0-60 and skidpad: power is the lowest of several published figures; grip is at the top of the all-season range.
 - **Tacoma** 70-0: no tyre category on file, so it stops on the class's all-terrain tyre.

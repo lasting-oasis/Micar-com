@@ -3,6 +3,7 @@
 // its tCharger/sCharger columns are omitted from the smaller valuation snapshot.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { CAR_MODELS } from '../src/carModels';
+import { sameLine } from './car-lines';
 import { MAKE_ALIAS, matches, norm, parseCsv } from '../../value/scripts/epa-shared';
 
 const [columns, ...rows] = parseCsv(readFileSync(process.argv[2], 'utf8'));
@@ -13,16 +14,7 @@ const records = rows.map(r => Object.fromEntries(fields.map(f => [f, r[columns.i
 const output: string[] = [];
 for (const car of CAR_MODELS) {
     const byMake = records.filter(r => (MAKE_ALIAS[r.make] ?? r.make) === car.make);
-    // Two catalog labels name whole performance ranges. Follow one body of the appropriate shape
-    // across years. The AMG GT model here is the sports car, rather than its four-door relative.
-    const sameLine = (r: typeof byMake[number]) => {
-        if (car.id === 'audi-rs') return /^RS ?7\b/i.test(r.model);
-        if (car.id === 'bmw-m') return /^M3\b/i.test(r.model);
-        if (car.id === 'mercedes-benz-amg-gt') return /two seater/i.test(r.VClass);
-        if (car.id === 'toyota-gr86') return Number(r.year) >= 2022;
-        return true;
-    };
-    const candidates = byMake.filter(sameLine).filter(r => matches(car.make, car.model, r.model) || norm(r.baseModel) === norm(car.model));
+    const candidates = byMake.filter(r => sameLine(car.id, r)).filter(r => matches(car.make, car.model, r.model) || norm(r.baseModel) === norm(car.model));
     if (!candidates.length) { console.error('No EPA match:', car.make, car.model); continue; }
     const rank = (r: typeof candidates[number]) => norm(r.model) === norm(car.model) ? 0 : norm(r.baseModel) === norm(car.model) ? 1 : 2;
     candidates.sort((a, b) => Number(a.year) - Number(b.year) || rank(a) - rank(b) || a.model.length - b.model.length || Number(a.id) - Number(b.id));

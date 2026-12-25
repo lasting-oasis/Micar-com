@@ -38,6 +38,14 @@ const FOUR_PI = 4 * PI;
 const IDLE_SHARE = 0.6, IDLE_SHARE_TURBO = 0.45;
 // A turbo starts to make boost at this share of the speed where it reaches full boost.
 const THRESHOLD_SHARE = 0.45;
+// Where a turbo engine really reaches its full torque, against the speed its maker quotes for the peak. The EPA's
+// dynamometer had four of them at full torque by about 2,000 rpm: a Mazda 2.5 quoted at 2,000, a Ford 1.6 at 2,500, a
+// Ford 2.7 V6 at 3,000 and a Honda 1.5 at 1,700. So a quoted speed between 2,000 and 3,000 stands for 2,000 rpm, and a
+// higher one for two thirds of itself, as the 2.7's does (nobody has measured one: a big turbo is late, and stays so).
+const FULL_BOOST_RPM = 2000, FULL_BOOST_SHARE = 2 / 3;
+// From there to the quoted speed torque still creeps up (d ln T / d ln omega, on average): 2% for half as much speed
+// again, so the peak itself stays where the maker puts it.
+const FULL_BOOST_CREEP = 0.05;
 // Below that threshold a turbo engine is an unboosted engine, whose torque rises only gently with speed: this
 // elasticity (d ln T / d ln omega) gives about 11% more torque for each doubling of speed.
 const UNBOOSTED_RISE = 0.15;
@@ -119,15 +127,16 @@ function makeTarget(spec: EngineSpec): Target {
   // power peak must be below peak torque, and power on the torque plateau must stay below peak power.
   const wPower = Math.max(spec.peakPowerOmega, 1.02 * pMax / tMax);
   const wHigh = Math.min(Math.max(spec.peakTorqueOmegaHigh, spec.peakTorqueOmegaLow), 0.97 * pMax / tMax);
-  const wLow = Math.min(spec.peakTorqueOmegaLow, wHigh);
-  const wIdle = spec.idle > 0 ? Math.min(spec.idle, 0.8 * wLow) : 0.3 * wLow;
   const turbo = spec.kind === 'turbo';
+  const wLow = Math.min(spec.peakTorqueOmegaLow, wHigh);
+  const wFull = turbo ? Math.min(wLow, Math.max(FULL_BOOST_RPM * RPM, FULL_BOOST_SHARE * wLow)) : wLow;
+  const wIdle = spec.idle > 0 ? Math.min(spec.idle, 0.8 * wLow) : 0.3 * wLow;
   const tIdle = (turbo ? IDLE_SHARE_TURBO : IDLE_SHARE) * tMax;
   const tPower = pMax / wPower;
   const wRed = Math.max(spec.redline, 1.02 * wPower);
   const powerAtRed = pMax / (1 + REDLINE_FALL * (wRed / wPower - 1));
   t.wIdle = wIdle; t.tIdle = tIdle; t.wLow = wLow; t.wHigh = wHigh; t.wPower = wPower; t.tPower = tPower;
-  t.wThreshold = Math.max(THRESHOLD_SHARE * wLow, wIdle);
+  t.wThreshold = Math.max(THRESHOLD_SHARE * wFull, wIdle);
 
   const uI = dln(wIdle), uL = dln(wLow), uH = dln(wHigh), uP = dln(wPower), uR = dln(wRed);
   const yI = dln(tIdle), yM = dln(tMax), yP = dln(tPower), yR = dln(powerAtRed / wRed);
@@ -141,6 +150,7 @@ function makeTarget(spec: EngineSpec): Target {
       const uT = dln(t.wThreshold);
       ku.push(uT); ky.push(Math.min(yI + UNBOOSTED_RISE * (uT - uI), yM - 0.1)); ke.push(UNBOOSTED_RISE);
     }
+    if (wFull < 0.999 * wLow) { const uF = dln(wFull); ku.push(uF); ky.push(yM - FULL_BOOST_CREEP * (uL - uF)); ke.push(2 * FULL_BOOST_CREEP); }
   } else {
     // Idle to torque peak: elasticity falls straight from eI to 0, steep early and rounding into the peak, as an
     // unboosted engine (or one with a crank-driven blower) fills its cylinders better and better.

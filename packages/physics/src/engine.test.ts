@@ -208,9 +208,27 @@ describe('boost', () => {
       expect(off).toBeGreaterThan(lo);           // N m: 9 to 14 bar of brake mean effective pressure, unboosted
       expect(off).toBeLessThan(hi);
     }
-    // Below its boost threshold (1350 rpm for a 3000 rpm torque peak) there is no boost to miss.
+    // Below its boost threshold (900 rpm for a 3000 rpm torque peak, which is really there from 2000) there is no boost to miss.
     const truck = buildEngine(spec(TRUCK_V6));
-    expect(engineTorque(truck, 1200 * RPM, 1, 0)).toBe(engineTorque(truck, 1200 * RPM, 1, 1));
+    expect(engineTorque(truck, 850 * RPM, 1, 0)).toBe(engineTorque(truck, 850 * RPM, 1, 1));
+  });
+
+  it('a turbo engine is at full torque by about 2000 rpm, as the four the EPA measured are, whatever later speed its maker quotes', () => {
+    // Share of the peak at 1250, 1500, 1750 and 2000 rpm: the least and the most of a Mazda 2.5, a Ford 1.6 and 2.7 and a Honda 1.5.
+    const measured = [[1250, 0.59, 0.71], [1500, 0.77, 0.91], [1750, 0.85, 0.99], [2000, 0.98, 1]] as const;
+    for (const quoted of [2000, 2500, 3000]) {
+      const e = buildEngine(spec({ ...TRUCK_V6, tqRpm: quoted }));
+      for (const [rpm, lo, hi] of measured) {
+        const share = full(e, rpm) / (TRUCK_V6.lbft * LBFT);
+        expect(share, `${quoted}: ${rpm} rpm`).toBeGreaterThan(lo - 0.03);
+        expect(share, `${quoted}: ${rpm} rpm`).toBeLessThan(hi + 0.03);
+      }
+    }
+    // One quoted later still (nobody measured such a one) comes in later, and one quoted earlier is left as it is.
+    const late = buildEngine(spec({ ...TRUCK_V6, tqRpm: 3900 }));
+    expect(full(late, 2000)).toBeLessThan(0.95 * TRUCK_V6.lbft * LBFT);
+    expect(full(late, 2650)).toBeGreaterThan(0.97 * TRUCK_V6.lbft * LBFT);
+    expect(full(buildEngine(spec({ ...TRUCK_V6, tqRpm: 1500 })), 1500)).toBeCloseTo(TRUCK_V6.lbft * LBFT, 0);
   });
 
   it('a supercharger has no lag: its boost is there whatever the boost state', () => {
