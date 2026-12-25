@@ -126,6 +126,8 @@ export type TyreParams = {
   relaxLat: number; relaxLong: number;
   /** Rolling resistance coefficient. */
   rollRes: number;
+  /** The part of rollRes that a coast-down's A already holds (all of it with one on file, else 0): on a road the tyre then adds nothing, on grass or gravel what is over a road's. */
+  rollOnFile: number;
   /** Pneumatic trail at small slip, m. */
   trail0: number;
   /** Grip over a touring tyre's on a fully wet road, on loose ground and on snow (surfaces.ts). */

@@ -1,17 +1,18 @@
 // Run in apps/sim: node --import tsx scripts/build-car-voices.ts /path/to/vehicles.csv
 // Use the full fueleconomy.gov download (https://www.fueleconomy.gov/feg/download.shtml):
 // its tCharger/sCharger columns are omitted from the smaller valuation snapshot.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { CAR_MODELS } from '../src/carModels';
 import { sameLine } from './car-lines';
+import { LISTED, listedVoice, wheelbaseOf, writeVoices } from './listed-cars';
 import { MAKE_ALIAS, matches, norm, parseCsv } from '../../value/scripts/epa-shared';
 
 const [columns, ...rows] = parseCsv(readFileSync(process.argv[2], 'utf8'));
-const fields = ['year', 'id', 'make', 'model', 'baseModel', 'displ', 'cylinders', 'tCharger', 'sCharger', 'fuelType1', 'VClass', 'eng_dscr'];
+const fields = ['year', 'id', 'make', 'model', 'baseModel', 'displ', 'cylinders', 'tCharger', 'sCharger', 'fuelType1', 'VClass', 'eng_dscr', 'trany'];
 for (const f of fields) if (!columns.includes(f)) throw new Error('Missing EPA column ' + f);
 const records = rows.map(r => Object.fromEntries(fields.map(f => [f, r[columns.indexOf(f)]])))
     .filter(r => Number(r.year) >= 2005);
-const output: string[] = [];
+const output: Record<string, unknown> = {};
 for (const car of CAR_MODELS) {
     const byMake = records.filter(r => (MAKE_ALIAS[r.make] ?? r.make) === car.make);
     const candidates = byMake.filter(r => sameLine(car.id, r)).filter(r => matches(car.make, car.model, r.model) || norm(r.baseModel) === norm(car.model));
@@ -42,12 +43,8 @@ for (const car of CAR_MODELS) {
         if (voice !== last) changes.push([Number(r.year), voice, Number(r.id)]);
         last = voice;
     }
-    const b = readFileSync(new URL('../public/cars/' + car.id + '.glb', import.meta.url));
-    const gltf = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)));
-    const body = gltf.nodes.find((n: { name: string }) => n.name === 'body');
-    const { wheels } = JSON.parse(body.extras.micar);
-    const wheelbaseM = Number((wheels.rear.z - wheels.front.z).toFixed(3));
-    output.push('  ' + JSON.stringify(car.id) + ': ' + JSON.stringify([wheelbaseM, changes]));
+    output[car.id] = [wheelbaseOf(car.id), changes];
 }
-if (output.length !== CAR_MODELS.length) throw new Error('Incomplete model coverage');
-writeFileSync(new URL('../src/sound/catalogVoices.json', import.meta.url), '{\n' + output.join(',\n') + '\n}\n');
+if (Object.keys(output).length !== CAR_MODELS.length) throw new Error('Incomplete model coverage');
+for (const id of Object.keys(LISTED)) output[id] = listedVoice(id, records);
+writeVoices(output);

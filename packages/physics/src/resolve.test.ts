@@ -1,3 +1,5 @@
+import { SURFACE } from './surfaces';
+import { rollingResistance } from './tyre';
 import { describe, expect, it } from 'vitest';
 import type { BodyClass, Drivetrain, Induction, PhysicsSheet, Powertrain, Source, Sourced, VehicleModel } from './types';
 import { BODY_CLASSES, CHASSIS_CLASS, FAMILY_FOUR, SUSPENSION_GRADE, TYRE_CATEGORY, tyreGripScaleRange } from './classes';
@@ -115,8 +117,9 @@ function problems(m: VehicleModel): string[] {
     ['handbrake', m.brakes.handbrakeTorque], ['dragArea', m.aero.dragArea], ['limiterSpeed', m.systems.limiterSpeed],
   ];
   for (const t of [m.tyreFront, m.tyreRear]) {
-    for (const [k, v] of Object.entries(t)) if (k !== 'rollRes' && !(v > 0)) bad.push(`tyre.${k} = ${v}`);
+    for (const [k, v] of Object.entries(t)) if (k !== 'rollRes' && k !== 'rollOnFile' && !(v > 0)) bad.push(`tyre.${k} = ${v}`);
     if (!(t.rollRes >= 0)) bad.push(`tyre.rollRes = ${t.rollRes}`);
+    if (!(t.rollOnFile >= 0 && t.rollOnFile <= t.rollRes)) bad.push(`tyre.rollOnFile = ${t.rollOnFile}`);
   }
   for (const [k, v] of positive) if (!(v > 0)) bad.push(`${k} = ${v}`);
   for (const [k, v] of [['arbFront', c.arbFront], ['arbRear', c.arbRear], ['antiDive', c.antiDive], ['antiSquat', c.antiSquat]] as const) if (!(v >= 0 && Number.isFinite(v))) bad.push(`${k} = ${v}`);
@@ -333,7 +336,7 @@ describe('every parameter says how it was reached', () => {
     for (const s of [blank('van'), fullSheet(), tableSheet('pickup', '4WD', TABLE.pickup)]) {
       const { model, basis } = resolveModel(s);
       const keys = parameterKeys(model);
-      expect(keys.length, s.id).toBe(121);
+      expect(keys.length, s.id).toBe(123);
       expect(Object.keys(basis).sort(), s.id).toEqual(keys);
       for (const k of keys) expect(['sourced', 'derived', 'calibrated', 'estimated'], k).toContain(basis[k]);
     }
@@ -344,7 +347,7 @@ describe('every parameter says how it was reached', () => {
       const { basis } = resolveModel(blank(bc));
       const notEstimated = Object.entries(basis).filter(([, b]) => b !== 'estimated').map(([k]) => k);
       expect(notEstimated, bc).toEqual([]);
-      expect(Object.keys(basis).length, bc).toBe(121);
+      expect(Object.keys(basis).length, bc).toBe(123);
     }
   });
 
@@ -420,10 +423,13 @@ describe('air', () => {
     expect(model.aero.dragArea).toBeCloseTo(0.7995, 4);
     expect(model.aero.roadLoadA).toBeCloseTo(35 * 4.4482216152605, 9);       // 155.7 N
     expect(model.aero.roadLoadB).toBeCloseTo(0.15 * 4.4482216152605 / 0.44704, 9);   // 1.49 N per m/s
-    expect(model.tyreFront.rollRes).toBe(0);
-    expect(model.tyreRear.rollRes).toBe(0);
+    // The A holds the tyres' rolling loss: on a road they add none of their own, in a gravel trap (0.15) what is over the road's.
+    for (const t of [model.tyreFront, model.tyreRear]) {
+      expect(rollingResistance(t, 4000, SURFACE.asphalt.rolling)).toBe(0);
+      expect(rollingResistance(t, 4000, SURFACE['gravel-trap'].rolling)).toBeGreaterThan(0.1 * 4000);
+    }
     expect(basis['aero.dragArea']).toBe('derived');
-    expect(basis['tyreFront.rollRes']).toBe('derived');
+    expect(basis['tyreFront.rollOnFile']).toBe('derived');
     // The same car without its coast-down: Cd x area and the all-season tyre's 0.0085.
     s.roadLoadA = null; s.roadLoadB = null; s.roadLoadC = null;
     const plain = resolveModel(s).model;

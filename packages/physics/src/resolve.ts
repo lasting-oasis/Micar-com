@@ -228,7 +228,7 @@ function readSize(f: Sourced<string> | null): TyreSize | null {
 /**
  * One axle's tyre from its size, its category's figures and the car's grip scale: loaded radius 0.97 of the free one,
  * reference load from the size, stiffness per reference load from the category. With a coast-down's A on file its
- * rolling resistance is 0 (the A holds it). parts.ts builds a tyre part's tyres with this.
+ * rolling resistance on a road is in it (rollOnFile). parts.ts builds a tyre part's tyres with this.
  */
 export function tyreParams(size: TyreSize, category: TyreCategory, gripScale: number, rollingOnFile: boolean): TyreParams {
   const t = TYRE_CATEGORY[category];
@@ -239,7 +239,7 @@ export function tyreParams(size: TyreSize, category: TyreCategory, gripScale: nu
     cAlpha0: t.cAlphaPerFz * fz0, fzStiffPeak: FZ_STIFF_PEAK_RATIO * fz0, cKappaPerFz: t.cKappaPerFz,
     relaxLat: t.relaxLat, relaxLong: t.relaxLong,
     // A coast-down's A already holds the tyres' rolling loss; counting it twice would slow the car twice.
-    rollRes: rollingOnFile ? 0 : t.rollRes,
+    rollRes: t.rollRes, rollOnFile: rollingOnFile ? t.rollRes : 0,
     trail0: TRAIL0,
     wetGrip: t.wetGrip, looseGrip: t.looseGrip, snowGrip: t.snowGrip, tempBest: t.tempBest, tempSpread: t.tempSpread, wearEnergy: t.wearEnergy,
   };
@@ -249,7 +249,7 @@ export function tyreParams(size: TyreSize, category: TyreCategory, gripScale: nu
  * The tyres and wheels: each axle's size as printed (one axle's size stands for the other when only one is on file;
  * the class's sizes when neither is), loaded radius 0.97 of the free one; the category on file, else the class's,
  * for everything else; muY0 the category's times the calibrated grip scale, held to the category's range. With a
- * coast-down's A on file the rolling resistance is in it, so the tyres' is 0.
+ * coast-down's A on file the rolling resistance is in it, so the tyres add none on a road (rollOnFile).
  */
 export function resolveTyres(sheet: PhysicsSheet, layout: SheetLayout, basis: Record<string, Basis>): ResolvedTyres {
   const cls = CLASS_TYRES[layout.bodyClass];
@@ -283,7 +283,7 @@ export function resolveTyres(sheet: PhysicsSheet, layout: SheetLayout, basis: Re
     basis[`${axle}.cAlpha0`] = 'estimated';
     basis[`${axle}.fzStiffPeak`] = 'estimated';
     for (const k of ['muXRatio', 'loadSens', 'slideRatio', 'slideFall', 'cKappaPerFz', 'relaxLat', 'relaxLong', 'trail0', 'wetGrip', 'looseGrip', 'snowGrip', 'tempBest', 'tempSpread', 'wearEnergy']) basis[`${axle}.${k}`] = 'estimated';
-    basis[`${axle}.rollRes`] = rollingOnFile ? 'derived' : 'estimated';
+    basis[`${axle}.rollRes`] = 'estimated'; basis[`${axle}.rollOnFile`] = rollingOnFile ? 'derived' : 'estimated';
   }
   basis.wheelInertiaFront = 'estimated';
   basis.wheelInertiaRear = 'estimated';
@@ -777,7 +777,7 @@ export type DrivelineInputs = { engine: EngineModel; chassis: ChassisModel; tyre
  */
 export function powerLimitedSpeed(wheelPower: number, chassis: ChassisModel, tyres: ResolvedTyres, aero: AeroModel): number {
   const L = chassis.a + chassis.b;
-  const rolling = chassis.mass * G * (tyres.front.rollRes * chassis.b + tyres.rear.rollRes * chassis.a) / L + aero.roadLoadA;
+  const rolling = chassis.mass * G * ((tyres.front.rollRes - tyres.front.rollOnFile) * chassis.b + (tyres.rear.rollRes - tyres.rear.rollOnFile) * chassis.a) / L + aero.roadLoadA;
   const air = 0.5 * RHO_AIR * aero.dragArea;
   const surplus = (v: number): number => wheelPower - v * (rolling + aero.roadLoadB * v + air * v * v);
   let lo = 0, hi = 300;

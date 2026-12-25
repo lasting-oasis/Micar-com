@@ -34,6 +34,28 @@ TWIN = {('gmc', 'terrain'): ('chevrolet', 'Equinox'), ('gmc', 'yukon'): ('chevro
         ('mercury', 'mountaineer'): ('ford', 'Explorer'), ('lincoln', 'mkt'): ('ford', 'Flex'), ('lincoln', 'mkc'): ('ford', 'Escape'), ('jeep', 'patriot'): ('jeep', 'Compass'), ('jeep', 'compass'): ('jeep', 'Patriot'), ('chrysler', '200'): ('dodge', 'Avenger')}
 
 
+# The listed cars of scripts/listed-cars.ts whose rows go by a name of their own. The list gives the wheels the machine turned, not the car's: an all-wheel drive
+# RAV4 or Pilot stands there as front drive, an X5 as rear drive, so for these the name alone says which it is.
+NAMED = {'toyota-rav4': r'RAV4 (LIMITED )?(AWD|4WD)', 'toyota-supra': r'(GR )?SUPRA( 3\.0)?', 'ford-ranger': r'RANGER( - SUPER CREW CAB| 4WD)?', 'ford-explorer': r'EXPLORER (4WD|AWD)', 'honda-pilot': r'PILOT (4WD|AWD).*',
+         'honda-accord': r'ACCORD( LX.*SEDAN)?', 'chevrolet-silverado': r'K1[05](00)? SILVERADO( K1[05])?( 4WD)?|SILVERADO (K1[05] )?4WD', 'bmw-m4': r'M4 COUPE', 'bmw-x5': r'X5 XDRIVE ?(30|35|40)I'}
+
+
+def misprint(c):
+    """GM's five-cylinder 3.7 of 2007 and 2008 stands in some rows with 190 hp and in the others, and in 2009, with 245: the same engine."""
+    return c['mfr'].startswith('general') and abs(c['size'] - 3.65) < 0.06 and c['hp'] == 190
+
+
+def named(rec, pattern, box, gears, cars):
+    """The rows of a listed car by its name, of the nearest year that has any (a car stays the same for as long as five: the list has the M4 coupe of 2015 alone, for all to 2020); of those the ones with its own gearbox, if there are."""
+    year = int(rec['year']); size = num(rec['displ']); figure = re.search(r'(\d\d)I$', rec['model'].upper()); want = 'manual' if box == 'manual' else 'cvt' if box in ('cvt', 'ecvt') else 'auto'
+    for y in sorted(range(year - 5, year + 3), key=lambda y: (abs(y - year), y)):
+        mine = [c for c in cars[y] if same_make(slug(rec['make']), c) or (c['make'] or c['mfr']).startswith('bmw') and rec['model'].startswith('GR ')]   # BMW tests the Supra
+        mine = [c for c in mine if abs(c['size'] - size) <= 0.06 and re.fullmatch(pattern, re.sub(r'\s+', ' ', c['model'].upper().strip())) and (not figure or figure.group(1) + 'I' in c['model'].upper())]
+        for keep, exact in ((lambda c: box_kind(c['box']) == want and (want == 'cvt' or c['gears'] == gears), True), (lambda c: box_kind(c['box']) == want, False)):
+            if any(map(keep, mine)): return [c for c in mine if keep(c)], exact, False
+    return None
+
+
 def num(x):
     try: return float(str(x).strip())
     except ValueError: return 0.0
@@ -67,7 +89,7 @@ def read(folder):
             car = dict(year=year, make=slug(q.get('make') or ''), mfr=slug(q['mfr']), model=str(q['model']), size=num(q['size']), hp=num(q['hp']), cyl=int(num(q.get('cyl', 0))), box=str(q['box']).strip().upper(), gears=int(num(q['gears'])),
                        drive=DRIVE.get(str(q['drive']).strip().upper()[:1], ''), etw=num(q['etw']), axle=num(q['axle']), nv=num(q['nv']), a=num(q['a']), b=num(q['b']), c=num(q['c']))
             if car['size'] < 0.15 or car['size'] > 90: car['size'] = 0   # how the lists write a battery car: 0.001, 0.01, 99.999
-            if 40 <= car['hp'] <= 2100 and car['hp'] != 999 and car['etw'] > 0: by[year].append(car)
+            if 40 <= car['hp'] <= 2100 and car['hp'] != 999 and car['etw'] > 0 and not misprint(car): by[year].append(car)
     return by
 
 
@@ -135,8 +157,9 @@ def main(folder):
     voices = json.load(open(os.path.join(HERE, '../src/sound/catalogVoices.json'))); years = json.load(open(os.path.join(core, 'catalogYears.json')))
     sound = lambda k, y: [e for at, e, _ in voices[k][1] if at <= y][-1]
     engine = {str(i): sound(k, y) for k, es in years.items() for y, i in es}
+    whose = {str(i): k for k, es in years.items() for _, i in es}
     for i, (drive, box, gears, pt) in ids.items():
-        got = match(recs[i], drive, box, gears, pt, cars)
+        got = whose[i] in NAMED and named(recs[i], NAMED[whose[i]], box, gears, cars) or match(recs[i], drive, box, gears, pt, cars)
         if not got: continue
         same, exact, kin = got; size = num(recs[i]['displ']); boosted = bool(re.search('Turbo|Supercharged', engine[i]))
         if size and not boosted and 'hybrid' not in pt: same = [c for c in same if c['hp'] <= NATURAL_HP_PER_LITRE * size * (2 if 'rx' in recs[i]['model'].lower() else 1)]   # a rotary counts twice its size

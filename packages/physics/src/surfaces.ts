@@ -77,7 +77,7 @@ export function onLoose(p: TyreParams, loose: number, out: TyreParams): TyrePara
   out.slideRatio = p.slideRatio + loose * (LOOSE_SLIDE_RATIO - p.slideRatio);
   out.slideFall = p.slideFall;
   out.cAlpha0 = p.cAlpha0 * soft; out.cKappaPerFz = p.cKappaPerFz * soft; out.fzStiffPeak = p.fzStiffPeak;
-  out.relaxLat = p.relaxLat; out.relaxLong = p.relaxLong; out.rollRes = p.rollRes;
+  out.relaxLat = p.relaxLat; out.relaxLong = p.relaxLong; out.rollRes = p.rollRes; out.rollOnFile = p.rollOnFile;
   out.trail0 = p.trail0 * (1 - 0.5 * loose);
   return out;
 }

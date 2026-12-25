@@ -40,7 +40,7 @@ const surface: SurfaceSample = { height: 0, gradX: 0, gradY: 0, grip: 1, rolling
 const roadHeight = new Float64Array(4);
 const loose = new Float64Array(4);
 // Each wheel's tyre as it behaves on the loose ground under it (surfaces.ts onLoose), filled only when it is on some.
-const looseTyre: TyreParams[] = [0, 1, 2, 3].map(() => ({ radius: 0, width: 0, fz0: 0, muY0: 0, muXRatio: 0, loadSens: 0, slideRatio: 0, slideFall: 0, cAlpha0: 0, fzStiffPeak: 0, cKappaPerFz: 0, relaxLat: 0, relaxLong: 0, rollRes: 0, trail0: 0, wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 0, tempSpread: 1, wearEnergy: 1 }));
+const looseTyre: TyreParams[] = [0, 1, 2, 3].map(() => ({ radius: 0, width: 0, fz0: 0, muY0: 0, muXRatio: 0, loadSens: 0, slideRatio: 0, slideFall: 0, cAlpha0: 0, fzStiffPeak: 0, cKappaPerFz: 0, relaxLat: 0, relaxLong: 0, rollRes: 0, rollOnFile: 0, trail0: 0, wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 0, tempSpread: 1, wearEnergy: 1 }));
 /** The surface grip under each wheel (what brakes.ts and systems.ts read). */
 const grip = new Float64Array(4);
 // Each wheel's place in the body (x forward, y left), m, and the cosine and sine of its steer angle.

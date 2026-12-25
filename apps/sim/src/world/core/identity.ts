@@ -22,6 +22,8 @@ const TESTS = tests as unknown as Record<string, [hp: number, testLb: number, ax
 const TEST_LOAD_LB = 300, LB = 0.45359237;
 /** The list rates a hybrid's engine alone; with its motor it makes about a quarter more (Prius 98 and 121, Camry 184 and 225, Maverick 162 and 191 hp). */
 export const HYBRID_TOTAL = 1.23;
+/** Makes whose cars the register calls hybrid for a starter-generator on a 48 V circuit (a 330i, an X5 xDrive40i): the list's power for those is the car's whole. */
+const MILD = /^(alfa-romeo|audi|bentley|bmw|jaguar|jeep|land-rover|maserati|mercedes-benz|mini|porsche|ram|rolls-royce|volvo)-/;
 /** A car saved without a year is taken for this one, as world/vehicle.ts takes it. */
 const LATEST = 2024;
 
@@ -31,6 +33,14 @@ export function engineOf(make: string, model: string, year?: number): { from: nu
   const upTo = <T extends readonly [number, ...unknown[]]>(list: readonly T[]): T => { let at = list[0]; for (const e of list) if (e[0] <= (year ?? LATEST)) at = e; return at; };
   const [from, record] = upTo(steps);
   return { from, engine: upTo(v[1])[1], record, wheelbaseM: v[0] };
+}
+
+/** Whether the EPA tested a car's very kind: then its sheet is that year's, though a hybrid's total power is worked out from the engine's. */
+export function testedIn(make: string, model: string, year?: number): boolean { return ratedPowerOf(make, model, year) !== null; }
+
+/** The power the EPA has for a car in a model year (a hybrid's engine alone), or null when it tested none. */
+export function ratedPowerOf(make: string, model: string, year?: number): number | null {
+  const e = engineOf(make, model, year), t = e && TESTS[e.record]; return t && !t[7] && t[0] > 0 ? t[0] : null;
 }
 
 // Engines behind the driver, by model id: common knowledge of the cars, on no register, so the sheet calls it an estimate.
@@ -73,7 +83,7 @@ export function identitySheet(car: { make: string; model: string; year?: number 
   const [drive, transmission, gears, powertrain] = r, id = modelIdOf(car.make, car.model), hull = hullFor({ ...car, bodyStyle: style }), electric = powertrain === 'electric';
   const where = engineLocationOf(id, car.year), source: Source = { kind: 'agency', name: 'US EPA, fueleconomy.gov', url: `https://www.fueleconomy.gov/feg/noframes/${e.record}.shtml`, note: `One trim of the ${e.from} model year, standing for the years until the car next changed.` };
   const lengthM = hull.hl * 2, widthM = hull.hw * 2;
-  const t = TESTS[e.record], near = t ?? relative(id, e.from), full = powertrain === 'hybrid' || powertrain === 'plug-in-hybrid' ? HYBRID_TOTAL : 1;
+  const t = TESTS[e.record], near = t ?? relative(id, e.from), full = powertrain === 'plug-in-hybrid' || (powertrain === 'hybrid' && !MILD.test(id)) ? HYBRID_TOTAL : 1;
   const guessed = electric ? electricHp : where === 'front' ? undefined : sportsPower(e.engine);
   // Of another badge or other driven wheels (kin), or the engine of a hybrid: near the truth, and called an estimate.
   const curbKg = near ? (near[1] - TEST_LOAD_LB) * LB : curbKgOf(lengthM, widthM, style, electric), hp = t && t[0] > 0 ? Math.round(t[0] * full) : guessed;

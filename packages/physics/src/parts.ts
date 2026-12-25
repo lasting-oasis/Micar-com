@@ -680,7 +680,7 @@ function refitTyres(f: Fit, category: TyreCategory, widthAdd: number): void {
     estimate(f, ['wheelInertiaFront', 'wheelInertiaRear']);
   }
   f.category = category; f.gripScale = scale; f.sizeFront = sf; f.sizeRear = sr;
-  for (const axle of ['tyreFront', 'tyreRear']) for (const k of ['width', 'fz0', 'muY0', 'cAlpha0', 'fzStiffPeak', 'rollRes']) f.basis[`${axle}.${k}`] = 'estimated';
+  for (const axle of ['tyreFront', 'tyreRear']) for (const k of ['width', 'fz0', 'muY0', 'cAlpha0', 'fzStiffPeak', 'rollRes', 'rollOnFile']) f.basis[`${axle}.${k}`] = 'estimated';
   const { fadeTemp } = m.brakes;
   m.brakes = resolveBrakes(f.layout, m.chassis, tyresNow(f), f.basis);
   m.brakes.fadeTemp = fadeTemp;
@@ -952,11 +952,11 @@ function setPressure(p: TyreParams, multiple: number): void {
   p.muY0 *= 1 - PRESSURE_LOSS * (k - 1) * (k - 1);
   const stiff = dpow(k, 0.4);
   p.cAlpha0 *= stiff; p.relaxLat /= stiff; p.relaxLong /= stiff;
-  p.rollRes *= dpow(k, -0.5);
+  const easy = dpow(k, -0.5); p.rollRes *= easy; p.rollOnFile *= easy;
 }
 
 function touchTyre(f: Fit, axle: 'tyreFront' | 'tyreRear'): void {
-  for (const k of ['muY0', 'muXRatio', 'cAlpha0', 'relaxLat', 'relaxLong', 'rollRes']) touch(f, `${axle}.${k}`);
+  for (const k of ['muY0', 'muXRatio', 'cAlpha0', 'relaxLat', 'relaxLong', 'rollRes', 'rollOnFile']) touch(f, `${axle}.${k}`);
 }
 
 /** What describeBuild says about one part of a build. */
