@@ -100,6 +100,7 @@
 - [x] Grids of 4, 8, 12 and 16 (MW-04), switched off until the owner raises the ceiling, and what sixteen cars cost, measured: `d2be1a2`, `30d2c97`
 - [x] The server follows a car through a hairpin in every lap, and from the back of a sprint's grid: `3ba4ab9`
 - [x] A connection that drops in a race, a sign-in that is lost with it, a page the phone put to sleep: `c39211b`, `0006e59`
+- [x] No honest finish is refused as impossible: the least time of a drag comes from the quickest car there is, and the lab drives them all against it: `e6d0d61`
 - [x] The start of a paid race is confirmed, a late result finds its race, and whose page it is is what the device says: `8f5646f`, `e09c501`
 - [x] An outrun that was won is paid once, also when the line went with it, and a page that comes back by itself leaves the account where its driver went on: `5d2ef82`
 
@@ -126,7 +127,7 @@ Each of these is a piece of work of its own. Tasks 8, 9 and 12 wait for the owne
 
 **Files:** `src/world/vehicleRecords.ts` (`read`)
 
-The five records name a source for 143 of their 171 figures. The other 28 are what cars of that class have, or worked out from the rest, and say so. One source has been opened, the EPA's list of the cars tested for fuel economy in 2024, and has 24 of them. The other 119 were read in the excerpts a web search shows: the session that wrote them could not reach the sites (makers, the agency's filings, a magazine's tests, forums, price lists).
+The five records name a source for 143 of their 171 figures. The other 28 are what cars of that class have, or worked out from the rest, and say so. One source has been opened, the EPA's list of tested cars for the model year 2024, and has 24 of them: 15 that were there before, and 9 that come from it. The other 119 were read in the excerpts a web search shows: the session that wrote them could not reach the sites (makers, the agency's filings, a magazine's tests, forums, price lists).
 
 - [x] The EPA's list opened, 24 figures found in it, and the drag of the five put right against its coast-downs: `520319d`
 - [ ] Open each other page the record names; correct the figure where the page says something else, and raise that record's `version` with it
@@ -148,11 +149,12 @@ Where a researched car's test has a stop or a skidpad, today's car meets it, bec
 
 ### Task 10: Figures of their own for the cars that have none
 
-298 cars with an engine drive as the typical car of their body. The EPA's yearly lists of tested cars (https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy, free to use) have 240 of them under their own names in the years 2010 to 2026, each with its power, engine, gears, axle, weight class and what holds it back as it coasts. Most of the other 58 stand there under another name ("E 350" for an E-Class) or are older.
+298 cars with an engine drive as the typical car of their body. The EPA's yearly lists of tested cars (https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy, free to use) have about 240 of them under their own names in the years 2010 to 2026, each with its power, engine, gears, axle, weight class and what holds it back as it coasts. Most of the other 58 stand there under another name ("E 350" for an E-Class) or are older.
 
-- [ ] A script that reads the lists into one row for each model and year, with the test vehicle's number beside it
-- [ ] The 36 cars of the table built from the same lists and held against their listed 0-60 and top speed, before any other car is changed: that is the check that this makes a car more like itself
-- [ ] The 240 built the same way, the panel saying where their figures come from; grip and brakes stay those of their class, which no list has
+- [x] The drag of the 36 listed cars from the lists for 2017 to 2026, each held back at 70 mph as the middle one of those like it (`lab/coastDowns.tsv`): `55b41bf`
+- [ ] A script that reads the lists into one row for each model and year, with the test vehicle's number beside it. What misleads there: rows of the cold test (procedure 11) carry 10% more than the car's own, so take the highway test's (3); a power of 1 or 999 stands for none; a hybrid has its engine's power alone; some models have the make's name before their own; and a name can find the wrong car ("1 Series" only the electric one), so somebody looks at every match
+- [ ] The 36 given their gears, axles and weights from the lists too and held against their listed 0-60 and top speed, before any other car is changed: that is the check that this makes a car more like itself
+- [ ] The others built the same way, the panel saying where their figures come from; grip and brakes stay those of their class, which no list has
 - [ ] `lab cars`, `lab rivals --full`, and the prizes and stages looked at again: many of these cars will be quicker or slower than today
 
 ### Task 11: People, phones and ears
