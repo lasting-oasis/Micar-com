@@ -6,7 +6,7 @@ import { FIT_VERSION, MOST_LAUNCH, MOST_STOP, NEAR_PAD, POWER_BAND, engineFamily
 import { baselines, stock } from './lab/cars';
 import { coastDowns, heldBack } from './lab/coastDowns';
 import { NO_INPUT, makeVehicle, stepVehicle, type Params, type VehicleSpec } from './physics';
-import { MPH, predict } from './predict';
+import { MPH, predict, topSpeed } from './predict';
 import { RECORDS, recordSpec, type VehicleRecord } from './vehicleRecords';
 import table from './vehicles.json';
 
@@ -27,9 +27,10 @@ describe('a real car on the road', () => {
     for (const { name, make, model, style } of ROWS) {
       const real = getCarSpec({ make, model }), P = stock(specFor({ make, model, bodyStyle: style })), at = (mph: number): number => (P.cdA * (mph * MPH) ** 2 + P.roll) / 4.4482216;
       expect(coastDowns().get(name)!.length, `${name}: tested cars`).toBeGreaterThanOrEqual(2); expect(Math.abs(heldBack(name, 70) - real.heldAt70!), `${name}: carSpecs.ts against coastDowns.tsv`).toBeLessThanOrEqual(.51);
-      if (at(70) < real.heldAt70! * .99) less.push(name); else expect(at(70) / real.heldAt70! - 1, name).toBeLessThan(.01); for (const mph of [50, 100]) off[mph] += Math.abs(at(mph) / heldBack(name, mph) - 1) / ROWS.length;
+      if (at(70) < real.heldAt70! * .99) less.push(name); expect(at(70) / real.heldAt70! - 1, name).toBeLessThan(.01); expect(at(70) / real.heldAt70! - 1, name).toBeGreaterThan(-.06); for (const mph of [50, 100]) off[mph] += Math.abs(at(mph) / heldBack(name, mph) - 1) / ROWS.length;
     }
     expect(less).toEqual(['BMW Z4']); expect(off[50]).toBeLessThan(.07); expect(off[100]).toBeLessThan(.07); // the Z4's power would not reach its listed 155 mph against all of it
+    const z4 = stock(specFor({ make: 'BMW', model: 'Z4', bodyStyle: 'sports' })), top = topSpeed({ ...z4, vmax: Infinity }) / MPH; expect(top).toBeGreaterThan(154.9); expect(top).toBeLessThan(155.4); // it is given as much of it as its power can take there, and no less
   });
   it('has the power it is listed with, exactly, when its launch is what was missing', () => { const f = fitCar(chassisOf('sports'), getCarSpec({ make: 'Ford', model: 'Mustang' })); expect(f.power).toBe(1); expect(f.launch).toBeGreaterThan(1.2); expect(f.launch).toBeLessThan(MOST_LAUNCH); expect(f.got.hp).toBe(460); });
   it('changes when its figures do: 15 hp more is a faster quarter mile, 0.2 s less another launch, and what does not fit is said', () => {

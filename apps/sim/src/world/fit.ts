@@ -13,7 +13,7 @@ import { FT, MPH, peaks, predict, timeTo, topSpeed, type Prediction } from './pr
 import { SCHEMA, recordSpec, type RecordFit, type VehicleRecord } from './vehicleRecords';
 
 /** Raise it when the rules below change: every row is then out of date. */
-export const FIT_VERSION = 3;
+export const FIT_VERSION = 4;
 /** The most a launch may ask of the tyres, and how far from the listed power a car may go. */
 export const MOST_LAUNCH = 1.6, POWER_BAND: readonly [number, number] = [.85, 1.2];
 export { MOST_STOP };
@@ -43,9 +43,9 @@ function least(lo: number, hi: number, ok: (x: number) => boolean): number { for
 /** The drag with which a stock car is held back at 70 mph by this many pounds, what the game takes for its tyres among them. */
 function dragOf(s: VehicleSpec, lbf: number): number { const P = stock({ ...s, cd: 1 }), v = 70 * MPH; return round((lbf * 4.4482216 - P.roll) / (P.cdA * v * v), 3); }
 
-/** What the car does on the road, beside its listing. */
+/** What the car does on the road, beside its listing. More digits than anybody is shown: a figure rounded twice can come out another than the Garage's own. */
 export type Got = { hp: number; t60: number; quarter: number; trapMph: number; topMph: number };
-const gotOf = (R: Prediction): Got => ({ hp: Math.round(R.hp), t60: round(R.t60 ?? 99, 2), quarter: round(R.slip?.quarter ?? 99, 2), trapMph: round(R.slip?.trapMph ?? 0, 1), topMph: round(R.topMs / MPH, 1) });
+const gotOf = (R: Prediction): Got => ({ hp: Math.round(R.hp), t60: round(R.t60 ?? 99, 3), quarter: round(R.slip?.quarter ?? 99, 2), trapMph: round(R.slip?.trapMph ?? 0, 1), topMph: round(R.topMs / MPH, 3) });
 export type Fitted = { spec: VehicleSpec; /** what its launch asks of the tyres (1: nothing extra) */ launch: number; /** its power against the listed one */ power: number; got: Got; /** the listed figures it does not meet */ misses: ('0-60' | 'top speed')[] };
 
 /** The launch, and the part of its power, that a listed 0-60 is met with: the grip its tyres have for pulling first, then power. */

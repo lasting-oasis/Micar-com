@@ -78,6 +78,13 @@ describe('what a panel says of a car', () => {
   it('for the cars of the table: what they do too, close to what they are listed with', () => {
     for (const c of CARS) { const v = resolveVehicle(c); if (v.kind !== 'table') continue; const panel = panelSpecOf(c), p = predict(stock(specFor(c))); expect(off(panel.hp, p.hp), c.model).toBeLessThan(.01); expect(Math.abs(panel.zeroToSixty - p.t60!), c.model).toBeLessThanOrEqual(.05); expect(panel.engine).toBe(getCarSpec(c).engine); }
   });
+  it('and the same power, 0-60 and top speed as the Garage, to the last digit either of them shows', () => {
+    const garage = new Map<string, string>(), apart: string[] = [], show = (hp: number, sixty: number, mph: number): string => `${Math.round(hp)} hp ${sixty.toFixed(1)} s ${Math.round(mph)} mph`; for (const c of CARS) for (const year of [2024, 2010]) {
+      const car = { ...c, year }, s = specFor(car), key = JSON.stringify({ ...s, id: '', name: '', hull: null }), panel = panelSpecOf(car), said = show(panel.hp, panel.zeroToSixty, panel.topSpeedMph);
+      if (!garage.has(key)) { const p = predict(stock(s)); garage.set(key, show(p.hp, p.t60!, p.topMs / MPH)); } if (said !== garage.get(key)) apart.push(`${c.make} ${c.model} ${year}: ${said}, in the Garage ${garage.get(key)}`);
+    }
+    expect(apart).toEqual([]);
+  });
   it('for a researched car: how many of its figures somebody has found at their source', () => {
     for (const r of RECORDS) { const v = resolveVehicle(inWorld(r, 2024)), panel = panelSpecOf(inWorld(r, 2024)); expect(v.unread).toEqual(checkable(r).filter(k => !r.read.includes(k))); expect(panel.figures, r.id).toBe(checkable(r).length); expect(panel.unread, r.id).toBe(panel.figures - r.read.length); }
   });
