@@ -14,7 +14,7 @@ import { Report, type Suite } from '../suite';
 
 /** Where the wall used to pay most, before a knock into one cost speed along it as well: 1.27 and 1.32 s (events and metres along them). */
 const PAID = [['drylagoon_x', 3108], ['harbour_gp', 3007]] as const, paidOnce = (event: string, a: number): boolean => PAID.some(([e, at]) => trackOfEvent(e) === trackOfEvent(event) && Math.abs(a - at) < 2);
-/** The computer's best driver uses 97% of the grip. Who brakes later is 0.4 to 0.6 s quicker without a wall at each of the three bends where one comes nearest to paying, so a ride that beats that driver by less than this (s) beats nobody. */
+/** The computer's best driver uses 96% of the grip. Who brakes later is 0.4 to 0.6 s quicker without a wall at each of the three bends where one comes nearest to paying, so a ride that beats that driver by less than this (s) beats nobody. */
 const SPARE = .35;
 /** How it is ridden: from `lead` m before the bend to `tail` m after it, `over` m beyond the road's edge on the outside, the wheel turned towards the wall by `push` while the car touches it, and at `cap` m/s at most where the bend begins. */
 type Ride = { a: number; b: number; o: number; cap: number; slow: number; push: number };
