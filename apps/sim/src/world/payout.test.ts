@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, refundUnfit, runOf, scoreCap, ENTRY_TTL_MS } from './payout';
+import { applyPayout, validateEnter, validateFinish, validateOutrun, OUTRUN_MIN_MS, PAID_COOLDOWN_MS, COUNTDOWN_S, DRAG_PULL, VMAX, raceFloor, eventDistance, outrunEvent, clampTune, partPrice, ensureStrip, refundUnfit, runOf, scoreCap, ENTRY_TTL_MS } from './payout';
 import { applyRecord, saveRecord } from './accounts';
 import { bestsFor } from './bests';
 import { rulesStamp } from './rules';
+import { TOO_EARLY } from './settle';
 import { EVENTS, freshStrip, carState, withV } from './data';
 import { routeFor, TRACKS } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
@@ -71,19 +72,23 @@ describe('validateEnter', () => {
 });
 
 describe('the time floor', () => {
-  const royalDrag = EVENTS.find(e => e.id === 'royal_drag')!, harbourGp = EVENTS.find(e => e.id === 'harbour_gp')!;
-  it('is the distance over the type\'s top average: a quarter mile at 50 m/s, the circuits at 65 m/s', () => {
-    expect(VMAX).toEqual({ drag: 50, sprint: 65, circuit: 65, streetx: 65, drift: 65 });
-    expect(raceFloor(royalDrag)).toBeCloseTo(402 / 50, 1);
+  const royalDrag = EVENTS.find(e => e.id === 'royal_drag')!, harbourGp = EVENTS.find(e => e.id === 'harbour_gp')!, halfMile = EVENTS.find(e => e.id === 'mountain_drag')!;
+  it('is the distance at 65 m/s, and a drag\'s from a standstill at 16 m/s² all the way', () => {
+    expect(VMAX).toEqual({ sprint: 65, circuit: 65, streetx: 65, drift: 65 }); expect(DRAG_PULL).toBe(16);
+    expect(raceFloor(royalDrag)).toBeCloseTo(7.09, 2); expect(raceFloor(halfMile)).toBeCloseTo(10.03, 2);
     expect(eventDistance(EVENTS.find(e => e.id === 'royal_gp')!)).toBe(routeFor('royal_gp').len * 2);
     expect(raceFloor(harbourGp)).toBeCloseTo(eventDistance(harbourGp) / 65, 5);
     expect(Math.abs(raceFloor(EVENTS.find(e => e.id === 'ardennes_gp')!) - 2 * 6969 / 65)).toBeLessThan(1);
     expect(ENTRY_TTL_MS).toBe(45 * 60 * 1000);
   });
-  it('refuses a drag run under 9 s and a finish sooner than the countdown plus the floor', () => {
-    expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 1, 7.5), 60000).ok).toBe(false);
-    expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 1, 8.5), 11000).ok).toBe(false); // 11 s < 3.0 + 8.04
+  it('refuses a drag that no car could drive, and a finish sooner than the countdown plus the floor', () => {
+    expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 1, 7), 60000)).toEqual({ ok: false, reason: 'impossible time' });
+    expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 1, 8.5), 10000)).toEqual({ ok: false, reason: TOO_EARLY }); // 10 s < 3.0 + 7.09
     expect(validateFinish({ eventId: 'royal_drag', startedAt: 0 }, finish('royal_drag', 1, 8.5), (COUNTDOWN_S + 8.5) * 1000)).toEqual({ ok: true, pos: 1 });
+  });
+  it('pays the quickest honest runs there are: 7.6 s over the quarter mile, 11.5 s over the half (lab/quickest.ts)', () => {
+    for (const [ev, t] of [['royal_drag', 7.6], ['mountain_drag', 11.5]] as const) expect(validateFinish({ eventId: ev, startedAt: 0 }, finish(ev, 1, t), (COUNTDOWN_S + t) * 1000), ev).toEqual({ ok: true, pos: 1 });
+    expect(validateFinish({ eventId: 'mountain_drag', startedAt: 0 }, finish('mountain_drag', 1, 10), 60000).ok).toBe(false);
   });
   it('holds a circuit to 65 m/s over every lap', () => {
     expect(validateFinish({ eventId: 'harbour_gp', startedAt: 0 }, finish('harbour_gp', 1, 90), 600000).ok).toBe(false);

@@ -1,12 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { CARRY_MS, RunCheck } from './runCheck';
+import { CARRY_MS, RUN_V, RunCheck } from './runCheck';
 import { eventDistance } from './payout';
-import { EVENTS, type EventDef } from './data';
+import { EVENTS, FLEET_SPECS, type EventDef } from './data';
+import { stock } from './lab/cars';
+import { predict } from './predict';
 import { TRACKS, routeFor, trackLoaded } from './strip/district';
 import { readTrackSync, setTrackDir } from './strip/districtNode';
 import { routePoint } from './strip/routes';
 import { GATE_OVER_M } from './strip/gates';
+import { RATE_MAX } from './strip/remote';
 
 beforeAll(() => { setTrackDir(path.resolve(process.cwd(), 'public/strip/tracks')); for (const t of TRACKS) readTrackSync(t.id); });
 const GO = 1_000_000, ev = (id: string): EventDef => EVENTS.find(e => e.id === id)!;
@@ -23,6 +26,9 @@ function drive(c: RunCheck, id: string, v: number, o: { from?: number; to?: numb
 }
 
 describe("a run followed by its poses", () => {
+  it('no car a room lends comes near the speed that is taken for impossible, here or on another screen: they stay stock', () => {
+    const top = Math.max(...Object.values(FLEET_SPECS).map(s => predict(stock(s)).topMs)); expect(top).toBeGreaterThan(60); expect(top).toBeLessThan(67); for (const most of [RUN_V, RATE_MAX]) expect(most).toBeGreaterThan(1.3 * top);
+  });
   it('every kind of route: home at the instant the poses crossed the line, seen whole', () => {
     for (const id of ['harbour_gp', 'lagoons_sprint', 'royal_drag', 'figure8_gp', 'harbour_drift']) {
       const c = check(id), at = drive(c, id, 55, { side: 4 });

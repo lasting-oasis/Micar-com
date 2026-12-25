@@ -5,7 +5,7 @@
 import { crossGate, gatesOf, type Gate } from './strip/gates';
 import { routeProgress, type Route } from './strip/routes';
 
-/** Metres a second no car of the game reaches (the fastest build tops out under 70). */
+/** Metres a second that no car a room lends reaches (they are stock, and top out under 67: runCheck.test.ts). */
 export const RUN_V = 100;
 /** Further from the route's line than this a car is off the circuit (the walls stand about 4 m off a tarmac at most 6 m
  *  to each side): its run stands still until it is back, and then takes up where a car could have got to. */

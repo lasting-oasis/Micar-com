@@ -17,7 +17,7 @@ const who = (id: string) => ({ id, name: id.toUpperCase() });
 const m = (room: Room, id: string) => room.members.find(x => x.id === id)!;
 const states = (room: Room) => room.members.map(x => x.state);
 
-/** A waiting room on the Royal Park Quarter (a 402 m drag: its floor is 402 / 50 = 8.04 s) with a (the host), b and c. */
+/** A waiting room on the Royal Park Quarter (a 402 m drag: its floor is 7.09 s, payout.ts raceFloor) with a (the host), b and c. */
 function open3(eventId = 'royal_drag') {
   const rooms = new Map<string, Room>();
   const made = createRoom(rooms, who('a'), { eventId, car: 'ronin' }, 1, () => 0.3);
@@ -245,8 +245,8 @@ describe('the finish', () => {
   });
   it('a claim under the floor of the track never stands, even inside the tolerance', () => {
     const { room } = racing3(0);
-    expect(finish(room, 'a', 7.94, 8_240)).toEqual({ ok: true }); // the server saw 8.24 s; nobody covers 402 m in 7.94
-    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 8.24 });
+    expect(finish(room, 'a', 6.95, 7_250)).toEqual({ ok: true }); // the server saw 7.25 s; nobody covers 402 m in 6.95
+    expect(m(room, 'a')).toMatchObject({ state: 'finished', time: 7.25 });
   });
   it('a finish before the floor has passed is refused', () => {
     const { room } = racing3(0);

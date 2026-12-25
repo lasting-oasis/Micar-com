@@ -16,9 +16,11 @@ export type FinishMsg = { eventId: string; pos: number; time: number | null; sco
 export type EventEntry = { eventId: string; startedAt: number; carId?: string; car?: string; key?: string; style?: number; until?: number };
 export type Reward = { cash: number; octane: number; rep: number; stamps: string[] };
 
-/** The fastest realistic average speed by event type, m/s: a quarter-mile drag (402 m) in no less than about
- *  8 s is 50 m/s; on the real circuits (and their sectors) a fully tuned car averages well under 65 m/s (234 km/h). */
-export const VMAX: Readonly<Record<EventType, number>> = { drag: 50, sprint: 65, circuit: 65, streetx: 65, drift: 65 };
+/** Faster than any car goes round an event of this type, on average, m/s: with every part there is the quickest one averages under 46. */
+export const VMAX: Readonly<Record<Exclude<EventType, 'drag'>, number>> = { sprint: 65, circuit: 65, streetx: 65, drift: 65 };
+/** Harder than any car pulls from a standstill to the end of a drag, on average, m/s²: with every part there is the quickest one pulls 13.8 over the quarter mile (7.62 s) and 12.1 over
+ *  the half mile (11.55 s). The lab drives them all, and says when a car comes near (lab/suites/endings.ts). */
+export const DRAG_PULL = 16;
 /** The countdown before the green light (EventRunner counts 3.6 → 0.6, so 3.0 s of wall clock): on the server's clock, but not in the run's time. */
 export const COUNTDOWN_S = 3.0;
 /** Paid events are at least this far apart per socket (a finish sooner pays nothing). */
@@ -45,8 +47,8 @@ export function eventDistance(ev: EventDef): number {
   return ev.loop ? len * (ev.laps || 1) : len;
 }
 
-/** The least time an event can take, in seconds from the green light: its distance over VMAX for its type. */
-export function raceFloor(ev: EventDef): number { return eventDistance(ev) / VMAX[ev.type]; }
+/** The least time an event can take, in seconds from the green light: its distance at VMAX, or a drag's at DRAG_PULL all the way from a standstill. */
+export function raceFloor(ev: EventDef): number { const d = eventDistance(ev); return ev.type === 'drag' ? Math.sqrt(2 * d / DRAG_PULL) : d / VMAX[ev.type]; }
 /** The most a drift can score: every metre of its route at the best angle under the highest multiplier. */
 export const scoreCap = (ev: EventDef): number => driftCeiling(eventDistance(ev));
 
