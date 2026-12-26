@@ -3,11 +3,15 @@
 // car's physics: the model, its tyres and its systems are the same under every preset; only the inputs differ.
 //
 //   Casual    steering held just under the front tyres' peak slip at the present speed, steering that slows with
-//             road speed, counter-steer help, ABS, traction and stability control on, automatic gears, and the
-//             throttle eased while the driven wheels spin.
-//   Standard  (the default) the same steering limit a little looser, no throttle easing, the car's own systems on,
-//             the gears the driver chose.
-//   Pure      the wheel goes where it is put; systems as the driver sets them; manual gears if chosen.
+//             road speed, counter-steer help, ABS, traction and stability control on in every car, automatic gears,
+//             and the throttle eased while the driven wheels spin.
+//   Standard  (the default) the same steering limit a little looser, no throttle easing, ABS, traction and stability
+//             control on in every car, the gears the driver chose.
+//             Both steer a rotation the driver did not ask for out by themselves (STEER_OUT).
+//   Pure      the wheel goes where it is put; the systems the car was built with, as the driver sets them; manual
+//             gears if chosen.
+// In every car: one car in eight of the game was built before the law asked for the systems, and with Garage parts in it
+// full gas did nothing but spin its wheels and turn it round. Casual and Standard lend it the three (Controls.aids).
 // The steering limit holds the front at its peak only while the car is cornering: once the rear slides past its peak
 // slip angle, or the car turns faster than any steady corner at its speed lets it, the side of the limit that would
 // push it further round closes in toward the way the front axle is going, so the front stops feeding the rotation.
@@ -41,7 +45,7 @@ export type AssistConfig = {
   easeThrottle: boolean;
   /** Automatic gears whatever the driver chose. */
   autoGears: boolean;
-  /** The car's systems: always on, or as the driver sets them. */
+  /** ABS, traction and stability control: on in every car, whether it was built with them or not; or the car's own, as the driver sets them. */
   systems: 'on' | 'driver';
   /** In a drift, how many times further than otherwise the steering limit lets the rear slide (and the car turn) before it closes in. */
   driftRoom: number;
@@ -55,6 +59,25 @@ export const SPIN_FROM = 1;
 export const SPIN_FULL = 1.5;
 /** Standard's drift room (AssistConfig.driftRoom): a slide of about 0.5 rad is held before the limit closes in. */
 export const DRIFT_ROOM = 2.5;
+
+/**
+ * The limit goes by the slip the rear will have this much later at the rate it is changing, s (read over SLIDE_LAG).
+ * Closing on the slip alone was a spring without a damper: with the wheel held still and the foot down it caught the
+ * tail, let the front go completely, caught it again, and nine in ten rear-drive cars with every Garage part in them
+ * weaved on the road, their front wheels swinging 8 degrees every three quarters of a second. In a drift it goes by the
+ * slip alone: there a slide that builds is what is wanted.
+ */
+export const SLIDE_AHEAD = 0.15;
+export const SLIDE_LAG = 0.05;
+
+/**
+ * A rotation the driver did not ask for is steered out first, before a brake or the engine has to do it: the front
+ * wheels turn against it by this many times the angle that much yaw takes in a steady corner (the core's s.escSteer,
+ * none in a drift or where stability control is off). Without it a four-wheel-drive car with every Garage part in it
+ * could settle into a slide at 100 mph and go on turning 12 degrees a second with the wheel let go, the engine cut and
+ * a front brake on, its front tyres pushing it round.
+ */
+export const STEER_OUT = 3;
 
 /** The least room a slide thrown with the handbrake has, in any preset. */
 export const THROWN_ROOM = 2.5;
@@ -86,11 +109,11 @@ export type DriverWish = {
   thrown?: boolean;
 };
 
-/** The layer's memory from one sub-step to the next. */
-export type AssistMemory = { steer: number; ease: number };
+/** The layer's memory from one sub-step to the next: the wheel, the throttle's easing, and the rear's slip SLIDE_LAG ago. */
+export type AssistMemory = { steer: number; ease: number; slip: number };
 
 /** A fresh memory: wheel straight, throttle not eased. */
-export function assistMemory(): AssistMemory { return { steer: 0, ease: 1 }; }
+export function assistMemory(): AssistMemory { return { steer: 0, ease: 1, slip: 0 }; }
 
 /** The front tyres' peak slip angle, rad, at their present loads. */
 export function frontPeakSlip(s: VehicleState): number {
@@ -101,18 +124,18 @@ export function frontPeakSlip(s: VehicleState): number {
  * The road-wheel angles (rad, positive left) the steering limit allows: the front axle's course, plus and minus the
  * share of peak slip; on the side that turns the car the way it is turning round, closed in toward the course as its
  * rear slides past its peak slip angle (physics rearSlip, SLIDE_FROM to SLIDE_FULL of it) or as it turns faster than a
- * steady corner allows (SPIN_FROM to SPIN_FULL), each `room` times further in a drift. Closed all the way, the front
- * wheels point where the front axle is going and push neither way: the rear's grip straightens the car. (Held at the
- * front's peak there, a family sedan after a keyboard lane change wound itself into a 55 degree slide.) Null below the
- * speed where it applies.
+ * steady corner allows (SPIN_FROM to SPIN_FULL), each `room` times further in a drift; `slip` is the rear's slip it goes
+ * by (its own now, unless told where it is heading). Closed all the way, the front wheels point where the front axle is
+ * going and push neither way: the rear's grip straightens the car. (Held at the front's peak there, a family sedan
+ * after a keyboard lane change wound itself into a 55 degree slide.) Null below the speed where it applies.
  */
-export function steerWindow(s: VehicleState, share: number, room = 1): { lo: number; hi: number; fade: number } | null {
+export function steerWindow(s: VehicleState, share: number, room = 1, slip = rearSlip(s)): { lo: number; hi: number; fade: number } | null {
   // At a walk the course angle means little and a car must reach full lock to park: the limit fades in from 3 to 6 m/s.
   const fade = Math.min(1, Math.max(0, (s.u - 3) / 3));
   if (!(fade > 0)) return null;
   const m = s.model, course = Math.atan2(s.v + m.chassis.a * s.r, s.u), lim = share * frontPeakSlip(s);
   // The rear sliding to the left (positive) turns the car round to the right: the bound below the course closes.
-  const slip = rearSlip(s), slide = ramp(Math.abs(slip), SLIDE_FROM * room, SLIDE_FULL * room);
+  const slide = ramp(Math.abs(slip), SLIDE_FROM * room, SLIDE_FULL * room);
   const spin = ramp(Math.abs(s.r) * s.u / (0.5 * (m.tyreFront.muY0 + m.tyreRear.muY0) * G), SPIN_FROM * room, SPIN_FULL * room);
   const closeLo = Math.max(slip > 0 ? slide : 0, s.r < 0 ? spin : 0), closeHi = Math.max(slip < 0 ? slide : 0, s.r > 0 ? spin : 0);
   return { lo: course - lim * (1 - closeLo), hi: course + lim * (1 - closeHi), fade };
@@ -131,7 +154,7 @@ function drivenRange(m: VehicleModel): [number, number] {
 
 /**
  * Turns one sub-step's wish into the core's controls under a preset. `dt` is the sub-step (1/120 s); `tel` is the
- * telemetry of the step before. Writes steer, throttle, brake, handbrake, gear, nitrous and the three systems;
+ * telemetry of the step before. Writes steer, throttle, brake, handbrake, gear, nitrous, the three systems, aids and steerAid;
  * leaves clutch, autoClutch and launchOmega to the caller (they belong to the race start and the pulling away).
  */
 export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleState, tel: Telemetry, mem: AssistMemory,
@@ -146,20 +169,26 @@ export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleStat
   mem.steer = step >= 2 || !(step === step) ? target : mem.steer + Math.max(-step, Math.min(step, target - mem.steer));
 
   // The road-wheel angle the driver asks for: the steering slider scales lock per input, the rack stops it at full lock.
-  let delta = Math.max(-maxSteer, Math.min(maxSteer, mem.steer * wish.steerMul * maxSteer));
+  const asked = Math.max(-maxSteer, Math.min(maxSteer, mem.steer * wish.steerMul * maxSteer));
+  let delta = cfg.slipShare !== null ? asked + STEER_OUT * s.escSteer : asked;
   if (cfg.counterSteer > 0 && s.u > 0 && !(wish.thrown && wish.handbrake > 0)) { // not against a lever that is being pulled
     // Into the slide by the body's slip angle (the old model's assist, beta = atan2(v, max(|u|, 1.2))), fading in from 3 to 8 m/s.
     const beta = Math.atan2(s.v, Math.max(speed, 1.2));
     delta += cfg.counterSteer * Math.min(1, Math.max(0, (s.u - 3) / 5)) * beta;
   }
   if (cfg.slipShare !== null) {
-    const w = steerWindow(s, cfg.slipShare, wish.thrown ? Math.max(THROWN_ROOM, cfg.driftRoom) : wish.drift ? cfg.driftRoom : 1);
+    const slip = rearSlip(s), ahead = wish.drift ? slip : slip + (slip - mem.slip) * (SLIDE_AHEAD / SLIDE_LAG);
+    mem.slip += (slip - mem.slip) * Math.min(1, dt / SLIDE_LAG);
+    const w = steerWindow(s, cfg.slipShare, wish.thrown ? Math.max(THROWN_ROOM, cfg.driftRoom) : wish.drift ? cfg.driftRoom : 1, ahead);
     if (w) {
       const held = delta < w.lo ? w.lo : delta > w.hi ? w.hi : delta;
       delta += w.fade * (held - delta);
     }
   }
   c.steer = Math.max(-1, Math.min(1, delta / maxSteer));
+  // What of that is this layer's and not the driver's. Stability control goes by the driver: read off the wheels, the
+  // limit's own counter-steer in a slide was a driver turning the other way, and it braked and cut the engine against it.
+  c.steerAid = c.steer - asked / maxSteer;
 
   // Throttle: Casual eases it while the driven wheels spin past their tyres' peak (a forward launch or exit), and
   // gives it back over half a second once they grip.
@@ -185,9 +214,11 @@ export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleStat
   // Gears: Casual is always automatic; reverse is reverse in every preset.
   c.gear = cfg.autoGears && wish.gear !== -1 ? AUTO_GEAR : wish.gear;
 
-  // Systems: on (Casual, Standard) or as the driver has them (Pure); a drift turns stability and traction control off.
-  const own = cfg.systems === 'on';
-  c.abs = own ? true : systems.abs;
-  c.tcs = !wish.drift && (own ? true : systems.tcs);
-  c.esc = !wish.drift && (own ? true : systems.esc);
+  // Systems: on in every car (Casual, Standard) or the car's own as the driver has them (Pure); a drift turns stability
+  // and traction control off.
+  const on = cfg.systems === 'on';
+  c.aids = on;
+  c.abs = on ? true : systems.abs;
+  c.tcs = !wish.drift && (on ? true : systems.tcs);
+  c.esc = !wish.drift && (on ? true : systems.esc);
 }

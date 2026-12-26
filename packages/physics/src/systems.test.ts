@@ -6,8 +6,9 @@ import { AUTO_GEAR } from './types';
 import { autoShift, hasShiftPoints, limiterCut, prepareShiftPoints, shiftUpOmega, stabilityControl, tractionControl } from './systems';
 import { fixtureModel } from './fixtures';
 import { G, tableAt } from './math';
-import { createState, defaultControls } from './state';
+import { FLAT, createState, defaultControls } from './state';
 import { maxDeflectionX, peakSlipRatio, relaxStep, tyreForces, tyreMuX, tyreMuY } from './tyre';
+import { createVehicle, hashState, step } from './vehicle';
 
 // The fixture: a 1,600 kg rear-drive coupe on summer tyres (0.33 m radius, peak braking or driving slip near 12%),
 // wheelbase 2.70 m, a 7,000 rpm V8 (idle 697 rpm) and a six-speed manual: 3.50 2.10 1.50 1.15 0.92 0.76, final drive 3.70.
@@ -284,9 +285,17 @@ function brakeYawMoment(s: VehicleState): number {
 // At 25 m/s on dry asphalt the tyres hold about 10 m/s^2 sideways: a yaw rate of 0.40 rad/s; the system aims at 90% of it.
 const LIMIT_R = 0.36;
 
+/** The wheel has been held where it is for two seconds: the yaw the unit looks for has caught up with it. */
+function heldFor(s: VehicleState, c: Controls = controls(), seconds = 2): VehicleState {
+  const brakes = Array.from(s.wheelBrake);
+  for (let k = 0; k < seconds / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, c, DRY, H); }
+  s.wheelBrake.set(brakes); s.escSide = 1;
+  return s;
+}
+
 describe('stability control', () => {
   it('brakes the outer front wheel (the right one in a left turn) when the car yaws far more than the steering asks', () => {
-    const s = cornering(0.03, 0.8);
+    const s = heldFor(cornering(0.03, 0.8));
     stabilityControl(s, controls(), DRY, H);
     expect(s.wheelBrake[1]).toBeGreaterThan(200);
     expect(s.wheelBrake[0]).toBe(0); expect(s.wheelBrake[2]).toBe(0); expect(s.wheelBrake[3]).toBe(0);
@@ -295,7 +304,7 @@ describe('stability control', () => {
   });
 
   it('brakes the inner rear wheel (the left one in a left turn) when the car yaws far less than the steering asks', () => {
-    const s = cornering(0.06, 0.05);
+    const s = heldFor(cornering(0.06, 0.05));
     stabilityControl(s, controls(), DRY, H);
     expect(s.wheelBrake[2]).toBeGreaterThan(200);
     expect(s.wheelBrake[0]).toBe(0); expect(s.wheelBrake[1]).toBe(0); expect(s.wheelBrake[3]).toBe(0);
@@ -303,18 +312,18 @@ describe('stability control', () => {
   });
 
   it('does the mirror image in a right turn: the left front for oversteer, the right rear for understeer', () => {
-    const over = cornering(-0.03, -0.8);
+    const over = heldFor(cornering(-0.03, -0.8));
     stabilityControl(over, controls(), DRY, H);
     expect(over.wheelBrake[0]).toBeGreaterThan(200);
     expect(over.wheelBrake[1] + over.wheelBrake[2] + over.wheelBrake[3]).toBe(0);
-    const under = cornering(-0.06, -0.05);
+    const under = heldFor(cornering(-0.06, -0.05));
     stabilityControl(under, controls(), DRY, H);
     expect(under.wheelBrake[3]).toBeGreaterThan(200);
     expect(under.wheelBrake[0] + under.wheelBrake[1] + under.wheelBrake[2]).toBe(0);
   });
 
   it('catches a spin the driver is counter-steering: yawing left with the wheels turned right, it brakes the right front', () => {
-    const s = cornering(-0.05, 0.7);
+    const s = heldFor(cornering(-0.05, 0.7));
     stabilityControl(s, controls(), DRY, H);
     expect(s.wheelBrake[1]).toBeGreaterThan(200);
     expect(brakeYawMoment(s)).toBeLessThan(0);
@@ -326,17 +335,17 @@ describe('stability control', () => {
     expect(Array.from(straight.wheelBrake)).toEqual([0, 0, 0, 0]);
     expect(straight.escActive).toBe(0);
     // 0.02 rad of steer at 25 m/s on a 2.70 m wheelbase: a steady yaw rate of about 0.18 rad/s (a 135 m radius).
-    const steady = cornering(0.02, 0.18);
+    const steady = heldFor(cornering(0.02, 0.18));
     stabilityControl(steady, controls(), DRY, H);
     expect(Array.from(steady.wheelBrake)).toEqual([0, 0, 0, 0]);
   });
 
   it('leaves a car cornering at its limit alone however far past it the wheels are turned: it aims at what the tyres can hold', () => {
-    const s = cornering(0.25, LIMIT_R);
+    const s = heldFor(cornering(0.25, LIMIT_R));
     stabilityControl(s, controls(), DRY, H);
     expect(Array.from(s.wheelBrake)).toEqual([0, 0, 0, 0]);
     // The same steering, the car going straight on: that is understeer, and it acts.
-    const plough = cornering(0.25, 0.1);
+    const plough = heldFor(cornering(0.25, 0.1));
     stabilityControl(plough, controls(), DRY, H);
     expect(plough.wheelBrake[2]).toBeGreaterThan(0);
   });
@@ -344,14 +353,14 @@ describe('stability control', () => {
   it('brakes harder the further the car strays, up to what the tyre can take', () => {
     let last = 0;
     for (const r of [0.5, 0.55, 0.6, 0.65, 0.7]) {
-      const s = cornering(0.03, r);
+      const s = heldFor(cornering(0.03, r));
       stabilityControl(s, controls(), DRY, H);
       expect(s.wheelBrake[1]).toBeGreaterThan(last);
       last = s.wheelBrake[1];
     }
     // Far out, it stops at the right front tyre's own braking grip: 1.11 x 4,213 N x 0.33 m = 1,549 N m, short of
     // the 2,221 N m the brake could make.
-    const wild = cornering(0.03, 3);
+    const wild = heldFor(cornering(0.03, 3));
     stabilityControl(wild, controls(), DRY, H);
     const tyre = wild.model.tyreFront;
     expect(wild.wheelBrake[1]).toBeCloseTo(tyreMuX(tyre, wild.wheelLoad[1], 1) * wild.wheelLoad[1] * tyre.radius, 6);
@@ -359,12 +368,12 @@ describe('stability control', () => {
   });
 
   it('never asks a tyre for braking it has no grip left to give: a front tyre already at its cornering limit gets none', () => {
-    const s = cornering(0.03, 0.8);
+    const s = heldFor(cornering(0.03, 0.8));
     s.wheelFy[1] = tyreMuY(s.model.tyreFront, s.wheelLoad[1], 1) * s.wheelLoad[1];
     stabilityControl(s, controls(), DRY, H);
     expect(s.wheelBrake[1]).toBe(0);
     // Half its grip used sideways leaves sqrt(1 - 0.25) = 87% of its braking grip.
-    const half = cornering(0.03, 3);
+    const half = heldFor(cornering(0.03, 3));
     half.wheelFy[1] = 0.5 * tyreMuY(half.model.tyreFront, half.wheelLoad[1], 1) * half.wheelLoad[1];
     stabilityControl(half, controls(), DRY, H);
     const tyre = half.model.tyreFront;
@@ -385,11 +394,130 @@ describe('stability control', () => {
   });
 
   it('adds to what the pedal asks rather than replacing it', () => {
-    const s = cornering(0.03, 0.8);
+    const s = heldFor(cornering(0.03, 0.8));
     s.wheelBrake[0] = s.wheelBrake[1] = 500; s.wheelBrake[2] = s.wheelBrake[3] = 250;
     stabilityControl(s, controls(), DRY, H);
     expect(s.wheelBrake[1]).toBeGreaterThan(700);
     expect(s.wheelBrake[0]).toBe(500);
+  });
+
+  it('allows the car its own time to answer the wheel: neither turning in nor letting the wheel go from a steady corner sets it off at once', () => {
+    // A steady left turn at 25 m/s; the wheel is let go. The car still turns, as any car does for a tenth of a second or two.
+    const s = heldFor(cornering(0.02, 0.18));
+    s.wheelSteer[0] = s.wheelSteer[1] = 0;
+    stabilityControl(s, controls(), DRY, H);
+    expect(Array.from(s.wheelBrake)).toEqual([0, 0, 0, 0]);
+    expect(s.escActive).toBe(0);
+    // Straight on, and the wheel is turned: the car has not begun to turn yet.
+    const t = heldFor(cornering(0, 0));
+    t.wheelSteer[0] = t.wheelSteer[1] = 0.04;
+    stabilityControl(t, controls(), DRY, H);
+    expect(Array.from(t.wheelBrake)).toEqual([0, 0, 0, 0]);
+    // Half a second later it should have straightened up: still turning, it is caught.
+    for (let k = 0; k < 0.5 / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); }
+    expect(s.wheelBrake[1]).toBeGreaterThan(50);
+    expect(s.escActive).toBe(1);
+  });
+
+  it('with the wheel straight it does not let the car wander off: a turn of 1.5 degrees a second is caught', () => {
+    const s = heldFor(cornering(0, 1.5 * Math.PI / 180));
+    stabilityControl(s, controls(), DRY, H);
+    expect(s.wheelBrake[1]).toBeGreaterThan(0);
+    expect(s.escActive).toBe(1);
+  });
+
+  it('while a rear-drive car goes on turning more than the wheel asks it takes the drive away: less and less slip allowed, none after a second; a flick costs next to nothing', () => {
+    const s = heldFor(cornering(0, 0.3)), side = (seconds: number) => {
+      for (let k = 0; k < Math.round(seconds / H); k++) { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); }
+      return s.escSide;
+    };
+    expect(side(0.1)).toBeGreaterThan(0.85);   // the tail of a quick left-right: hardly touched
+    expect(side(0.4)).toBeLessThan(0.55);
+    expect(side(0.6)).toBeCloseTo(0, 9);
+    // The car is back where the wheel points: the drive is back within a fifth of a second.
+    s.r = 0;
+    expect(side(0.2)).toBe(1);
+  });
+
+  it('eases neither a car that turns less than asked, nor a front-drive one: drive on the front wheels does not push the tail out', () => {
+    const plough = heldFor(cornering(0.25, 0.1)), fwd = heldFor(cornering(0, 0.3, { driveline: { layout: 'FWD' } }));
+    for (const s of [plough, fwd]) {
+      for (let k = 0; k < 1 / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); }
+      expect(s.escActive).toBe(1); expect(s.escSide).toBe(1);
+    }
+    const awd = heldFor(cornering(0, 0.3, { driveline: { layout: 'AWD' } }));
+    for (let k = 0; k < 1 / H; k++) { awd.wheelBrake.fill(0); stabilityControl(awd, controls(), DRY, H); }
+    expect(awd.escSide).toBeCloseTo(0, 9);
+  });
+
+  it('traction control holds the driven wheels to the slip it allows, and gives them the peak back when it is done', () => {
+    // At 0.8 of the peak slip nothing is wrong by itself; with a quarter of the slip allowed it is far too much.
+    const s = car(20), c = controls({ throttle: 1 });
+    spin(s, 2, 0.8); spin(s, 3, 0.8);
+    expect(tcsFor(s, c, 0.2)).toBe(1);
+    s.escSide = 0.25;
+    expect(tcsFor(s, c, 0.1)).toBeLessThan(0.5);
+    s.escSide = 1;
+    expect(tcsFor(s, c, 2)).toBe(1);
+  });
+
+  it('goes by the driver, not by the wheels: an aid that steers into a slide is not a driver who wants to go the other way', () => {
+    // The driver holds a gentle left turn; the car turns left a little more than asked, and the aid has the wheels at 4 degrees right.
+    const asked = 0.03, aid = -0.1, s = heldFor(cornering(asked, 0.3)), max = s.model.chassis.maxSteer;
+    s.wheelSteer[0] = s.wheelSteer[1] = asked + aid;
+    const told = controls({ steerAid: aid / max });
+    for (let k = 0; k < 1 / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, told, DRY, H); }
+    expect(Array.from(s.wheelBrake)).toEqual([0, 0, 0, 0]); expect(s.escSide).toBe(1);
+    // Not told, it took the wheels for the driver's wish, braked the outer front hard and shut the engine off.
+    for (let k = 0; k < 1 / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); }
+    expect(s.wheelBrake[1]).toBeGreaterThan(700); expect(s.escSide).toBeLessThan(0.05);
+  });
+
+  it('says how far the front wheels would have to turn to undo the rotation: against it, more of it the more there is, nothing in a car that does as asked or turns too little', () => {
+    const at = (steer: number, r: number): number => { const s = heldFor(cornering(steer, r)); stabilityControl(s, controls(), DRY, H); return s.escSteer; };
+    expect(at(0, 0.2)).toBeLessThan(-0.01);
+    expect(at(0, -0.2)).toBeCloseTo(-at(0, 0.2), 12);
+    expect(at(0, 0.4)).toBeCloseTo(2 * at(0, 0.2), 2);
+    expect(at(0.02, 0.18)).toBe(0); expect(at(0.25, 0.1)).toBe(0);
+    const s = heldFor(cornering(0, 0.4)); stabilityControl(s, controls({ esc: false }), DRY, H);
+    expect(s.escSteer).toBe(0);
+  });
+
+  it('switched off it forgets: put back on in a slide it starts from the way the car is turning', () => {
+    const s = heldFor(cornering(0, 0.6));
+    for (let k = 0; k < 1 / H; k++) stabilityControl(s, controls(), DRY, H);
+    expect(s.escSide).toBeCloseTo(0, 9);
+    stabilityControl(s, controls({ esc: false }), DRY, H);
+    expect(s.escSide).toBe(1); expect(s.escYaw).toBe(s.r);
+  });
+});
+
+/* ------------------------------------------------------------------ the game's aids */
+
+describe('driving aids lent to a car built without the systems', () => {
+  /** Twelve seconds of everything: a hard launch, a bend, a panic stop in it, and away again. */
+  function drive(own: boolean, aids: boolean): VehicleState {
+    const s = createVehicle(fixtureModel({ systems: { abs: own, tcs: own, esc: own } })), c = controls({ aids });
+    for (let k = 0; k < 1440; k++) {
+      const t = k / 120;
+      c.throttle = t < 6 || t > 9 ? 1 : 0; c.brake = t > 7 && t < 8.5 ? 1 : 0; c.steer = t > 4 && t < 5 ? 0.2 : t > 7 && t < 8 ? -0.1 : t > 10 ? 0.15 : 0;
+      step(s, c, FLAT);
+    }
+    return s;
+  }
+  it('drives to the last digit like the same car with all three fitted; without them it does not', () => {
+    const fitted = hashState(drive(true, false));
+    expect(hashState(drive(false, true))).toBe(fitted);
+    expect(hashState(drive(true, true))).toBe(fitted);
+    expect(hashState(drive(false, false))).not.toBe(fitted);
+  });
+  it('each stays off when it is switched off', () => {
+    const s = car(10, { systems: { tcs: false, esc: false, abs: false } }), c = controls({ throttle: 1, tcs: false, aids: true });
+    spin(s, 2, 5); spin(s, 3, 5);
+    expect(tcsFor(s, c, 0.5)).toBe(1);
+    const t = heldFor(cornering(0.03, 0.8, { systems: { esc: false } }), controls({ esc: false, aids: true }));
+    stabilityControl(t, controls({ esc: false, aids: true }), DRY, H);
+    expect(Array.from(t.wheelBrake)).toEqual([0, 0, 0, 0]);
   });
 });
 

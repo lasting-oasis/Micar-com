@@ -61,7 +61,7 @@ One substep, in order:
    For each wheel, `tyreForces` turns its slip states and load into `wheelFx`, `wheelFy`, `wheelMz` (section 3), with
    that wheel's grip and the contact patch's sliding speed `sqrt(Vsx^2 + Vsy^2)`.
 5. **Systems.** `brakeTorques` (pedal, handbrake, ABS, brake-force distribution), then `stabilityControl` (adds
-   brake), `tractionControl` (its brake half adds brake; it returns the engine half's cut, a share of the engine's
+   brake, and sets how much slip the driven tyres may have), `tractionControl` (its brake half adds brake; it returns the engine half's cut, a share of the engine's
    drive) and `limiterCut` (returns the governor's). Then the tyres' low-speed damping (section 3) joins `wheelFx` and
    `wheelFy`: here and not in step 4, because its stable form depends on whether the brake holds the wheel.
 6. **Driveline.** `drivelineStep` gets the throttle `throttleForShare(engine, omega, boost, clamp(controls.throttle, 0, 1)
@@ -93,7 +93,7 @@ undeflected, the engine at idle, first gear, the ratio of first (a CVT's lowest 
 whichever order the model lists them in). It works out the model's shift points (through `createState`), outside the
 step. `placeVehicle` (a reset or respawn: moved there, stopped) normalises the heading; zeroes the body, the wheels,
 the tyre deflections and the suspension; sets the static loads, the engine back to idle and no boost; clears the ABS,
-traction and stability control memory and the gearbox controller's pedal (`shiftPedal` 0); finishes any shift (the gear is kept; a CVT goes back to its lowest gearing);
+traction and stability control memory (`escSide` back to 1) and the gearbox controller's pedal (`shiftPedal` 0); finishes any shift (the gear is kept; a CVT goes back to its lowest gearing);
 and keeps `time`, `distance`, `energyUsed` and `nitrousLeft`.
 
 `applyImpulse(state, jx, jy, atX, atY)`: a world-frame impulse (N s) at a world point changes `u`, `v`, `r` at once.
@@ -473,6 +473,9 @@ near locking and is left alone, so a light stop never trims the rear and a trimm
 `absActive` is 1 while it is under 1 with the pedal pressed, whichever of the two caused it. A stop gives back a few
 percent of the ideal: 3.5% dry, 2.2% wet and 1.1% on packed snow as built (the tests hold it between 0.5% and 5%).
 
+Each system works in a car that has it, or in any car while `Controls.aids` is on (a game's driving aids lend the three
+to a car built without them: section 13), and only while its own control (`abs`, `tcs`, `esc`) is on.
+
 `tractionControl` has two halves, both off when the car lacks it or the control turns it off (it then returns 1 and
 brakes nothing). A wheel's spin is its rim speed less the road speed under it, in the direction its gear drives; its
 peak spin is its tyre's peak slip ratio on that surface times the road speed, at least `TCS_SLIP_FLOOR` = 2 m/s (so about 0.3 m/s of
@@ -490,22 +493,40 @@ four for all-wheel drive.
   this aims at the drive that holds the peak; the cut is a share of the engine's drive, which `throttleForShare`
   turns into a throttle (with friction and pumping in the way, a share of the pedal is a larger share of the drive). Once every driven wheel is back under 1.0
   peak the throttle comes back (0.15 s); between the two the cut holds. It watches the worst wheel even while the
-  brake half works on it.
+  brake half works on it. While stability control asks for side grip, 1.3, 1.0 and the peak it aims at are each
+  multiplied by `escSide`.
 
 `tcsActive` is 1 while either half acts (the cut under 1 with the throttle open, or a brake held).
 
 `stabilityControl` (above 5 m/s): target yaw rate `r* = u * steerAngle / (L + Kus * u^2)`, with `steerAngle` the mean
-of the front wheels' and the car's own understeer gradient `Kus = m / L * (b / Cf - a / Cr)` from its axles'
-cornering stiffness at the static loads, held at 0 or more (no stability system aims at a spin). It is limited to
-`0.9 * sum(muY_i * Fz_i) / (m u)`: what the tyres can hold sideways on this surface at these loads, downforce
-included. When `|r - r*|` passes `0.05 rad/s + 0.1 |r*|`, it brakes one wheel with
-`Izz * excess / 0.25 s / (track / 2) * radius`: the outer front when the car rotates more than wanted the way it
-already turns (oversteer), the inner rear when it rotates less (understeer). Both are judged from the sign of the error
-against `r`, so a counter-steered spin is caught too. The torque is capped by the pump (the wheel's full-pedal torque
-less what is already applied) and by the grip the tyre has left after cornering,
-`muX Fz sqrt(1 - (Fy / (muY Fz))^2) * radius` less what is already applied. It is not multiplied by `absHold`
+of the front wheels' less what a game's steering aid added to it (`Controls.steerAid`: the driver's own wish), and the
+car's own understeer gradient `Kus = m / L * (b / Cf - a / Cr)` from its axles' cornering stiffness at the static
+loads, held at 0 or more (no stability system aims at a spin). It is limited to `0.9 * sum(muY_i * Fz_i) / (m u)`:
+what the tyres can hold sideways on this surface at these loads, downforce included. No car answers the wheel at once,
+so a second yaw rate, `escYaw`, follows `r*` with the bicycle model's own time constant
+`Izz u / (a^2 Cf + b^2 Cr)` (0.15 s at 60 mph), and the car is right anywhere between the two: `ref` is the nearer of
+them, or `r` itself between them. When `|r - ref|` passes `0.005 rad/s + 0.3 |ref|` by some `excess`:
+- **Too much rotation, the way it already turns (oversteer).** It brakes the outer front wheel with
+  `Izz * excess / 0.25 s / (track / 2) * radius`; and, unless the car is front-driven, it takes the drive away from the
+  tyres that hold the tail: `escSide`, the share of its usual slips that traction control lets the driven wheels have,
+  moves toward `1 - excess / 0.025 rad/s` (none at all beyond that), falling by at most 1 a second and rising by at
+  most 6. A tyre driving at its peak slip has about a third of its side grip left, so a brake on one front wheel could
+  only balance a slide on full power, and the car turned for as long as the foot was down; the slow fall leaves the
+  drive alone in a flick of the wheel.
+- **Too little (understeer).** It brakes the inner rear.
+
+Which it is is judged from the sign of the error against `r`, so a counter-steered spin is caught too. The torque is
+capped by the pump (the wheel's full-pedal torque less what is already applied) and by the grip the tyre has left after
+cornering, `muX Fz sqrt(1 - (Fy / (muY Fz))^2) * radius` less what is already applied. It is not multiplied by `absHold`
 (brake-force distribution would cancel inner-rear braking for understeer). It adds to `wheelBrake` and sets
-`escActive`. The `h` argument is not used.
+`escActive`; and it leaves in `escSteer` the turn of the front wheels that would undo an oversteer,
+`-excess (L + Kus u^2) / u` rad: nothing in the core steers by it, a game's steering aid may (section 13).
+
+Every one of these numbers was chosen by driving all of the game's 380 cars, as built and with every part, on asphalt
+and grass; `apps/sim/src/world/core/pull.test.ts` keeps the outcome. In one of those drives (out of a corner on full
+gas, the wheel let go, every part fitted) 95 of them used to wander off by up to 61 degrees, and the brakes took up to
+34 mph off a car nobody was braking: `r*` was compared at once, with a band of `0.05 + 0.1 |r*|`; the brake worked
+alone; and the steering aid's counter-steer was read as the driver's own.
 
 `limiterCut`: fade the throttle to zero over 1 m/s centred on `limiterSpeed` (1 at half a m/s below it, 0 at half a
 m/s above), judged on `u`, so that a governed car settles within a few tenths of a m/s of it: coupe 112.24 mph against
@@ -940,7 +961,7 @@ export function autoShift(s: VehicleState, c: Controls): number;             // 
 export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): number;   // the engine half's cut: a share of the drive, 0 to 1; adds its brake to s.wheelBrake
 export const SHIFT_PEDAL_RISE: number, SHIFT_PEDAL_FALL: number;          // the gearbox controller's pedal filter, s (0.1 and 1.5)
 export function shiftPedalStep(read: number, pedal: number, h: number): number;   // the filtered pedal h seconds on
-export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): void;    // adds to s.wheelBrake (h unused)
+export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): void;    // adds to s.wheelBrake; sets s.escSide, s.escSteer
 export function limiterCut(s: VehicleState): number;                         // throttle multiplier, 0 to 1
 
 // driveline.ts   (throttle: after traction control and the limiter)
@@ -1287,11 +1308,23 @@ laps of the fastest car, where 65 m/s let through a time half as long.
 
 **Assists** are one layer for every car, in three presets. They shape the driver's inputs; they never touch a car's
 physics. Casual: steering lock limited to just under the front tyres' peak slip at the present speed, steering
-speed that falls with road speed, counter-steer help, ABS, traction and stability control on, automatic gears,
-throttle eased when the driven wheels spin. Standard (the default): the same steering limit a little looser, no
-throttle easing, the car's own systems on. Pure: the wheel goes where it is put, systems as the driver sets them,
-manual gears if chosen. The steering limit holds the front at its peak only while the car corners: as the rear slides
-past its peak slip angle (pilot.ts `rearSlip`, from 1 to 1.5 times it) or the car turns faster than a steady corner
+speed that falls with road speed, counter-steer help, ABS, traction and stability control on in every car, automatic
+gears, throttle eased when the driven wheels spin. Standard (the default): the same steering limit a little looser, no
+throttle easing, the three systems on in every car. Pure: the wheel goes where it is put, the systems the car was built
+with as the driver sets them, manual gears if chosen.
+
+In every car: 48 of the 380 were built before the law asked for traction and stability control, and Casual and Standard
+lend them the three (`Controls.aids`). Without them full gas did nothing but spin the rear wheels of a 2010 supercar
+with Garage parts in it, and it swung round by itself with the wheel straight. Both presets also steer a rotation the
+driver did not ask for out, by `STEER_OUT` = 3 times the angle stability control names (`escSteer`), before a brake or
+the engine has to do it; and they tell it which part of the front wheels' angle is theirs (`Controls.steerAid`). Read off
+the wheels, the aid's own counter-steer in a slide was a driver who wanted to go the other way: stability control braked
+and shut the engine off against it, the aid let go, and it began again every second.
+
+The steering limit holds the front at its peak only while the car corners: as the rear slides
+past its peak slip angle (pilot.ts `rearSlip`, from 1 to 1.5 times it, read `SLIDE_AHEAD` = 0.15 s ahead at the rate it
+is changing, except in a drift: without that damping nine in ten rear-drive cars with every part in them weaved with the
+wheel held still) or the car turns faster than a steady corner
 at its speed allows (yaw rate times speed over the tyres' friction times g, from 1 to 1.5), the side of the limit
 that would push the car further round closes in to the front axle's path, so the front stops feeding a slide (held
 at its peak there, a hands-off family sedan wound itself into a 55 degree slide after a keyboard lane change). In a

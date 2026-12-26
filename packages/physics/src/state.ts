@@ -22,7 +22,7 @@ export function createState(model: VehicleModel): VehicleState {
     engineOmega: model.engine.idle, boost: 0, engineTorque: 0, clutchTorque: 0, clutchLocked: 0,
     gear: 1, gearNext: 1, shiftTimer: 0, ratio: model.driveline.gears[0],
     absActive: new Float64Array(4), tcsActive: 0, escActive: 0, limiterActive: 0,
-    absHold: new Float64Array([1, 1, 1, 1]), absSplit: 0, tcsCut: 1, tcsBrake: new Float64Array(4),
+    absHold: new Float64Array([1, 1, 1, 1]), absSplit: 0, tcsCut: 1, tcsBrake: new Float64Array(4), escYaw: 0, escSide: 1, escSteer: 0,
     nitrousLeft: model.nitrous ? model.nitrous.bottleMass : 0,
     distance: 0, energyUsed: 0,
     shiftPedal: 0,
@@ -33,7 +33,7 @@ export function createState(model: VehicleModel): VehicleState {
 
 /** Controls at rest: nothing pressed, the car choosing its own gear, its systems on. */
 export function defaultControls(): Controls {
-  return { steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0, gear: AUTO_GEAR, autoClutch: true, abs: true, tcs: true, esc: true, launchOmega: 0, nitrous: false };
+  return { steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0, gear: AUTO_GEAR, autoClutch: true, abs: true, tcs: true, esc: true, aids: false, steerAid: 0, launchOmega: 0, nitrous: false };
 }
 
 /** An empty telemetry record to pass to telemetry(). */

@@ -770,7 +770,7 @@ describe('robustness', () => {
   it('every input zero makes no NaN, whatever the gearbox', () => {
     const zero: Controls = {
       steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0, gear: 0, autoClutch: false,
-      abs: false, tcs: false, esc: false, launchOmega: 0, nitrous: false,
+      abs: false, tcs: false, esc: false, aids: false, steerAid: 0, launchOmega: 0, nitrous: false,
     };
     const models: VehicleModel[] = [
       car(), car(AUTOMATIC),

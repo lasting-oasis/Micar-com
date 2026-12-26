@@ -71,7 +71,7 @@ export const DRAFT_MOST = 0.35;
 const GRIP_USE = new WeakMap<VehicleState, Float64Array>();
 // The controls autoShift is handed: the driver's gear request with the pedal as the gearbox controller reads it
 // (VehicleState.shiftPedal).
-const shiftAsk: Controls = { steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0, gear: 0, autoClutch: true, abs: true, tcs: true, esc: true, launchOmega: 0, nitrous: false };
+const shiftAsk: Controls = { steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0, gear: 0, autoClutch: true, abs: true, tcs: true, esc: true, aids: false, steerAid: 0, launchOmega: 0, nitrous: false };
 
 /* ------------------------------------------------------------------ making and placing a car */
 
@@ -134,7 +134,7 @@ export function placeVehicle(s: VehicleState, x: number, y: number, hx: number, 
   s.gearNext = s.gear; s.shiftTimer = 0;
   const t = s.model.driveline.transmission;
   if ((t === 'cvt' || t === 'ecvt') && s.gear > 0) s.ratio = restingRatio(s.model);
-  s.tcsActive = 0; s.escActive = 0; s.limiterActive = 0; s.absSplit = 0; s.tcsCut = 1;
+  s.tcsActive = 0; s.escActive = 0; s.limiterActive = 0; s.absSplit = 0; s.tcsCut = 1; s.escYaw = 0; s.escSide = 1; s.escSteer = 0;
   const use = GRIP_USE.get(s);
   if (use !== undefined) for (let i = 0; i < 4; i++) use[i] = 0;
   s.ride.fill(0); s.draft = 0;
@@ -200,7 +200,8 @@ function substep(s: VehicleState, c: Controls, world: WorldQuery, h: number, use
     if (use !== undefined) use[i] = tyreOut.use;
   }
 
-  // 5. Systems: brakes and ABS, stability control (adds brake), traction control and the governor (cut the throttle).
+  // 5. Systems: brakes and ABS, stability control (adds brake, and asks traction control for side grip), traction control
+  // and the governor (cut the throttle).
   brakeTorques(s, c, grip, h);
   stabilityControl(s, c, grip, h);
   const tcs = tractionControl(s, c, grip, h);
@@ -527,7 +528,7 @@ export function hashState(s: VehicleState): number {
   h = hashArray(h, s.absActive);
   h = hashNumber(h, s.tcsActive); h = hashNumber(h, s.escActive); h = hashNumber(h, s.limiterActive);
   h = hashArray(h, s.absHold);
-  h = hashNumber(h, s.absSplit); h = hashNumber(h, s.tcsCut);
+  h = hashNumber(h, s.absSplit); h = hashNumber(h, s.tcsCut); h = hashNumber(h, s.escYaw); h = hashNumber(h, s.escSide); h = hashNumber(h, s.escSteer);
   h = hashArray(h, s.tcsBrake);
   h = hashNumber(h, s.nitrousLeft);
   h = hashNumber(h, s.distance); h = hashNumber(h, s.energyUsed);

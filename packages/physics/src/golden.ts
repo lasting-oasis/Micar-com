@@ -117,11 +117,13 @@ export function goldenRun(name: string): number {
  * the ride, heat, wear and tow; and set again when torque converters took the grip, stall, multiplication and inertia
  * the US EPA measured (driveline.ts PUMP_SHARE, classes.ts); and set again when, off the same tests, turbo engines came
  * to full torque by about 2,000 rpm (engine.ts FULL_BOOST_RPM), automatics kept the drive on through a shift, traction
- * control let 2 m/s rather than 1 stand for a standstill (systems.ts TCS_SLIP_FLOOR) and a family car's unboosted four took 6% off its rating (classes.ts FAMILY_FOUR).)
+ * control let 2 m/s rather than 1 stand for a standstill (systems.ts TCS_SLIP_FLOOR) and a family car's unboosted four took 6% off its rating (classes.ts FAMILY_FOUR);
+ * and set again when stability control gained its engine half and a reference that answers the wheel in the car's own
+ * time (systems.ts ESC_SIDE_SPAN), whose memory the state now carries and hashes with the turn it would steer.)
  */
 export const GOLDEN: Readonly<Record<string, number>> = {
-  sedan: 788817425,
-  sports: 610682842,
-  coupe: 498183989,
-  pickup: 1403674709,
+  sedan: 121792693,
+  sports: 110272686,
+  coupe: 3708509108,
+  pickup: 1126809480,
 };

@@ -78,6 +78,48 @@ describe('a lane change and a reverse turn', () => {
   });
 });
 
+/**
+ * Foot flat to the floor the whole way: at speed v the wheel goes left, right and left again (small corrections, each a
+ * quarter of a second), then stays straight for four seconds. How far the car turned by itself from half a second after
+ * the last of it, how much speed it gained, and how much the brakes nobody pressed took off it, m/s.
+ */
+function fullGas(m: VehicleModel, v: number, world: WorldQuery = FLAT): { off: number; gained: number; dragged: number } {
+  const s = rolling(m, v), c = defaultControls(); c.throttle = 1;
+  let turned = 0, off = 0, dragged = 0;
+  for (let i = 0; i < 564; i++) {
+    c.steer = i < 30 ? 0.5 : i < 60 ? -0.5 : i < 84 ? 0.5 : 0;
+    step(s, c, world);
+    if (i >= 144) { turned += s.r / 120; off = Math.max(off, Math.abs(turned)); }
+    for (let k = 0; k < 4; k++) dragged += s.wheelBrake[k] * Math.abs(s.wheelOmega[k]) / 120 / (m.chassis.mass * s.u);
+  }
+  return { off: off * DEG, gained: s.u - v, dragged };
+}
+/** The fixture with three times the power and a limited-slip differential: 900 kW on two wheels. */
+const FIERCE = ((): VehicleModel => {
+  const plain = fixtureModel(), wot = plain.engine.wot.map(t => 3 * t);
+  return fixtureModel({ engine: { wot, offBoost: wot }, driveline: { diffRear: { kind: 'limited-slip', preload: 80, lockPerTorque: 0.4 }, clutchCapacity: 2400 } });
+})();
+
+describe('the foot flat to the floor', () => {
+  it.each(CARS)('$id: with the wheel let go it runs straight on, on the road and on grass', ({ model }) => {
+    for (const [v, world] of [[27, FLAT], [40, FLAT], [20, on('grass')]] as const) expect(fullGas(model, v, world).off).toBeLessThan(3);
+  });
+  it('three times the power changes nothing about that: it does not swing round, and what holds it is the engine, not the brakes', () => {
+    // With a brake on one front wheel as its only answer, stability control let this car turn 46 degrees by itself from
+    // 40 m/s, and slowed it to 37 with the foot down.
+    for (const [v, world, least] of [[27, FLAT, 14], [40, FLAT, 12], [20, on('grass'), 5]] as const) {
+      const r = fullGas(FIERCE, v, world);
+      expect(r.off).toBeLessThan(5);
+      expect(r.dragged).toBeLessThan(2.5);
+      expect(r.gained).toBeGreaterThan(least);
+    }
+  });
+  it('without traction and stability control it does swing round, as it would in life', () => {
+    const bare = { ...FIERCE, systems: { ...FIERCE.systems, tcs: false, esc: false } };
+    expect(fullGas(bare, 27).off).toBeGreaterThan(15);
+  });
+});
+
 describe('what lies under the tyres', () => {
   const family = resolveModel(proofSheet('sedan')).model, truck = resolveModel(proofSheet('pickup')).model;
   it('stops longer the worse the ground', () => {
