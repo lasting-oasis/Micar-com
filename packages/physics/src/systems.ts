@@ -1,7 +1,8 @@
 // The car's own electronics (DESIGN.md section 6, and "Shifting" in 5.2): traction control, stability control, the
-// speed governor, and the shift logic of a car that chooses its own gears. Each acts only when the car has it and
-// the driver leaves it on. Everything but prepareShiftPoints runs inside the step: plain arithmetic, nothing
-// allocated (the shift points are worked out once per model and kept in a module-level WeakMap).
+// speed governor, and the shift logic of a car that chooses its own gears. Each acts only when the car has it (or a
+// game's driving aids lend it: Controls.aids) and the driver leaves it on. Everything but prepareShiftPoints runs
+// inside the step: plain arithmetic, nothing allocated (the shift points are worked out once per model and kept in a
+// module-level WeakMap).
 import type { Controls, EngineModel, VehicleModel, VehicleState } from './types';
 import { AUTO_GEAR } from './types';
 import { G, tableAt } from './math';
@@ -103,12 +104,13 @@ function brakeSpin(s: VehicleState, i: number, dOwn: number, pOwn: number, dOthe
  * to the peak; once every driven wheel is back within the peak the throttle is given back (0.15 s). The engine half
  * watches the worst wheel even while the brake works on it: an open differential sends the torque to the wheel that
  * spins, and a brake alone, by sending more to the wheel that grips, can push a car at its cornering limit into a
- * power slide. Off, or not fitted, it returns 1 and brakes nothing. Keeps its memory in s.tcsCut and s.tcsBrake, and
- * sets s.tcsActive while either half is acting.
+ * power slide. While stability control asks for side grip (s.escSide under 1) every one of the engine half's slips is
+ * that share of itself. Off, or not fitted, it returns 1 and brakes nothing. Keeps its memory in s.tcsCut and
+ * s.tcsBrake, and sets s.tcsActive while either half is acting.
  */
 export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): number {
   const m = s.model;
-  if (!(m.systems.tcs && c.tcs)) {
+  if (!((m.systems.tcs || c.aids) && c.tcs)) {
     s.tcsCut = 1; s.tcsActive = 0;
     for (let i = 0; i < 4; i++) s.tcsBrake[i] = 0;
     return 1;
@@ -134,12 +136,13 @@ export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array
     }
   }
   let cut = s.tcsCut;
-  if (worst > TCS_CUT_SLIP) {
+  const side = s.escSide;
+  if (worst > TCS_CUT_SLIP * side) {
     // Past the peak, the slip a wheel runs at grows with the torque it is given beyond what the tyre holds; scaling
     // the cut by peak / slip aims it at the torque the tyre can hold. The aim moves as the slip falls, so the cut
     // stops deepening as soon as the wheel is back near the peak, and holds there.
-    cut = approach(cut, cut / worst, h, TCS_CUT_TAU);
-  } else if (worst < TCS_RESTORE_SLIP) {
+    cut = approach(cut, cut * side / worst, h, TCS_CUT_TAU);
+  } else if (worst < TCS_RESTORE_SLIP * side) {
     cut = approach(cut, 1, h, TCS_RESTORE_TAU);
   }
   if (cut > FULL) cut = 1;
@@ -154,25 +157,42 @@ export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array
 export const ESC_MIN_SPEED = 5;
 /** The yaw target never asks for more than this share of what the tyres can hold sideways. */
 export const ESC_LIMIT_SHARE = 0.9;
-/** Yaw-rate error, rad/s, the system lets go before it brakes a wheel (about 3 deg/s)... */
-export const ESC_BAND = 0.05;
-/** ...plus this share of the target, so brisk driving is left alone. */
-export const ESC_BAND_SHARE = 0.1;
+/**
+ * Yaw-rate error, rad/s, the system lets go before it acts (0.3 deg/s: with the wheel straight a car on full power is
+ * let wander no further; at 3 deg/s it drew a quarter circle in half a minute with nobody steering)...
+ */
+export const ESC_BAND = 0.005;
+/** ...plus this share of the yaw rate expected, so a car cornering a little more or less than the reference is left alone. */
+export const ESC_BAND_SHARE = 0.3;
 /** The braking yaw moment is sized to take the error beyond the band out in this many seconds. */
 export const ESC_TAU = 0.25;
+/**
+ * The engine half. A tyre driving at its peak slip has about a third of its side grip left, so on full power the driven
+ * axle of a strong car lets go sideways, and a brake on one front wheel only balances the slide: the car went on turning
+ * for as long as the foot was down. So while the car turns more than asked, traction control is told to hold the driven
+ * wheels to a smaller share of its usual slips (s.escSide): none at all once the error is this far beyond the band...
+ */
+export const ESC_SIDE_SPAN = 0.025;
+/** ...but falling only this fast, per second: a flick of the wheel is over before it costs any drive, a slide that lasts loses it. */
+export const ESC_SIDE_FALL = 1;
+/** Given back this fast, per second. */
+export const ESC_SIDE_RISE = 6;
 
 /**
- * Stability control: compares the yaw rate with the one the steering asks for (a steady-state bicycle model with the
- * car's own understeer, never more than its tyres can hold) and, when the car rotates too much, brakes the outer
- * front wheel; when it rotates too little, the inner rear. The torque grows with the error beyond a band and is
- * added to s.wheelBrake, never more than that wheel's tyre has left after cornering. Sets s.escActive.
+ * Stability control: compares the yaw rate with the one the driver's steering asks for (a steady-state bicycle model
+ * with the car's own understeer, never more than its tyres can hold, reached in the time the car's own yaw takes to
+ * settle) and, when the car rotates too much, brakes the outer front wheel and has traction control ease the driven
+ * ones (not on a front-drive car, whose driven wheels do not hold the tail); when it rotates too little, brakes the
+ * inner rear. The torque grows with the error beyond a band and is added to s.wheelBrake, never more than that wheel's
+ * tyre has left after cornering. The driver's steering is the road wheels' angle less what a game's steering aid added
+ * (Controls.steerAid): an aid that steers into a slide is not a driver who wants to go the other way. Keeps its memory
+ * in s.escYaw and s.escSide; sets s.escActive, and s.escSteer, the turn of the wheels that would undo the excess.
  */
-export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Array, _h: number): void {
-  s.escActive = 0;
+export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): void {
+  s.escActive = 0; s.escSteer = 0;
   const m = s.model;
-  if (!(m.systems.esc && c.esc)) return;
   const u = s.u;
-  if (!(u > ESC_MIN_SPEED)) return;
+  if (!((m.systems.esc || c.aids) && c.esc && u > ESC_MIN_SPEED)) { s.escYaw = s.r; s.escSide = 1; return; }
   const ch = m.chassis, L = ch.a + ch.b;
 
   // The car's own understeer gradient, rad per m/s^2, from its tyres' cornering stiffness at the static loads:
@@ -181,7 +201,7 @@ export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Arra
   const cFront = 2 * cornerStiffness(m.tyreFront, fzFront), cRear = 2 * cornerStiffness(m.tyreRear, fzRear);
   let kus = cFront > 0 && cRear > 0 ? (ch.mass / L) * (ch.b / cFront - ch.a / cRear) : 0;
   if (kus < 0) kus = 0;
-  const steer = 0.5 * (s.wheelSteer[0] + s.wheelSteer[1]);
+  const steer = 0.5 * (s.wheelSteer[0] + s.wheelSteer[1]) - c.steerAid * ch.maxSteer;
   let target = u * steer / (L + kus * u * u);
 
   // What the tyres can hold sideways on this surface with these loads (downforce included): sum of mu Fz over m.
@@ -194,14 +214,30 @@ export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Arra
   const rMax = ESC_LIMIT_SHARE * sideways / (ch.mass * u);
   if (target > rMax) target = rMax; else if (target < -rMax) target = -rMax;
 
-  const err = s.r - target;
-  const excess = Math.abs(err) - (ESC_BAND + ESC_BAND_SHARE * Math.abs(target));
-  if (!(excess > 0)) return;
-  // err > 0: the car yaws too far left, so it needs a moment to the right, which braking a right-hand wheel gives.
-  // Rotating more than wanted the way it already turns is oversteer: brake the front (which also eases the front
-  // tyre's grip on the line). Rotating less is understeer: brake the rear, which the front tyres then turn about.
-  const toRight = err > 0;
+  // No car answers the wheel at once: its yaw settles with the time constant Izz u / (a^2 C_front + b^2 C_rear), the
+  // bicycle model's own (0.15 s at 60 mph). On its way from the yaw the wheel asked for a moment ago (want) to the one
+  // it asks for now (target) the car is right anywhere between the two. Judged against the wheel alone, every turn of
+  // it and every letting go was an error, and braked.
+  const q = h * (ch.a * ch.a * cFront + ch.b * ch.b * cRear) / (ch.izz * u);
+  const want = (s.escYaw + target * q) / (1 + q);
+  s.escYaw = want;
+  const lo = target < want ? target : want, hi = target < want ? want : target, ref = s.r < lo ? lo : s.r > hi ? hi : s.r;
+
+  const err = s.r - ref;
+  const excess = Math.abs(err) - (ESC_BAND + ESC_BAND_SHARE * Math.abs(ref));
+  // Rotating more than wanted the way it already turns is oversteer; rotating less is understeer.
   const oversteer = err * s.r > 0;
+  const allow = excess > 0 && oversteer && m.driveline.layout !== 'FWD' ? 1 - excess / ESC_SIDE_SPAN : 1;
+  let side = s.escSide;
+  if (allow < side) { side -= ESC_SIDE_FALL * h; if (side < allow) side = allow; if (side < 0) side = 0; }
+  else { side += ESC_SIDE_RISE * h; if (side > allow) side = allow; }
+  s.escSide = side;
+  if (!(excess > 0)) return;
+  if (oversteer) s.escSteer = (err > 0 ? -excess : excess) * (L + kus * u * u) / u;
+  // err > 0: the car yaws too far left, so it needs a moment to the right, which braking a right-hand wheel gives.
+  // Oversteer: brake the front (which also eases the front tyre's grip on the line). Understeer: brake the rear, which
+  // the front tyres then turn about.
+  const toRight = err > 0;
   const i = oversteer ? (toRight ? 1 : 0) : (toRight ? 3 : 2);
   const front = i < 2;
   const tyre = front ? m.tyreFront : m.tyreRear;

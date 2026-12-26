@@ -309,8 +309,12 @@ export type Controls = {
   /** The gear wanted: -1 reverse, 0 neutral, 1.. forward; or AUTO_GEAR to let the car's own shift logic choose. */
   gear: number;
   autoClutch: boolean;
-  /** The car's own systems, each switchable. A system the model does not have stays off whatever is asked. */
+  /** The car's own systems, each switchable. A system the model does not have stays off whatever is asked, unless `aids` lends it. */
   abs: boolean; tcs: boolean; esc: boolean;
+  /** A game's driving aids: whichever of the three the car was built without works as if it were fitted. */
+  aids: boolean;
+  /** How much of `steer` a game's steering aid put there: the driver's own hands ask for steer - steerAid, and stability control goes by that. */
+  steerAid: number;
   /** Hold the engine at the launch speed with the pedal down, standing still (the bench's launch and a driver's). rad/s; 0 for none. */
   launchOmega: number;
   nitrous: boolean;
@@ -366,6 +370,12 @@ export type VehicleState = {
   /** How much more of the brake pedal one front wheel may have than the other on split grip, 0 to 1 (brakes.ts). */
   absSplit: number;
   tcsCut: number;
+  /** The yaw rate stability control expects by now, rad/s (the one the wheel asks for, reached in the car's own time). */
+  escYaw: number;
+  /** The share of the usual slip stability control lets the driven tyres have, 0 to 1 (1: it asks nothing). */
+  escSide: number;
+  /** The turn of the front wheels that would undo a rotation the wheel did not ask for, rad, positive left (0: none). The car's own rack does nothing with it; a game's steering aid may. */
+  escSteer: number;
   /** N m of brake traction control holds on each driven wheel that spins past its partner on the axle. */
   tcsBrake: Float64Array;        // length 4
   /** kg of nitrous left. */

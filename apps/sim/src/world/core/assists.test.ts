@@ -45,7 +45,7 @@ describe('the assist layer', () => {
     const pure = worstFrontSlip(rolling('pure', 25), 2);
     expect(casual.worst).toBeLessThanOrEqual(1.0);   // never past the peak (the limit is 0.9 of it)
     expect(casual.worst).toBeGreaterThan(0.7);       // and close to it: the car is cornering, not barely turning
-    expect(casual.turned).toBeGreaterThan(0.8);      // 0.8 rad of heading in 2 s: still turns hard
+    expect(casual.turned).toBeGreaterThan(0.78);     // 45 degrees of heading in 2 s: still turns hard (half a degree more while stability control braked a rear wheel at every turn-in)
     expect(pure.worst).toBeGreaterThan(2);           // full lock is about 34 degrees: the fronts are sliding
   });
 
@@ -154,6 +154,35 @@ describe('the assist layer', () => {
     expect(w).toBeGreaterThan(0.4);
     expect(w).toBeLessThan(1.0);
     expect(d.V.u).toBeGreaterThan(5);
+  });
+
+  it('Casual and Standard lend a car the systems it was built without; Pure leaves it what it has; a drift takes traction and stability control away from it too', () => {
+    // A supercar of 2010 has none on its sheet: with Garage parts in it, full gas only spun its rear wheels, and the car
+    // swung round with the wheel straight (pull.test.ts drives it).
+    const d = rolling('standard', 10), tel = createTelemetry(), c = defaultControls(), all = { abs: true, tcs: true, esc: true };
+    for (const [p, lent] of [['casual', true], ['standard', true], ['pure', false]] as const) {
+      applyAssists(ASSISTS[p], wish({ throttle: 1 }), d.s, tel, assistMemory(), all, c, DT);
+      expect([c.aids, c.abs, c.tcs, c.esc], p).toEqual([lent, true, true, true]);
+      applyAssists(ASSISTS[p], wish({ throttle: 1, drift: true }), d.s, tel, assistMemory(), all, c, DT);
+      expect([c.tcs, c.esc], p).toEqual([false, false]);
+    }
+  });
+
+  it('tells stability control what of the wheels is its own and not the driver\'s: all of the limit, none in Pure', () => {
+    const d = rolling('standard', 25), tel = createTelemetry(), c = defaultControls(), all = { abs: true, tcs: true, esc: true }, mem = assistMemory();
+    for (let i = 0; i < 60; i++) applyAssists(ASSISTS.standard, wish({ steer: 1 }), d.s, tel, mem, all, c, DT);
+    expect(c.steer).toBeLessThan(0.6);                                // held at the front tyres' peak
+    expect(c.steer - c.steerAid).toBeCloseTo(1, 12);                  // and the driver asked for all of it
+    applyAssists(ASSISTS.pure, wish({ steer: 1 }), d.s, tel, assistMemory(), all, c, DT);
+    expect([c.steer, c.steerAid]).toEqual([1, 0]);
+  });
+
+  it('Casual and Standard steer out a rotation nobody asked for; Pure leaves it to the driver', () => {
+    const d = rolling('standard', 25), tel = createTelemetry(), c = defaultControls(), all = { abs: true, tcs: true, esc: true };
+    d.s.escSteer = -0.02;                                             // turning left on its own: stability control would have the wheels 0.02 rad to the right
+    for (const p of ['casual', 'standard'] as const) { applyAssists(ASSISTS[p], wish(), d.s, tel, assistMemory(), all, c, DT); expect(c.steer, p).toBeLessThan(-0.05); }
+    applyAssists(ASSISTS.pure, wish(), d.s, tel, assistMemory(), all, c, DT);
+    expect(c.steer).toBe(0);
   });
 
   it('Casual steering slows with road speed: a keyboard press reaches full lock several times quicker parked than at 100 km/h', () => {

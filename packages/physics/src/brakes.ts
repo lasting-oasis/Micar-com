@@ -99,7 +99,7 @@ export function wheelRoadSpeed(s: VehicleState, i: number): number {
 export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h: number): void {
   const m = s.model, b = m.brakes;
   const pedal = unit(c.brake), hand = unit(c.handbrake);
-  const absOn = m.systems.abs && c.abs;
+  const absOn = (m.systems.abs || c.aids) && c.abs;
   // How far the front axle's wheels are slipping under braking, on average: the rears are kept within it.
   let frontSlip = 0;
   if (absOn) {
@@ -107,7 +107,7 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
     if (frontSlip < 0) frontSlip = 0;
   }
 
-  if (absOn) splitAllowance(s, pedal, h);
+  if (absOn) splitAllowance(s, pedal, m.systems.esc || c.aids, h);
   for (let i = 0; i < 4; i++) {
     const front = i < 2;
     const pedalTorque = pedal * (front ? b.maxTorqueFront : b.maxTorqueRear) * faded(s, i);
@@ -154,7 +154,7 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
  * through at once, in proportion to the sideways acceleration it asks for: in a corner the outer wheels carry more and
  * must brake more, and a driver already steering against the pull needs no delay.
  */
-function splitAllowance(s: VehicleState, pedal: number, h: number): void {
+function splitAllowance(s: VehicleState, pedal: number, yawSensor: boolean, h: number): void {
   if (!(pedal > 0) || !(s.u > ABS_MIN_SPEED || s.u < -ABS_MIN_SPEED)) { s.absSplit = 0; return; }
   const ahead = s.absHold[0] - s.absHold[1];
   const apart = ahead > SPLIT_FLOOR || ahead < -SPLIT_FLOOR;
@@ -162,7 +162,7 @@ function splitAllowance(s: VehicleState, pedal: number, h: number): void {
   if (!apart && allow === 0) return;
   // Turning toward the side with the higher pressure (left positive), whichever way the car rolls.
   const pull = (ahead > 0 ? s.r : -s.r) * (s.u < 0 ? -1 : 1);
-  if (s.model.systems.esc && pull > SPLIT_YAW_BAND) allow -= (pull - SPLIT_YAW_BAND) / SPLIT_YAW_GAIN * h;
+  if (yawSensor && pull > SPLIT_YAW_BAND) allow -= (pull - SPLIT_YAW_BAND) / SPLIT_YAW_GAIN * h;
   else allow += h / SPLIT_BUILD_TIME;
   s.absSplit = unit(allow);
 }

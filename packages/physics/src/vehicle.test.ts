@@ -38,7 +38,7 @@ function kinetic(s: VehicleState): number {
 
 const SCALARS = ['time', 'x', 'y', 'hx', 'hy', 'u', 'v', 'r', 'ax', 'ay', 'heave', 'pitch', 'roll', 'heaveRate', 'pitchRate', 'rollRate',
   'engineOmega', 'boost', 'engineTorque', 'clutchTorque', 'clutchLocked', 'gear', 'gearNext', 'shiftTimer', 'ratio',
-  'tcsActive', 'escActive', 'limiterActive', 'tcsCut', 'nitrousLeft', 'distance', 'energyUsed', 'shiftPedal'] as const;
+  'tcsActive', 'escActive', 'limiterActive', 'tcsCut', 'escYaw', 'escSide', 'escSteer', 'nitrousLeft', 'distance', 'energyUsed', 'shiftPedal'] as const;
 const ARRAYS = ['wheelOmega', 'wheelLoad', 'wheelFx', 'wheelFy', 'wheelMz', 'wheelDefX', 'wheelDefY', 'wheelSlipRatio', 'wheelSlipTan',
   'wheelSteer', 'wheelBrake', 'absActive', 'absHold', 'tcsBrake'] as const;
 
@@ -356,9 +356,9 @@ describe('steering', () => {
   it('full lock right is the exact mirror image of full lock left', () => {
     const { left, right } = sides();
     const cl = ctl({ steer: 1 }), cr = ctl({ steer: -1 });
-    // Mirrored across the car's centre line: y, v, r, hy, ay, roll and its rate, and every lateral wheel quantity
-    // change sign; left and right wheels swap.
-    const flip = new Set(['y', 'hy', 'v', 'r', 'ay', 'roll', 'rollRate']);
+    // Mirrored across the car's centre line: y, v, r, hy, ay, roll and its rate, the yaw stability control expects, and
+    // every lateral wheel quantity change sign; left and right wheels swap.
+    const flip = new Set(['y', 'hy', 'v', 'r', 'ay', 'roll', 'rollRate', 'escYaw', 'escSteer']);
     const flipWheel = new Set(['wheelFy', 'wheelMz', 'wheelDefY', 'wheelSlipTan', 'wheelSteer']);
     const swap = [1, 0, 3, 2];
     let worst = 0, where = '';

@@ -205,7 +205,7 @@ export const DRIVE_STRINGS: Record<string, Entry> = {
   'opt.assists.0': { en: 'Casual', es: 'Fácil' },
   'opt.assists.1': { en: 'Standard', es: 'Normal' },
   'opt.assists.2': { en: 'Pure', es: 'Puro' },
-  'opt.assists.d': { en: 'Casual helps you catch a slide and changes gear for you. Pure leaves the steering to you. Tyres and brakes heat up and wear: the tyres shown by your speed are blue when cold, green when right, red when too hot.', es: 'Fácil le ayuda a corregir los derrapes y cambia de marcha. Puro le deja la dirección a usted. Los neumáticos y frenos se calientan y se gastan: junto a la velocidad se ven azules si están fríos, verdes si están bien y rojos si están demasiado calientes.' },
+  'opt.assists.d': { en: 'Casual helps you catch a slide and changes gear for you. Casual and Standard give every car traction and stability control. Pure leaves the steering to you, and the car as it was built. Tyres and brakes heat up and wear: the tyres shown by your speed are blue when cold, green when right, red when too hot.', es: 'Fácil le ayuda a corregir los derrapes y cambia de marcha. Fácil y Normal dan a todos los autos control de tracción y de estabilidad. Puro le deja la dirección a usted y el auto como salió de fábrica. Los neumáticos y frenos se calientan y se gastan: junto a la velocidad se ven azules si están fríos, verdes si están bien y rojos si están demasiado calientes.' },
   'opt.ghost': { en: 'Ghost', es: 'Fantasma' },
   'opt.ghost.d': { en: 'In a race on your own you see your best run of it, driven again. It touches nothing.', es: 'En una carrera en solitario ve su mejor recorrido, otra vez en marcha. No choca con nada.' },
 };
