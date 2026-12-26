@@ -192,14 +192,36 @@ describe('what the readers get back, in their old units and sense', () => {
     expect(before - d.V.nos).toBeGreaterThan(0.5); expect(before - d.V.nos).toBeLessThanOrEqual(2);
     run(d, { ...NO_INPUT, fwd: 1 }, 0.5);
     expect(d.V.nosOn).toBe(false);
-    // off the button it stays where it is: a real bottle refills only when it is filled
+    // off the button it fills again, a second after the last push and slowly: a tenth of a second of shot a second
     const low = d.V.nos;
-    run(d, { ...NO_INPUT, fwd: 0.2 }, 5.5);
-    expect(d.V.nos).toBe(low);
     expect(low).toBeLessThan(cap - 0.5);
+    run(d, { ...NO_INPUT, fwd: 0.2 }, 0.4); expect(d.V.nos).toBe(low);
+    run(d, { ...NO_INPUT, fwd: 0.2 }, 5.1);
+    expect(d.V.nos - low).toBeGreaterThan(0.45); expect(d.V.nos - low).toBeLessThan(0.55);
     // the race runner's refill at a start (PV.nos = PV.P.nos.cap) reaches the bottle
     d.V.nos = cap; d.stepFrame(1 / 120, NO_INPUT, opts());
     expect(d.s.nitrousLeft).toBeCloseTo(n.bottleMass, 2);
+  });
+
+  it('a nitrous kit fitted on the way comes full and pushes; a bigger one too; the dyno\'s slider leaves in the bottle what was in it', () => {
+    const d = make(corolla); expect(d.V.nos).toBe(0);
+    run(d, { ...NO_INPUT, fwd: 1 }, 5);
+    const plain = build({ nos: 1 }); d.rebuild(specFor(corolla), plain);
+    expect(d.V.nos).toBeCloseTo(d.V.P.nos.cap, 6); expect(d.s.nitrousLeft).toBeCloseTo(d.s.model.nitrous!.bottleMass, 6);
+    let on = false; run(d, { ...NO_INPUT, fwd: 1, nos: true }, 2, opts(), () => { on = on || d.V.nosOn; }); expect(on).toBe(true);
+    d.V.nos = 0.5 * d.V.P.nos.cap; d.stepFrame(1 / 120, NO_INPUT, opts());
+    const cap = d.V.P.nos.cap; d.rebuild(specFor(corolla), build({ nos: 1 }, { nitrous: 1 }));
+    expect(d.V.P.nos.cap).not.toBeCloseTo(cap, 1); expect(d.V.nos / d.V.P.nos.cap).toBeCloseTo(0.5, 2);
+    d.rebuild(specFor(corolla), build({ nos: 2 })); expect(d.V.nos).toBeCloseTo(d.V.P.nos.cap, 6);
+  });
+
+  it('an emptied bottle stays shut until the button is let go and three seconds of shot are back in it, then pushes again', () => {
+    const d = make(corolla, { x: 0, z: 0, h: 0 }, build({ nos: 1 })), hold = { ...NO_INPUT, fwd: 1, nos: true };
+    run(d, { ...NO_INPUT, fwd: 1 }, 5); d.V.nos = 0.3; let shots = 0, was = false; const count = (): void => { if (d.V.nosOn && !was) shots++; was = d.V.nosOn; };
+    run(d, hold, 40, opts(), count); expect(d.V.nosDry).toBe(true); const first = shots; expect(first).toBeGreaterThan(0);
+    run(d, hold, 5, opts(), count); expect(shots).toBe(first);             // full enough by now, but the button never came up
+    run(d, { ...NO_INPUT, fwd: 1 }, 0.1); expect(d.V.nosDry).toBe(false);
+    run(d, hold, 1, opts(), count); expect(shots).toBeGreaterThan(first);
   });
 
   it('the other readers\' fields: spin flags 0 to 1, beta in rad, ax smoothed m/s^2, thr and brk 0 to 1, a finite hyd', () => {

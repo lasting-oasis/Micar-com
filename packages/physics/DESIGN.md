@@ -1194,7 +1194,7 @@ refused (`fits` returns a reason: a turbo kit on an electric car, a second induc
 | cams | `cams-1`, `cams-2` | `specific` x(0.95 + 0.11 x), x(0.90 + 0.20 x); redline +400, +800 rpm; idle +100, +250 rpm | low-speed torque lost |
 | internals | `internals-1` | redline +300 rpm; raises the torque the card engine treats as safe | none on the road |
 | flywheel | `flywheel-1` | engine inertia x0.7 | none worth modelling |
-| nitrous | `nitrous-1/2/3`: 50, 100, 150 hp | `nitrous = { power, bottleMass 4.5 kg, flow = 0.36 kg per 100 hp per 10 s }` | +16 kg in the tail; the bottle empties and stays empty until refilled |
+| nitrous | `nitrous-1/2/3`: 50, 100, 150 hp | `nitrous = { power, bottleMass 4.5 kg, flow = 0.36 kg per 100 hp per 10 s }` | +16 kg in the tail; the bottle empties and stays empty until refilled (the game fills it at every race start and, between races, at 0.1 s of shot a second: `core/driver.ts`) |
 | clutch | `clutch-1/2` | `clutchCapacity` x1.5, x2.2 | none worth modelling |
 | gearbox | `shifter-1` (manual: `shiftTime` x0.75), `gearbox-1` close-ratio set, `gearbox-2` sequential or dual-clutch conversion (`shiftTime` 0.08, hold 0.5) | ratios respaced between the stock first and top | `gearbox-2`: +10 kg |
 | differential | `lsd-1` street, `lsd-2` race (driven axle) | `kind` limited-slip, preload 60, 150 N m, `lockPerTorque` 0.25, 0.5 | understeer on the way in when over-locked |

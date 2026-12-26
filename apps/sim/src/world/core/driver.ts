@@ -57,6 +57,11 @@ class GameGround implements WorldQuery {
 // (0.9 redline to redline + 150 rpm), the over-rev count (above redline + 100 rpm with the throttle down, the drag
 // race blows the engine at 1.5 s), the blow-off valve's 0.4 s, the spin flags' 8/s and the accelerometer's 10/s.
 const PERFECT_LO = 0.9, PERFECT_HI_RPM = 150, OVERREV_RPM = 100, OVERREV_MAX = 3, OVERREV_LAST = 1, PERFECT_T = 1.2, BOV_T = 0.4;
+// The nitrous bottle left alone fills again slowly (params.ts nitrousOf: P.nos.regen), NOS_REST after the last push, and
+// an emptied one opens again with this many seconds of shot in it.
+const NOS_OPEN = 3;
+/** The nitrous kit in the car, as the shop names it. */
+const kitIn = (c: CoreCarModel): string | undefined => c.build.parts.find(p => p.id.startsWith('nitrous-'))?.id;
 const SPIN_RATE = 8, AX_RATE = 10;
 /** The handbrake throws a car into a slide from this speed on (m/s; below it, it is a parking brake), and the slide is over once the rear has gripped for so long (s). */
 const THROW_FROM = 6, GRIPPED_T = 0.35;
@@ -230,7 +235,7 @@ export class CoreDriver extends Driver {
     const next = coreModelFor(this.car, state.cfg.perf, state.tune), V = this.V;
     this.steerMul = steerMulOf(state); this.state = state;
     if (next === this.core) return;
-    const old = this.s;
+    const old = this.s, was = this.core, bottle = was.model.nitrous;
     this.core = next;
     this.s = createVehicle(next.model);
     this.launch = bestLaunch(next.model);
@@ -238,7 +243,8 @@ export class CoreDriver extends Driver {
     placeVehicle(this.s, old.x, old.y, old.hx, old.hy);
     const P = paramsFor(next.model, spec, state.cfg.perf, state.tune, this.stock());
     V.P = P;
-    V.nos = Math.min(V.nos, P.nos.cap);
+    // A kit just fitted comes full. The same one keeps what is in its bottle, whatever the dyno makes of the shot.
+    V.nos = P.nos.cap * (bottle !== null && kitIn(was) === kitIn(next) ? old.nitrousLeft / bottle.bottleMass : 1);
     this.carryMotion(old.u, old.v, old.r, old.gear !== 0 ? old.gear : old.gearNext);
     this.s.nitrousLeft = this.nosMass(V.nos);
     this.warm();
@@ -337,7 +343,7 @@ export class CoreDriver extends Driver {
 
     const w = this.wish;
     w.steer = -J.steer; w.steerMul = this.steerMul;
-    w.throttle = pedalThrottle(s, thr); w.brake = brk; w.handbrake = J.hb ? 1 : 0; w.nitrous = J.nos; w.thrown = this.slideAsked(J.hb && !held, thr); w.drift = drift || w.thrown;
+    w.throttle = pedalThrottle(s, thr); w.brake = brk; w.handbrake = J.hb ? 1 : 0; w.nitrous = J.nos && !V.nosDry; w.thrown = this.slideAsked(J.hb && !held, thr); w.drift = drift || w.thrown;
     w.gear = this.reverse ? -1 : manual ? this.want : AUTO_GEAR;
     applyAssists(cfg, w, s, this.tel, this.mem, this.systems, c, dt);
     c.autoClutch = true; c.clutch = 0;
@@ -435,12 +441,14 @@ export class CoreDriver extends Driver {
   // Every field a reader uses, in its old unit and sense.
   private afterStep(dt: number, nitrousBefore: number, distBefore: number, pedal: number, J: Input): void {
     const V = this.V, s = this.s, c = this.c, m = s.model, P = V.P;
-    // Nitrous flowed this sub-step if the bottle went down. A real bottle holds minutes of shot and, as DESIGN.md 11
-    // has it, stays empty until refilled (the race runner fills it at every start): the old model's slow refill of its
-    // few seconds is not carried over.
-    V.nosOn = s.nitrousLeft < nitrousBefore;
-    V.nosDry = s.nitrousLeft <= 0 && P.nos.cap > 0; V.nosFree = !J.nos;
+    // Nitrous flowed this sub-step if the bottle went down. The race runner fills it at every start; between races it
+    // fills again by itself, slowly, and once emptied it stays shut until there is a push in it again.
+    V.nosOn = s.nitrousLeft < nitrousBefore; V.nosFree = !J.nos;
     if (V.nosOn) { if (V.nosRest >= NOS_REST) V.nosFires++; V.nosRest = 0; } else V.nosRest = Math.min(NOS_REST, V.nosRest + dt);
+    const kit = m.nitrous;
+    if (kit !== null && V.nosRest >= NOS_REST && s.nitrousLeft < kit.bottleMass) s.nitrousLeft = Math.min(kit.bottleMass, s.nitrousLeft + P.nos.regen * kit.flow * dt);
+    if (P.nos.cap > 0 && s.nitrousLeft <= 0) V.nosDry = true;
+    else if (V.nosDry && V.nosFree && this.nosSeconds(s.nitrousLeft) >= Math.min(NOS_OPEN, P.nos.cap)) V.nosDry = false;
     // Blow-off: the throttle shut on a boosted turbo.
     if (m.engine.kind === 'turbo' && this.lastThrottle > 0.3 && c.throttle < 0.1 && s.boost > 0.5 && V.bov <= 0) V.bov = BOV_T;
     if (V.bov > 0) V.bov -= dt;
