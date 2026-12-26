@@ -3,6 +3,8 @@
 // anybody who sits down and presses the gas expects, and once it was not so (a player's recording, 26 December 2026).
 import { mulberry32 } from '@micar/engine';
 import { describe, expect, it } from 'vitest';
+import { engineDrive } from '../audio';
+import { skidLevel, smokeLevel } from '../carFeel';
 import { STOCK_CFG, TUNE_DEF, driveSpecFor } from '../data';
 import type { DriveOpts } from '../driver';
 import { NO_INPUT, type Input, type PerfCfg } from '../physics';
@@ -12,16 +14,19 @@ import type { AssistPreset } from './assists';
 import { CoreDriver } from './driver';
 
 const DEG = 180 / Math.PI;
+const BLOWN_S = 1.5;                                                   // strip/events.ts: a drag race's engine is blown past this
 type Def = (typeof TEST_CARS)[number];
 const nameOf = (d: Def): string => `${d.make} ${d.model}`;
-const every = (id: SurfaceId): GroundMap => ({ at: () => id, edge: () => (id === 'asphalt' ? 99 : -99) });
+/** One kind of ground everywhere, or, given the line it starts from, only to the right of it with asphalt on the left (the car faces +z, its left is +x). */
+type Ground = { id: SurfaceId; from?: number };
+const lie = (g: Ground): GroundMap => ({ at: x => (g.from !== undefined && x > g.from ? 'asphalt' : g.id), edge: () => (g.id === 'asphalt' ? 99 : -99) });
 const parts = (tier: number): PerfCfg => Object.fromEntries(Object.keys(STOCK_CFG.perf).map(k => [k, tier])) as unknown as PerfCfg;
 
 /** A car of the game rolling at `speed` m/s, with every Garage part at a tier, on one kind of ground. */
-function car(def: Def, tier: number, id: SurfaceId, speed: number, preset: AssistPreset = 'standard'): (I: Partial<Input>, seconds: number, each?: () => void) => CoreDriver {
+function car(def: Def, tier: number, id: SurfaceId | Ground, speed: number, preset: AssistPreset = 'standard'): (I: Partial<Input>, seconds: number, each?: () => void) => CoreDriver {
   const c = makeTestCar('p', def, 0), spec = driveSpecFor(c);
   const d = new CoreDriver(c, spec, { cfg: { ...STOCK_CFG, perf: parts(tier) }, tune: TUNE_DEF }, { x: 0, z: 0, h: 0 }, { preset });
-  const ground = every(id), axles = axlesOf(d.V.P);
+  const ground = lie(typeof id === 'string' ? { id } : id), axles = axlesOf(d.V.P);
   const o: DriveOpts = { drift: false, fuel: () => 100, burn: () => {}, collide: () => 0, ground: V => standOn(V, ground, axles) };
   d.V.nos = 0; d.V.u = speed; d.V.vz = speed;                          // set rolling from outside, as a respawn at speed would be
   const go = (I: Partial<Input>, seconds: number, each?: () => void): CoreDriver => {
@@ -113,6 +118,138 @@ describe('rough driving', () => {
       if (!(off < 8 && braked < 2.5)) bad.push(`${nameOf(def)}, parts ${tier}, ${ground}: turned ${off.toFixed(1)} degrees, braked ${braked.toFixed(1)} m/s`);
     });
     expect(bad).toEqual([]);
+  });
+});
+
+describe('full gas from a standstill with the wheel held over', () => {
+  // As anybody turns round after a crash. The inner and the rear wheels go a shorter way than the outer front one, but are geared to
+  // it; traction control took that for wheelspin and held the engine back at walking pace, and so did Casual's easing of the gas. In
+  // five seconds the slowest cars covered 6 m on the road, 2 m on grass and 1 m on gravel; now 18, 13 and 4 m.
+  it.each(['standard', 'casual'] as const)('gets every car going, on the road, on grass and on gravel (%s)', preset => {
+    for (const [id, least, half] of [['asphalt', 14, 24], ['grass', 9, 15], ['gravel', 3, 11]] as const) {
+      const slow: string[] = [], ways: number[] = [];
+      for (const [i, def] of TEST_CARS.entries()) {
+        if (i % 6 !== (id === 'asphalt' ? 0 : id === 'grass' ? 2 : 4)) continue;
+        for (const tier of [0, 3]) {
+          const go = car(def, tier, id, 0, preset), d = go({}, 0); let way = 0;
+          go({ fwd: 1, steer: i % 4 < 2 ? 1 : -1 }, 5, () => { way += Math.hypot(d.V.u, d.V.v) / 60; });
+          ways.push(way); if (way < least) slow.push(`${nameOf(def)}, parts ${tier}: ${way.toFixed(1)} m`);
+        }
+      }
+      ways.sort((a, b) => a - b);
+      expect(slow, id).toEqual([]);
+      expect(ways[ways.length >> 1], id).toBeGreaterThan(half);
+    }
+  });
+});
+
+describe('full gas in a tight turn', () => {
+  it('keeps every four-wheel drive going: into it at 10 to 14 mph, two seconds later it does 10 at least', () => {
+    // On the keys, the wheel hard over. With every part in them half of these were down to 8 or 9: the front wheels go much the longest way, and
+    // traction control took the others for spinning, cut the engine and put a brake on. Weaving on the keys after a crash, some never got away from there.
+    const slow: string[] = []; let cars = 0;
+    TEST_CARS.forEach((def, i) => { if (i % 3) return; for (const tier of [0, 3]) {
+      const go = car(def, tier, 'asphalt', 6.3), d = go({}, 0); if (d.V.P.drive !== 'AWD') return;
+      const lock = i % 2 ? 1 : -1; go({ fwd: 0.3, steer: lock }, 1); const u = d.V.u; go({ fwd: 1, steer: lock }, 2); cars++;
+      if (d.V.u < 4.5) slow.push(`${nameOf(def)}, parts ${tier}: ${(u * 2.237).toFixed(0)} to ${(d.V.u * 2.237).toFixed(0)} mph`);
+    } });
+    expect(cars).toBeGreaterThan(60); expect(slow).toEqual([]);
+  });
+});
+
+describe('full gas in an ordinary bend', () => {
+  it.each(['standard', 'casual'] as const)('spins no wheel: no smoke, and no black marks for longer than a moment (%s)', preset => {
+    // 30 mph, the wheel half over. With the wheels judged at this speed as they are at a walk, 354 of the 380 cars smoked all through it.
+    const smoky: string[] = [];
+    TEST_CARS.forEach((def, i) => { if (i % 5 !== 2) return; for (const tier of [0, 3]) {
+      const go = car(def, tier, 'asphalt', 13.4, preset), d = go({ fwd: 0.3, steer: 0.5 }, 1); let smoke = 0, marks = 0, n = 0;
+      go({ fwd: 1, steer: 0.5 }, 2, () => { n++; smoke += smokeLevel(d.V); if (skidLevel(d.V) > 0) marks += 1 / 60; });
+      if (smoke / n > 0.3 || marks > 0.5) smoky.push(`${nameOf(def)}, parts ${tier}: ${(smoke / n).toFixed(2)}, ${marks.toFixed(1)} s`);
+    } });
+    expect(smoky).toEqual([]);
+  });
+});
+
+describe('backing up at full gas with the wheel held over', () => {
+  it('whips no car round on grass: it backs up in a bend', () => {
+    // Every third car for four seconds, on 60% of the lock and on all of it. With the wheels judged backing up as they are pulling away, a third of the front-drive cars turned at up to 120 degrees a second.
+    const bad: string[] = [];
+    TEST_CARS.forEach((def, i) => { if (i % 3) return; for (const [tier, most] of [[0, 110], [3, 75]] as const) for (const lock of [0.6, 1]) {
+      const go = car(def, tier, 'grass', 0.01), d = go({}, 0); let w = 0; go({ back: 1, steer: i % 2 ? lock : -lock }, 4.2, () => { w = Math.max(w, Math.abs(d.V.w) * DEG); });
+      const speed = Math.hypot(d.V.u, d.V.v);
+      if (!(w < most && speed > 1.5)) bad.push(`${nameOf(def)}, parts ${tier}, lock ${lock}: ${w.toFixed(0)} degrees a second, ${speed.toFixed(1)} m/s`);
+    } });
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('knocked askew with the foot down', () => {
+  it('on gravel most rear-drive cars still come straight again, the wheel let go', () => {
+    // Turning at 90 degrees a second and sliding, as after a hit at 35 or 60 mph. Before 26 December two in three went right round.
+    let runs = 0, round = 0;
+    TEST_CARS.forEach((def, i) => { if (i % 5) return; for (const tier of [0, 3]) for (const speed of [15.6, 26.8]) {
+      const go = car(def, tier, 'gravel', speed), d = go({}, 0); if (d.V.P.drive !== 'RWD') return; d.V.w = 1.6; d.V.v = -3; let back = false;
+      go({ fwd: 1 }, 4, () => { if (d.V.u < 0 && Math.hypot(d.V.u, d.V.v) > 2.5) back = true; }); runs++; if (back) round++;
+    } });
+    expect(runs).toBeGreaterThan(100); expect(round / runs).toBeLessThan(0.2);
+  });
+});
+
+describe('full gas in a gravel trap', () => {
+  it.each(['standard', 'casual'] as const)('drives every car out of it: 11 mph after ten seconds, as it left the factory and with every part (%s)', preset => {
+    // These crawled at 3 to 10 mph with the pedal down: traction control aimed for the slip of a hard road, too little for loose ground.
+    const crawled = ['Porshe Panamara', 'Minni Kooper', 'Cadillax ATZ-V', 'Infinidi QZ30', 'Mitsubashi Owtlander', 'Minni Clubmann'];
+    const stuck: string[] = [];
+    for (const [i, def] of TEST_CARS.entries()) {
+      if (i % 8 !== 3 && !crawled.includes(nameOf(def))) continue;
+      for (const tier of [0, 3]) { const d = car(def, tier, 'gravel', 0, preset)({ fwd: 1 }, 10); if (d.V.u < 5) stuck.push(`${nameOf(def)}, parts ${tier}: ${d.V.u.toFixed(1)} m/s`); }
+    }
+    expect(stuck).toEqual([]);
+  });
+});
+
+describe('full brakes with two wheels off the road and no hand on the wheel', () => {
+  // The steering aid's hold against the pull was read as the driver's, and let more of the pull through: at 63 mph with two
+  // wheels on gravel 125 of 127 cars with every part in them came round by more than 10 degrees, and half of those by more than 30.
+  it('stop every car about where it was pointing, the loose side gravel or grass', () => {
+    for (const id of ['gravel', 'grass'] as const) {
+      const wild: string[] = []; let n = 0, most = 0;
+      for (const [i, def] of TEST_CARS.entries()) {
+        if (i % 5 !== (id === 'grass' ? 1 : 0)) continue;
+        const ground: Ground = { id: 'asphalt' }, go = car(def, 3, ground, 28), d = go({}, 0), x = d.V.x; ground.id = id; ground.from = x;
+        go({ fwd: 0.3 }, 0.3); const h = d.V.h; let off = 0;
+        for (let t = 0; t < 8 && d.V.u > 0.8; t++) go({ back: 1 }, 1, () => { if (d.V.u > 0.8) off = Math.max(off, Math.abs(d.V.h - h) * DEG); });
+        n++; most = Math.max(most, off); if (off > 12) wild.push(`${nameOf(def)} ${off.toFixed(0)}`);
+      }
+      expect(n).toBeGreaterThan(70); expect(wild, `${id}, worst ${most.toFixed(1)}`).toEqual([]);
+    }
+  });
+});
+
+describe('the rev limiter', () => {
+  it('in top gear never ends a drag race: there is no gear left to take, and it is still heard; held in a gear below, it does', () => {
+    // Eleven cars with every part in them ran into it in their last gear on the half mile, and the race was over: "Engine blown".
+    const rx = TEST_CARS.find(d => nameOf(d) === 'Mazdo RZ-8')!, top = car(rx, 3, 'asphalt', 66)({ fwd: 1 }, 8);
+    expect(top.V.gear).toBe(top.s.model.driveline.gears.length); expect(top.V.rpm).toBeGreaterThan(top.V.P.redline + 100);
+    expect(top.V.overRev).toBeLessThan(BLOWN_S); expect(engineDrive(top.V).limit).toBe(1);
+    const mustang = TEST_CARS.find(d => nameOf(d) === 'Ford Mustang')!, first = car(mustang, 3, 'asphalt', 3)({ fwd: 1, manual: true }, 8);
+    expect(first.V.gear).toBe(1); expect(first.V.overRev).toBeGreaterThan(BLOWN_S);
+  });
+
+  it('nor in reverse, nor in a box without steps, whatever is fitted: neither has a gear to change up to', () => {
+    // Holding the brake key after the green blew every petrol car's engine backwards; a tuned Nizzan Kube on Pure went 16 mph off the line.
+    const bad: string[] = [];
+    TEST_CARS.forEach((def, i) => { if (i % 12) return; const d = car(def, 0, 'asphalt', 0)({ back: 1, manual: true }, 9); if (d.V.gear !== -1 || d.V.overRev > BLOWN_S) bad.push(`${nameOf(def)} backwards: gear ${d.V.gear}, ${d.V.overRev.toFixed(1)}`); });
+    let boxes = 0;
+    for (const def of TEST_CARS) {
+      const c = makeTestCar('p', def, 0), perf = { ...STOCK_CFG.perf, engine: 3, ecu: 3, turbo: 3, nos: 3 } as PerfCfg;
+      const d = new CoreDriver(c, driveSpecFor(c), { cfg: { ...STOCK_CFG, perf }, tune: { ...TUNE_DEF, turbo: 1, nitrous: 1, gears: 1 } }, { x: 0, z: 0, h: 0 }, { preset: 'pure' }), box = d.s.model.driveline.transmission;
+      if (box !== 'cvt' && box !== 'ecvt') continue;
+      boxes++; let most = 0; const o: DriveOpts = { drift: false, fuel: () => 100, burn: () => {}, collide: () => 0, ground: V => standOn(V, lie({ id: 'asphalt' }), axlesOf(V.P)) };
+      for (let f = 0; f < 30 * 60; f++) { d.stepFrame(1 / 60, { ...NO_INPUT, fwd: 1, nos: true }, o); most = Math.max(most, d.V.overRev); }
+      if (most > BLOWN_S) bad.push(`${nameOf(def)}: ${most.toFixed(1)}`);
+    }
+    expect(boxes).toBeGreaterThan(20); expect(bad).toEqual([]);
   });
 });
 

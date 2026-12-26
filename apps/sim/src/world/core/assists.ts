@@ -79,6 +79,14 @@ export const SLIDE_LAG = 0.05;
  */
 export const STEER_OUT = 3;
 
+/**
+ * Casual eases the throttle while a driven wheel spins past this many of a hard road's peak slips: just over what the
+ * traction control lent to it lets a wheel do on the loosest ground (1.3 times 2.5: the core's TCS_CUT_SLIP and onLoose),
+ * so it is a second net and not a second brake. From 1.25 on it took three quarters of the throttle in deep gravel and
+ * with the wheel held over at a walk: of 64 cars with every Garage part in them, 53 crawled there at under 6 mph.
+ */
+export const EASE_FROM = 3.3;
+
 /** The least room a slide thrown with the handbrake has, in any preset. */
 export const THROWN_ROOM = 2.5;
 
@@ -201,7 +209,7 @@ export function applyAssists(cfg: AssistConfig, wish: DriverWish, s: VehicleStat
       const k = pk > 0 ? tel.wheelSlipRatio[i] / pk : 0;
       if (k > over) over = k;
     }
-    if (over > 1.25 && wish.throttle > 0) mem.ease = Math.max(0.25, mem.ease - dt * 6 * (over - 1.25));
+    if (over > EASE_FROM && wish.throttle > 0) mem.ease = Math.max(0.25, mem.ease - dt * 6 * (over - EASE_FROM));
     else mem.ease = Math.min(1, mem.ease + dt * 2);
     throttle *= mem.ease;
   } else mem.ease = 1;

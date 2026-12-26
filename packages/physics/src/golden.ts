@@ -119,11 +119,14 @@ export function goldenRun(name: string): number {
  * to full torque by about 2,000 rpm (engine.ts FULL_BOOST_RPM), automatics kept the drive on through a shift, traction
  * control let 2 m/s rather than 1 stand for a standstill (systems.ts TCS_SLIP_FLOOR) and a family car's unboosted four took 6% off its rating (classes.ts FAMILY_FOUR);
  * and set again when stability control gained its engine half and a reference that answers the wheel in the car's own
- * time (systems.ts ESC_SIDE_SPAN), whose memory the state now carries and hashes with the turn it would steer.)
+ * time (systems.ts ESC_SIDE_SPAN), whose memory the state now carries and hashes with the turn it would steer; and set
+ * again when traction control stopped taking a tight turn at a walk for wheelspin (TCS_WALK), stability control a wheel
+ * held into a slide for a wish for more of it (ESC_SLIDE_FROM), and an axle under ABS brakes unevenly for the driver's
+ * own steering alone (brakes.ts).)
  */
 export const GOLDEN: Readonly<Record<string, number>> = {
-  sedan: 121792693,
-  sports: 110272686,
-  coupe: 3708509108,
-  pickup: 1126809480,
+  sedan: 210456024,
+  sports: 300192919,
+  coupe: 3106599134,
+  pickup: 3992989775,
 };

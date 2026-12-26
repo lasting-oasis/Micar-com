@@ -537,6 +537,23 @@ describe('the engine keeps its published peaks', () => {
     expect(Math.abs(pd.torque / pp.torque - 1)).toBeLessThan(1e-6);
   });
 
+  it('an engine whose speeds nobody published revs as high as its power takes from its size, in a sports car or with eight cylinders and more', () => {
+    // At its family's 6,200 rpm a 4.5 litre V8 would need the push of a turbo for 562 hp; it ran out of revs at 143 mph.
+    const of = (bodyClass: BodyClass, f: { hp: number; litres: number; cyl: number; induction?: Induction; powertrain?: Powertrain }): { power: number; red: number; torque: number } => {
+      const e = resolveModel(tableSheet(bodyClass, 'RWD', { lb: 3500, induction: 'natural', mph: 200, ...f })).model.engine, p = enginePeaks(e);
+      return { power: p.powerOmega / RPM, red: e.redline / RPM, torque: p.torque / LBFT };
+    };
+    const v8 = of('sports', { hp: 562, litres: 4.5, cyl: 8 });
+    expect(v8.power).toBeGreaterThan(8200); expect(v8.red).toBeLessThan(9600); expect(v8.torque).toBeGreaterThan(330); expect(v8.torque).toBeLessThan(430);
+    const flat = of('sports', { hp: 228, litres: 2.4, cyl: 4 });
+    expect(flat.red).toBeGreaterThan(6900); expect(flat.red).toBeLessThan(7600);
+    // What makes its power low down keeps its family's: a truck's V8, a boosted one, a hybrid's system power, a family car's four.
+    expect(of('pickup', { hp: 395, litres: 5.7, cyl: 8 }).red).toBeCloseTo(6200, 6);
+    expect(of('sports', { hp: 650, litres: 6.2, cyl: 8, induction: 'supercharged' }).red).toBeCloseTo(6200, 6);
+    expect(of('sedan', { hp: 416, litres: 5, cyl: 8, powertrain: 'hybrid' }).red).toBeCloseTo(6200, 6);
+    expect(of('sedan', { hp: 283, litres: 2.4, cyl: 4 }).red).toBeCloseTo(6500, 6);
+  });
+
   it('a drawn car\'s authored curve is the engine, its peaks read off it', () => {
     const s = blank('coupe');
     s.torqueCurve = n<[number, number][]>([[1000, 175], [2500, 222], [4000, 252], [5500, 258], [6500, 242], [7400, 210]]);

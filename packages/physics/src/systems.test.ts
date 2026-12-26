@@ -3,11 +3,13 @@ import type { Controls, VehicleModel, VehicleState } from './types';
 import type { FixtureParts } from './fixtures';
 import type { TyreOut } from './tyre';
 import { AUTO_GEAR } from './types';
-import { autoShift, hasShiftPoints, limiterCut, prepareShiftPoints, shiftUpOmega, stabilityControl, tractionControl } from './systems';
+import { autoShift, hasShiftPoints, limiterCut, prepareShiftPoints, rearSlip, shiftUpOmega, stabilityControl, tractionControl } from './systems';
 import { fixtureModel } from './fixtures';
+import { wheelRoadSpeed } from './brakes';
+import { onLoose } from './surfaces';
 import { G, tableAt } from './math';
 import { FLAT, createState, defaultControls } from './state';
-import { maxDeflectionX, peakSlipRatio, relaxStep, tyreForces, tyreMuX, tyreMuY } from './tyre';
+import { maxDeflectionX, peakSlipRatio, peakSlipTan, relaxStep, tyreForces, tyreMuX, tyreMuY } from './tyre';
 import { createVehicle, hashState, step } from './vehicle';
 
 // The fixture: a 1,600 kg rear-drive coupe on summer tyres (0.33 m radius, peak braking or driving slip near 12%),
@@ -155,6 +157,62 @@ describe('traction control', () => {
     const fwd = car(10, { driveline: { layout: 'FWD' } });
     spin(fwd, 0, 3);
     expect(tcsFor(fwd, controls({ throttle: 1 }), 0.2)).toBeLessThan(0.5);
+  });
+
+  it('in a tight turn at walking pace, wheels geared together turn as fast as the outermost goes: that is no wheelspin', () => {
+    // 1.4 m/s on full lock. Each wheel's own road is up to 0.6 m/s slower than the outer front one's; a peak's worth is 0.24.
+    for (const layout of ['RWD', 'FWD', 'AWD'] as const) {
+      const s = car(1.4, { driveline: { layout } }), ch = s.model.chassis, c = controls({ throttle: 1 });
+      s.wheelSteer[0] = s.wheelSteer[1] = 0.6; s.r = 1.4 * Math.tan(0.6) / (ch.a + ch.b);
+      const road = [0, 1, 2, 3].map(i => wheelRoadSpeed(s, i)), driven = layout === 'RWD' ? [2, 3] : layout === 'FWD' ? [0, 1] : [0, 1, 2, 3];
+      const outer = Math.max(...driven.map(i => road[i])), inner = Math.min(...driven.map(i => road[i]));
+      expect(outer - inner, layout).toBeGreaterThan(0.24);
+      for (const i of driven) s.wheelOmega[i] = outer / radius(s, i);
+      expect(tcsFor(s, c, 0.5), layout).toBe(1);
+      expect(Array.from(s.tcsBrake), layout).toEqual([0, 0, 0, 0]);
+      for (const i of driven) s.wheelOmega[i] = (outer + 2 * peakOf(s, i) * 2) / radius(s, i);   // twice the peak's worth past that: spinning
+      expect(tcsFor(s, c, 0.1), layout).toBeLessThan(0.7);
+    }
+  });
+
+  it('past a walk, and sooner backing up, each wheel answers to its own road: the inner ones turning as fast as the outermost are spinning', () => {
+    // On full lock, the driven wheels turning as fast as the outermost of them goes. With differentials that lock at both ends of a four-wheel drive all four do turn as one, and it holds to twice the speed.
+    const LSD = { kind: 'limited-slip', preload: 60, lockPerTorque: 0.25 } as const, both = { diffFront: LSD, diffRear: LSD };
+    const cases = [['RWD', {}, 2.1, 4.6], ['FWD', {}, 2.1, 4.6], ['AWD', {}, 2.1, 4.6], ['AWD', { diffRear: LSD }, 2.1, 4.6], ['RWD', { diffRear: LSD }, 2.1, 4.6], ['FWD', { diffFront: LSD }, 2.1, 4.6], ['AWD', both, 3.9, 8.2]] as const;
+    const runs = cases.flatMap(([layout, diffs, walk, past]) => [[layout, diffs, walk, 1, false], [layout, diffs, past, 1, true], [layout, diffs, -0.9, -1, false], [layout, diffs, -2.2, -1, true]] as const);
+    for (const [layout, diffs, u, gear, held] of runs) {
+      const s = car(u, { driveline: { layout, ...diffs } }), ch = s.model.chassis, c = controls({ throttle: 1 }), dir = gear, name = `${layout} ${Object.keys(diffs)} at ${u} m/s`; s.gear = gear;
+      s.wheelSteer[0] = s.wheelSteer[1] = 0.6; s.r = u * Math.tan(0.6) / (ch.a + ch.b);
+      const road = [0, 1, 2, 3].map(i => dir * wheelRoadSpeed(s, i)), driven = layout === 'RWD' ? [2, 3] : layout === 'FWD' ? [0, 1] : [0, 1, 2, 3], outer = Math.max(...driven.map(i => road[i]));
+      for (const i of driven) s.wheelOmega[i] = dir * outer / radius(s, i);
+      const cut = tcsFor(s, c, 0.5); if (held) expect(cut, name).toBeLessThan(0.7); else { expect(cut, name).toBe(1); expect(Array.from(s.tcsBrake), name).toEqual([0, 0, 0, 0]); }
+    }
+  });
+
+  it('a car\'s own aims for a hard road\'s slip on any ground; one that is told the ground is loose, for the slip a tyre pulls best at there', () => {
+    // On fully loose ground the peak lies at 2.5 times the slip: a wheel at 2 of a hard road's peaks is short of it.
+    const c = controls({ throttle: 1 }), own = car(10), told = car(10), blank = { ...own.model.tyreRear };
+    const under = [0, 1, 2, 3].map(i => onLoose(i < 2 ? own.model.tyreFront : own.model.tyreRear, 1, { ...blank }));
+    for (const s of [own, told]) { spin(s, 2, 2); spin(s, 3, 2); }
+    expect(tcsFor(own, c, 0.1)).toBeLessThan(0.7);
+    let cut = 1;
+    for (let k = 0; k < Math.round(0.5 / H); k++) { told.wheelBrake.fill(0); cut = tractionControl(told, c, DRY, H, under); }
+    expect(cut).toBe(1);
+    spin(told, 2, 5); spin(told, 3, 5);
+    for (let k = 0; k < Math.round(0.1 / H); k++) { told.wheelBrake.fill(0); cut = tractionControl(told, c, DRY, H, under); }
+    expect(cut).toBeLessThan(0.7);
+  });
+
+  it('and in a bend it aims for a hard road\'s slip there as well, unless the car is at a walk: at its peak drive a tyre has little side grip left', () => {
+    // Loose ground, every driven wheel at two of a hard road's peaks: the peak is at two and a half there.
+    for (const layout of ['RWD', 'FWD', 'AWD'] as const) for (const [u, steer, held] of [[10, 0, false], [10, 0.02, false], [10, 0.08, true], [10, -0.08, true], [4.6, 0.5, true], [1.5, 0.5, false]] as const) {
+      const s = car(u, { driveline: { layout } }), c = controls({ throttle: 1 }), blank = { ...s.model.tyreRear }, name = `${layout} at ${u} m/s, wheels turned ${steer}`;
+      const under = [0, 1, 2, 3].map(i => onLoose(i < 2 ? s.model.tyreFront : s.model.tyreRear, 1, { ...blank }));
+      for (const i of layout === 'RWD' ? [2, 3] : layout === 'FWD' ? [0, 1] : [0, 1, 2, 3]) spin(s, i, u < 2 ? 1.6 : 2);
+      s.wheelSteer[0] = s.wheelSteer[1] = steer;
+      let cut = 1; for (let k = 0; k < Math.round(0.4 / H); k++) { s.wheelBrake.fill(0); cut = tractionControl(s, c, DRY, H, under); }
+      if (held) expect(cut, name).toBeLessThan(0.7); else expect(cut, name).toBe(1);
+    }
   });
 
   it('switched off, or not fitted, never cuts', () => {
@@ -471,6 +529,22 @@ describe('stability control', () => {
     // Not told, it took the wheels for the driver's wish, braked the outer front hard and shut the engine off.
     for (let k = 0; k < 1 / H; k++) { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); }
     expect(s.wheelBrake[1]).toBeGreaterThan(700); expect(s.escSide).toBeLessThan(0.05);
+  });
+
+  it('a wheel still held into a slide is no wish for more of it: past two peaks of slip at the rear the turn it asks for fades, and at three and a half the car is straightened', () => {
+    // Turning left at a rate the tyres could hold, the wheels held over to the left; only how far the tail is out differs.
+    const at = (peaks: number, side = 1): VehicleState => {
+      const s = cornering(0.25 * side, 0.3 * side), peak = Math.atan(peakSlipTan(s.model.tyreRear, 0.5 * (s.wheelLoad[2] + s.wheelLoad[3]), 1));
+      s.v = side * (0.3 * s.model.chassis.b - s.u * Math.tan(peaks * peak)); expect(rearSlip(s)).toBeCloseTo(-peaks * side, 6);
+      return heldFor(s);
+    };
+    const braked = (s: VehicleState): number[] => { s.wheelBrake.fill(0); stabilityControl(s, controls(), DRY, H); return Array.from(s.wheelBrake); };
+    for (const peaks of [0, 1, 1.9]) expect(braked(at(peaks)), `${peaks} peaks`).toEqual([0, 0, 0, 0]);   // a corner, taken hard: the driver's business
+    const gone = braked(at(4)); expect(gone[1]).toBeGreaterThan(500); expect(gone[0] + gone[2] + gone[3]).toBe(0);
+    expect(braked(at(2.9))[1]).toBeGreaterThan(0); expect(braked(at(2.9))[1]).toBeLessThan(gone[1]);
+    const other = braked(at(4, -1)); expect(other[0]).toBeCloseTo(gone[1], 6); expect(other[1]).toBe(0);
+    // Sliding out of the turn the wheels point into is the driver catching it: they still say where it is to go.
+    const caught = cornering(-0.05, 0.3); caught.v = 0.3 * caught.model.chassis.b - 25 * Math.tan(0.6); expect(braked(heldFor(caught))[1]).toBeGreaterThan(500);
   });
 
   it('says how far the front wheels would have to turn to undo the rotation: against it, more of it the more there is, nothing in a car that does as asked or turns too little', () => {
