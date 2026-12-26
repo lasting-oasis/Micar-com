@@ -3,13 +3,39 @@
 // game's driving aids lend it: Controls.aids) and the driver leaves it on. Everything but prepareShiftPoints runs
 // inside the step: plain arithmetic, nothing allocated (the shift points are worked out once per model and kept in a
 // module-level WeakMap).
-import type { Controls, EngineModel, VehicleModel, VehicleState } from './types';
+import type { Controls, EngineModel, TyreParams, VehicleModel, VehicleState } from './types';
 import { AUTO_GEAR } from './types';
-import { G, tableAt } from './math';
+import { G, datan, tableAt } from './math';
 import { wheelRoadSpeed } from './brakes';
-import { cornerStiffness, peakSlipRatio, tyreMuX, tyreMuY } from './tyre';
+import { cornerStiffness, peakSlipRatio, peakSlipTan, tyreMuX, tyreMuY } from './tyre';
 
 /* ------------------------------------------------------------------ traction control */
+
+/**
+ * At a walk, up to this many m/s, a driven wheel is judged against the fastest road it is geared to (gearedRoad); from
+ * twice that on, against its own. Any faster a car goes well with every wheel held to its own road, and the room spun
+ * the inside tyre of nearly every car all through an ordinary bend with the foot down (354 of 380 at 30 mph smoked).
+ */
+export const TCS_WALK = 2.2;
+/**
+ * With all-wheel drive and differentials that lock at both ends, up to this many: all four wheels turn as one there, and
+ * their roads differ twice as much as one axle's. At 5 m/s on full lock the inner rear wheel turns a third too fast for
+ * its own, and half of these cars (every Garage part in them) went from 11 mph down to 8 or 9 with the foot down, the
+ * engine cut and a rear brake on. An open differential lets its two wheels go their own ways: as built, a four-wheel
+ * drive gathers speed there by TCS_WALK, and turns round in 2 to 3 m less than with this. From 20 mph on it changes no bend.
+ */
+export const TCS_WALK_ALL = 4;
+/**
+ * And backing up only to this many: the front wheels trail then, and only their side grip keeps the nose from swinging
+ * round. Given the room for as long as forwards, one front-drive car in four whipped round on grass.
+ */
+export const TCS_WALK_BACK = 1;
+/**
+ * The longer slip of loose ground (judgedBy) is for a car at a walk (TCS_WALK, whatever it drives), or for front wheels
+ * that point ahead: less of it the further they are turned, none from this angle on, rad (4 degrees). A tyre at its peak drive has a third of its side
+ * grip left: with that slip in a bend, cars steering back to the road with the foot down ran up to 6 m farther out.
+ */
+export const TCS_LOOSE_STEER = 0.07;
 
 /** Traction control cuts the throttle while a driven wheel's slip is beyond this many peak slips... */
 export const TCS_CUT_SLIP = 1.3;
@@ -50,23 +76,50 @@ function approach(x: number, target: number, h: number, tau: number): number {
   return (x + target * k) / (1 + k);
 }
 
-/**
- * How far wheel i spins beyond the road under it, m/s, in the direction its gear drives. The unit reads wheelspin as a
- * real one does, from the wheel's speed against the road under it: the tyre's own slip state lags that by its
- * relaxation length and stops counting at three peaks, so a unit that read it would go on acting long after the wheel
- * had stopped spinning.
- */
-function spinSpeed(s: VehicleState, i: number, dir: number): number {
-  const tyre = i < 2 ? s.model.tyreFront : s.model.tyreRear;
-  return dir * (s.wheelOmega[i] * tyre.radius - wheelRoadSpeed(s, i));
+/** How far the car is at a walk: 1 up to `limit` m/s, 0 from twice that on. */
+function atWalk(s: VehicleState, limit: number): number {
+  const pace = (s.u < 0 ? -s.u : s.u) / limit;
+  return pace < 1 ? 1 : pace < 2 ? 2 - pace : 0;
 }
 
-/** The spin speed, m/s, at which wheel i's tyre gives its peak drive: its peak slip on this surface times the road speed (at least TCS_SLIP_FLOOR). */
-function peakSpinSpeed(s: VehicleState, i: number, grip: number): number {
+/**
+ * The road speed, m/s in the direction its gear drives, that a driven wheel is judged against: that of the fastest road
+ * among the wheels it is geared to, the pair of an axle or all four. In a turn the inner wheels and the rear ones go a
+ * shorter way, but a differential that locks and a coupled centre turn them as fast as the others: that is no
+ * wheelspin. (Read as such it held cars pulling away with the wheel hard over at walking pace: at 1.4 m/s on full lock
+ * a rear wheel turns 0.25 m/s too fast for its own road, and 0.2 m/s is a peak's worth there.)
+ */
+function gearedRoad(s: VehicleState, axle: number, all: boolean, dir: number): number {
+  let ref = -Infinity;
+  for (let k = all ? 0 : 2 * axle; k < (all ? 4 : 2 * axle + 2); k++) { const road = dir * wheelRoadSpeed(s, k); if (road > ref) ref = road; }
+  return ref;
+}
+
+/**
+ * How far wheel i spins beyond a road speed (gearedRoad, or its own), m/s, in the direction its gear drives. The unit
+ * reads wheelspin as a real one does, from the wheel's speed against the road: the tyre's own slip state lags that by
+ * its relaxation length and stops counting at three peaks, so a unit that read it would go on acting long after the
+ * wheel had stopped spinning.
+ */
+function spinSpeed(s: VehicleState, i: number, dir: number, road: number): number {
   const tyre = i < 2 ? s.model.tyreFront : s.model.tyreRear;
-  let peak = peakSlipRatio(tyre, s.wheelLoad[i], grip);
+  return dir * s.wheelOmega[i] * tyre.radius - road;
+}
+
+/** The tyre wheel i is judged by: as it behaves on the ground under it where the unit is told (under), else as on a hard road. */
+function judgedBy(m: VehicleModel, i: number, under: readonly TyreParams[] | undefined): TyreParams {
+  return under !== undefined ? under[i] : i < 2 ? m.tyreFront : m.tyreRear;
+}
+
+/**
+ * The spin speed, m/s, at which wheel i's tyre gives its peak drive: its peak slip times the road speed (at least
+ * TCS_SLIP_FLOOR). The peak is a hard road's and, by the share `loose`, that of the ground under the wheel (judgedBy).
+ */
+function peakSpinSpeed(s: VehicleState, i: number, under: readonly TyreParams[] | undefined, loose: number, grip: number, road: number): number {
+  const own = i < 2 ? s.model.tyreFront : s.model.tyreRear, told = judgedBy(s.model, i, under);
+  let peak = peakSlipRatio(told, s.wheelLoad[i], grip);
+  if (told !== own && loose < 1) { const hard = peakSlipRatio(own, s.wheelLoad[i], grip); peak = hard + (peak - hard) * loose; }
   if (peak < 1e-6) peak = 1e-6;
-  const road = wheelRoadSpeed(s, i);
   const size = road < 0 ? -road : road;
   return peak * (size > TCS_SLIP_FLOOR ? size : TCS_SLIP_FLOOR);
 }
@@ -78,9 +131,8 @@ function peakSpinSpeed(s: VehicleState, i: number, grip: number): number {
  * sensors of a real unit do: two wheels a limited-slip differential holds together are not braked against each other
  * because one of them is on a slippery patch.
  */
-function brakeSpin(s: VehicleState, i: number, dOwn: number, pOwn: number, dOther: number, grip: Float64Array, h: number): void {
+function brakeSpin(s: VehicleState, i: number, dOwn: number, pOwn: number, dOther: number, tyre: TyreParams, grip: Float64Array, h: number): void {
   const m = s.model, o = i ^ 1, front = i < 2;
-  const tyre = front ? m.tyreFront : m.tyreRear;
   const floor = TCS_BRAKE_SLIP * pOwn;
   const excess = (dOwn - (dOther > floor ? dOther : floor)) / pOwn;
   let aim = 0;
@@ -107,8 +159,12 @@ function brakeSpin(s: VehicleState, i: number, dOwn: number, pOwn: number, dOthe
  * power slide. While stability control asks for side grip (s.escSide under 1) every one of the engine half's slips is
  * that share of itself. Off, or not fitted, it returns 1 and brakes nothing. Keeps its memory in s.tcsCut and
  * s.tcsBrake, and sets s.tcsActive while either half is acting.
+ *
+ * under: each wheel's tyre as it behaves on the ground there, for a unit that knows the ground (a game's driving aid;
+ * vehicle.ts). A car's own does not: it aims for the slip of a hard road, which on loose ground is under half of what
+ * the tyre pulls best at, and leaves a heavy or strong car crawling in deep gravel with the pedal down.
  */
-export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array, h: number): number {
+export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array, h: number, under?: readonly TyreParams[]): number {
   const m = s.model;
   if (!((m.systems.tcs || c.aids) && c.tcs)) {
     s.tcsCut = 1; s.tcsActive = 0;
@@ -116,13 +172,19 @@ export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array
     return 1;
   }
   const layout = m.driveline.layout;
-  const dir = s.gear < 0 ? -1 : 1;
+  const dir = s.gear < 0 ? -1 : 1, side = s.escSide;
+  const asOne = layout === 'AWD' && m.driveline.diffFront.kind !== 'open' && m.driveline.diffRear.kind !== 'open';
+  const near = atWalk(s, dir < 0 ? TCS_WALK_BACK : TCS_WALK), walk = asOne && dir > 0 ? atWalk(s, TCS_WALK_ALL) : near;
+  const turned = s.wheelSteer[0] + s.wheelSteer[1], ahead = 1 - (turned < 0 ? -turned : turned) / (2 * TCS_LOOSE_STEER), loose = ahead > near ? ahead : near;
   let worst = 0, braking = 0;
   for (let axle = 0; axle < 2; axle++) {
     const i = 2 * axle, j = i + 1;
     if ((axle === 0 && layout === 'RWD') || (axle === 1 && layout === 'FWD')) { s.tcsBrake[i] = 0; s.tcsBrake[j] = 0; continue; }
-    const di = spinSpeed(s, i, dir), dj = spinSpeed(s, j, dir);
-    const pi = peakSpinSpeed(s, i, grip[i]), pj = peakSpinSpeed(s, j, grip[j]);
+    let ri = dir * wheelRoadSpeed(s, i), rj = dir * wheelRoadSpeed(s, j);
+    if (walk > 0) { const road = gearedRoad(s, axle, layout === 'AWD', dir); ri += (road - ri) * walk; rj += (road - rj) * walk; }
+    const di = spinSpeed(s, i, dir, ri), dj = spinSpeed(s, j, dir, rj);
+    const ti = judgedBy(m, i, under), tj = judgedBy(m, j, under);
+    const pi = peakSpinSpeed(s, i, under, loose, grip[i], ri), pj = peakSpinSpeed(s, j, under, loose, grip[j], rj);
     // The engine half judges each wheel against its own tyre's peak.
     if (di / pi > worst) worst = di / pi;
     if (dj / pj > worst) worst = dj / pj;
@@ -130,13 +192,12 @@ export function tractionControl(s: VehicleState, c: Controls, grip: Float64Array
       // A locked axle turns both wheels together: braking one only fights the engine.
       s.tcsBrake[i] = 0; s.tcsBrake[j] = 0;
     } else {
-      brakeSpin(s, i, di, pi, dj, grip, h);
-      brakeSpin(s, j, dj, pj, di, grip, h);
+      brakeSpin(s, i, di, pi, dj, tj, grip, h);
+      brakeSpin(s, j, dj, pj, di, ti, grip, h);
       if (s.tcsBrake[i] > 0 || s.tcsBrake[j] > 0) braking = 1;
     }
   }
   let cut = s.tcsCut;
-  const side = s.escSide;
   if (worst > TCS_CUT_SLIP * side) {
     // Past the peak, the slip a wheel runs at grows with the torque it is given beyond what the tyre holds; scaling
     // the cut by peak / slip aims it at the torque the tyre can hold. The aim moves as the slip falls, so the cut
@@ -177,6 +238,26 @@ export const ESC_SIDE_SPAN = 0.025;
 export const ESC_SIDE_FALL = 1;
 /** Given back this fast, per second. */
 export const ESC_SIDE_RISE = 6;
+/**
+ * A wheel still held over in a slide is no wish for more of it: from this rear slip on (in the tyres' peaks: 13 to 19
+ * degrees) the turn it asks for counts for less, and from the second for nothing, so the car is straightened. Taken at
+ * its word, a front-drive car thrown round with the handbrake at 60 mph went on round for as long as the wheel was held.
+ * An ordinary bend, on the road or off it, has the tail out by 1.6 peaks at the most, 99 times in 100.
+ */
+export const ESC_SLIDE_FROM = 2, ESC_SLIDE_FULL = 3.5;
+
+/**
+ * A car's rear axle slip angle as a share of its tyres' peak slip angle (judged on dry asphalt, at their mean load),
+ * signed: positive when the rear moves to the left of the car's heading (the car turning round to the right). 1 is the
+ * rear at its peak; past it the rear is sliding. 0 below a walk. What a driver feels as the rear letting go: the pilot,
+ * the game's steering assists and stability control all go by it.
+ */
+export function rearSlip(s: VehicleState): number {
+  const m = s.model, fz = 0.5 * (s.wheelLoad[2] + s.wheelLoad[3]);
+  const peak = datan(peakSlipTan(m.tyreRear, fz > 0 ? fz : 0, 1));
+  if (!(peak > 0) || !(s.u > 2)) return 0;
+  return datan((s.v - s.r * m.chassis.b) / s.u) / peak;
+}
 
 /**
  * Stability control: compares the yaw rate with the one the driver's steering asks for (a steady-state bicycle model
@@ -213,6 +294,8 @@ export function stabilityControl(s: VehicleState, c: Controls, grip: Float64Arra
   if (!(sideways > 0)) return; // in the air: braking a wheel turns nothing
   const rMax = ESC_LIMIT_SHARE * sideways / (ch.mass * u);
   if (target > rMax) target = rMax; else if (target < -rMax) target = -rMax;
+  const slip = rearSlip(s), gone = ((slip < 0 ? -slip : slip) - ESC_SLIDE_FROM) / (ESC_SLIDE_FULL - ESC_SLIDE_FROM);
+  if (gone > 0 && slip * target < 0) target *= gone < 1 ? 1 - gone : 0;
 
   // No car answers the wheel at once: its yaw settles with the time constant Izz u / (a^2 C_front + b^2 C_rear), the
   // bicycle model's own (0.15 s at 60 mph). On its way from the yaw the wheel asked for a moment ago (want) to the one

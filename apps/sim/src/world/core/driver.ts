@@ -56,7 +56,7 @@ class GameGround implements WorldQuery {
 // The old model's drive rules the readers were drawn for (world/physics.ts): the perfect-shift window
 // (0.9 redline to redline + 150 rpm), the over-rev count (above redline + 100 rpm with the throttle down, the drag
 // race blows the engine at 1.5 s), the blow-off valve's 0.4 s, the spin flags' 8/s and the accelerometer's 10/s.
-const PERFECT_LO = 0.9, PERFECT_HI_RPM = 150, OVERREV_RPM = 100, OVERREV_MAX = 3, PERFECT_T = 1.2, BOV_T = 0.4;
+const PERFECT_LO = 0.9, PERFECT_HI_RPM = 150, OVERREV_RPM = 100, OVERREV_MAX = 3, OVERREV_LAST = 1, PERFECT_T = 1.2, BOV_T = 0.4;
 const SPIN_RATE = 8, AX_RATE = 10;
 /** The handbrake throws a car into a slide from this speed on (m/s; below it, it is a parking brake), and the slide is over once the rear has gripped for so long (s). */
 const THROW_FROM = 6, GRIPPED_T = 0.35;
@@ -462,9 +462,11 @@ export class CoreDriver extends Driver {
     }
     const k = Math.min(1, dt * SPIN_RATE);
     V.spinF += (f - V.spinF) * k; V.spinR += (r - V.spinR) * k;
-    // The old model's over-rev count, on the core's revs and the runner's 1.5 s.
-    const rpm = this.tel.rpm;
-    V.overRev = Math.max(0, Math.min(OVERREV_MAX, V.overRev + ((rpm > P.redline + OVERREV_RPM && c.throttle > 0 && s.shiftTimer <= 0) ? dt : -dt * 2)));
+    // The old model's over-rev count, on the core's revs and the runner's 1.5 s: a shift left too late. With no gear left
+    // to take (the last one, reverse, a box without steps) the count stops short of a blown engine, and the limiter is
+    // still heard (audio.ts).
+    const rpm = this.tel.rpm, most = stepped(m) && s.gear > 0 && s.gear < m.driveline.gears.length ? OVERREV_MAX : OVERREV_LAST;
+    V.overRev = Math.max(0, Math.min(most, V.overRev + ((rpm > P.redline + OVERREV_RPM && c.throttle > 0 && s.shiftTimer <= 0) ? dt : -dt * 2)));
     let fx = 0;
     for (let i = 0; i < 4; i++) fx += s.wheelFx[i];
     V.Fdrive = fx;

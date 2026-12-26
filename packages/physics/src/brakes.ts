@@ -136,7 +136,7 @@ export function brakeTorques(s: VehicleState, c: Controls, grip: Float64Array, h
     }
     s.absHold[i] = hold > HOLD_FULL ? 1 : hold;
   }
-  if (absOn && pedal > 0) { evenOut(s, 0); evenOut(s, 2); }
+  if (absOn && pedal > 0) { evenOut(s, c, 0); evenOut(s, c, 2); }
   for (let i = 0; i < 4; i++) {
     const front = i < 2;
     const pedalTorque = pedal * (front ? b.maxTorqueFront : b.maxTorqueRear) * faded(s, i);
@@ -168,11 +168,12 @@ function splitAllowance(s: VehicleState, pedal: number, yawSensor: boolean, h: n
 }
 
 // Holds the wheel of an axle (its left wheel l) that has more of the pedal back to its partner's share plus what the
-// split allows: at the rear nothing beyond what the steering lets through (select low), at the front the allowance.
-function evenOut(s: VehicleState, l: number): void {
+// split allows: at the rear nothing beyond what the steering lets through (select low), at the front the allowance. The
+// steering is the driver's own: an aid that holds the car straight against the pull would else let more of the pull through.
+function evenOut(s: VehicleState, c: Controls, l: number): void {
   const r = l + 1, a = s.absHold[l], b = s.absHold[r];
   const ch = s.model.chassis;
-  const steer = 0.5 * (s.wheelSteer[0] + s.wheelSteer[1]);
+  const steer = 0.5 * (s.wheelSteer[0] + s.wheelSteer[1]) - c.steerAid * ch.maxSteer;
   const asked = s.u * s.u * (steer < 0 ? -steer : steer) / ((ch.a + ch.b) * G);
   let allow = asked > (l === 0 ? s.absSplit : 0) ? asked : l === 0 ? s.absSplit : 0;
   allow += SPLIT_FLOOR;

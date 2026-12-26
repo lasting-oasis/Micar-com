@@ -474,13 +474,27 @@ near locking and is left alone, so a light stop never trims the rear and a trimm
 percent of the ideal: 3.5% dry, 2.2% wet and 1.1% on packed snow as built (the tests hold it between 0.5% and 5%).
 
 Each system works in a car that has it, or in any car while `Controls.aids` is on (a game's driving aids lend the three
-to a car built without them: section 13), and only while its own control (`abs`, `tcs`, `esc`) is on.
+to a car built without them: section 13), and only while its own control (`abs`, `tcs`, `esc`) is on. A car's own systems
+do not know the ground: they aim for the slip of a hard road. Traction control under `aids` does: on loose ground it
+judges each wheel by the tyre as it behaves there (`surfaces.ts onLoose`: the peak at up to 2.5 times the slip), at a walk
+or with the front wheels pointing ahead. The further they are turned the less of it a wheel is allowed, from 4 degrees
+(`TCS_LOOSE_STEER`) on none: at its peak drive a tyre has a third of its side grip left, and with that slip in a bend cars
+steering back to the road with the foot down ran up to 6 m farther out.
 
 `tractionControl` has two halves, both off when the car lacks it or the control turns it off (it then returns 1 and
-brakes nothing). A wheel's spin is its rim speed less the road speed under it, in the direction its gear drives; its
-peak spin is its tyre's peak slip ratio on that surface times the road speed, at least `TCS_SLIP_FLOOR` = 2 m/s (so about 0.3 m/s of
-spin is let through at a standstill). The driven wheels are 2 and 3 for rear drive, 0 and 1 for front drive and all
-four for all-wheel drive.
+brakes nothing). A wheel's spin is its rim speed less the road speed under it, in the direction its gear drives. At a
+walk, up to 2.2 m/s (`TCS_WALK`, fading out by twice that), it is less that of the fastest road among the wheels it is
+geared to: the pair of its axle or, with all-wheel drive, all four (`gearedRoad`). In a turn the inner and the rear wheels
+go a shorter way, but a differential that locks and a coupled centre turn them as fast as the others; judged by its own
+road alone, a car pulling away on full lock counted as spinning at 1.4 m/s (0.25 m/s too fast at a rear wheel, where a
+peak's worth is 0.2) and stayed there with the pedal down. Any faster it goes well by each wheel's own road, and the room
+spun the inside tyre of 354 cars in 380 all through an ordinary bend at 30 mph with the foot down. With all-wheel drive
+and differentials that lock at both ends all four wheels turn as one and their roads differ twice as much; the limit is
+4 m/s there (`TCS_WALK_ALL`), as half of those cars slowed from 11 mph to 8 or 9 on full lock with the foot down. Backing
+up it is 1 m/s (`TCS_WALK_BACK`): the front wheels trail then, and only their side grip keeps the nose from swinging
+round. A wheel's peak spin is its tyre's peak slip ratio on that surface times that road speed, at least `TCS_SLIP_FLOOR`
+= 2 m/s (so about 0.3 m/s of spin is let through at a standstill). The driven wheels are 2 and 3 for rear drive, 0 and 1
+for front drive and all four for all-wheel drive.
 - **The brake half** (the brake-based lock every system since Bosch's ASR has had, and most cars keep with stability
   control off): a driven wheel spinning past 1.15 times its own peak and faster than its partner, on an axle whose
   differential is not locked, is braked toward `min(excess, 1) * muX Fz R` of its partner (the partner's whole grip
@@ -502,7 +516,9 @@ four for all-wheel drive.
 of the front wheels' less what a game's steering aid added to it (`Controls.steerAid`: the driver's own wish), and the
 car's own understeer gradient `Kus = m / L * (b / Cf - a / Cr)` from its axles' cornering stiffness at the static
 loads, held at 0 or more (no stability system aims at a spin). It is limited to `0.9 * sum(muY_i * Fz_i) / (m u)`:
-what the tyres can hold sideways on this surface at these loads, downforce included. No car answers the wheel at once,
+what the tyres can hold sideways on this surface at these loads, downforce included. In a slide a wheel still held over
+is no wish for more of it: as the rear's slip goes from 2 to 3.5 of its tyres' peaks (`rearSlip`; 13 to 34 degrees) the
+way the wheel points, `r*` fades to nothing and the car is straightened. No car answers the wheel at once,
 so a second yaw rate, `escYaw`, follows `r*` with the bicycle model's own time constant
 `Izz u / (a^2 Cf + b^2 Cr)` (0.15 s at 60 mph), and the car is right anywhere between the two: `ref` is the nearer of
 them, or `r` itself between them. When `|r - ref|` passes `0.005 rad/s + 0.3 |ref|` by some `excess`:
@@ -595,7 +611,9 @@ resolver's own formulas. Rules:
   the same when a coast-down's `A` is on file (`A` carries the rolling loss on a road) and else 0.
 - Engine: power on file; else displacement x 72 hp per litre unboosted or 110 boosted; else the class's typical
   engine. Peak speeds on file, else shares of redline by family (below). Redline on file; else the family's, raised
-  to at least 1.05 x a published power-peak speed and a published torque-peak speed / 0.8: estimated figures give way
+  to at least 1.05 x a published power-peak speed and a published torque-peak speed / 0.8, and, for an unboosted
+  petrol engine of eight cylinders or more or in a sports car, 1.05 x the speed at which 12.5 bar of mean pressure
+  makes its published power (`4 pi P / (12.5e5 V)`: a 4.5 litre V8 of 562 hp, 8,900 rpm): estimated figures give way
   to published ones and never move them. Peak torque on file; else `bmep * displacement / (4 pi)` (natural 1.22 MPa,
   turbo 2.0, supercharged 1.75, diesel 2.2: each low in its measured range), kept between `1.04 P / omegaP` and
   `0.97 P / torqueOmegaHigh` so that both published peaks stand; a hybrid takes the top of that band (its motor fills
@@ -1309,13 +1327,16 @@ laps of the fastest car, where 65 m/s let through a time half as long.
 **Assists** are one layer for every car, in three presets. They shape the driver's inputs; they never touch a car's
 physics. Casual: steering lock limited to just under the front tyres' peak slip at the present speed, steering
 speed that falls with road speed, counter-steer help, ABS, traction and stability control on in every car, automatic
-gears, throttle eased when the driven wheels spin. Standard (the default): the same steering limit a little looser, no
+gears, throttle eased when the driven wheels spin past 3.3 of a hard road's peak slips (`EASE_FROM`: beyond what the lent
+traction control allows on the loosest ground, so a second net and no second brake). Standard (the default): the same steering limit a little looser, no
 throttle easing, the three systems on in every car. Pure: the wheel goes where it is put, the systems the car was built
 with as the driver sets them, manual gears if chosen.
 
 In every car: 48 of the 380 were built before the law asked for traction and stability control, and Casual and Standard
 lend them the three (`Controls.aids`). Without them full gas did nothing but spin the rear wheels of a 2010 supercar
-with Garage parts in it, and it swung round by itself with the wheel straight. Both presets also steer a rotation the
+with Garage parts in it, and it swung round by itself with the wheel straight. The traction control they lend knows loose
+ground (section 6): one that aims for a hard road's slip left a Panamera and, with every part in them, ten cars crawling
+in a gravel trap at 3 to 10 mph, and a player must be able to drive out of one. Both presets also steer a rotation the
 driver did not ask for out, by `STEER_OUT` = 3 times the angle stability control names (`escSteer`), before a brake or
 the engine has to do it; and they tell it which part of the front wheels' angle is theirs (`Controls.steerAid`). Read off
 the wheels, the aid's own counter-steer in a slide was a driver who wanted to go the other way: stability control braked

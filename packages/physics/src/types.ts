@@ -311,7 +311,7 @@ export type Controls = {
   autoClutch: boolean;
   /** The car's own systems, each switchable. A system the model does not have stays off whatever is asked, unless `aids` lends it. */
   abs: boolean; tcs: boolean; esc: boolean;
-  /** A game's driving aids: whichever of the three the car was built without works as if it were fitted. */
+  /** A game's driving aids: whichever of the three the car was built without works as if it were fitted, and traction control knows loose ground. */
   aids: boolean;
   /** How much of `steer` a game's steering aid put there: the driver's own hands ask for steer - steerAid, and stability control goes by that. */
   steerAid: number;

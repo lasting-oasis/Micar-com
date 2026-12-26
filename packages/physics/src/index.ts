@@ -39,6 +39,8 @@ export { launchDriver } from './drivers';
 export type { Driver, LaunchDriver } from './drivers';
 /** The slip at which a tyre's driving force and its side force peak at a load: what an assist layer holds a car under. */
 export { peakSlipRatio, peakSlipTan, tyreMuY } from './tyre';
+/** How far a car's tail is out, in its rear tyres' peaks: a game's steering aids go by it as stability control does. */
+export { rearSlip } from './systems';
 /** The bench in the card's units, for the card engine's simulated specification (DESIGN.md 12). */
 export * from './rating';
 /** A circuit's racing line from its centreline and width, finding a car on it, and the proof circuits (DESIGN.md 14). */

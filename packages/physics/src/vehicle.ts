@@ -41,6 +41,8 @@ const roadHeight = new Float64Array(4);
 const loose = new Float64Array(4);
 // Each wheel's tyre as it behaves on the loose ground under it (surfaces.ts onLoose), filled only when it is on some.
 const looseTyre: TyreParams[] = [0, 1, 2, 3].map(() => ({ radius: 0, width: 0, fz0: 0, muY0: 0, muXRatio: 0, loadSens: 0, slideRatio: 0, slideFall: 0, cAlpha0: 0, fzStiffPeak: 0, cKappaPerFz: 0, relaxLat: 0, relaxLong: 0, rollRes: 0, rollOnFile: 0, trail0: 0, wetGrip: 1, looseGrip: 1, snowGrip: 1, tempBest: 0, tempSpread: 1, wearEnergy: 1 }));
+// The same for traction control lent by a game (Controls.aids), which knows the ground: whichever tyre stands there.
+const under: TyreParams[] = [...looseTyre];
 /** The surface grip under each wheel (what brakes.ts and systems.ts read). */
 const grip = new Float64Array(4);
 // Each wheel's place in the body (x forward, y left), m, and the cosine and sine of its steer angle.
@@ -204,7 +206,8 @@ function substep(s: VehicleState, c: Controls, world: WorldQuery, h: number, use
   // and the governor (cut the throttle).
   brakeTorques(s, c, grip, h);
   stabilityControl(s, c, grip, h);
-  const tcs = tractionControl(s, c, grip, h);
+  if (c.aids) for (let i = 0; i < 4; i++) under[i] = tyreOn(m, i);
+  const tcs = tractionControl(s, c, grip, h, c.aids ? under : undefined);
   const governor = limiterCut(s);
   // The tyres' low-speed damping (DESIGN.md 3) joins their forces here, once the brakes are known: a held wheel
   // cannot take part of the damping in its spin, a free one can, and that changes how much damping is stable.
@@ -276,7 +279,8 @@ function slipStates(s: VehicleState, i: number, h: number): void {
 function tyreOf(m: VehicleModel, i: number): TyreParams { return i < 2 ? m.tyreFront : m.tyreRear; }
 
 // Wheel i's tyre as it behaves on the ground under it this substep. The car's own systems (brakes.ts, systems.ts) do not
-// know the ground: they aim for the slip of a hard road, as real ones do, which is why ABS stops longer on gravel.
+// know the ground: they aim for the slip of a hard road, as real ones do, which is why ABS stops longer on gravel. Only
+// traction control lent by a game is told (Controls.aids): a player must be able to drive out of a gravel trap.
 function tyreOn(m: VehicleModel, i: number): TyreParams { return loose[i] > 0 ? looseTyre[i] : tyreOf(m, i); }
 
 // Where each wheel sits on the body, and its steer angle's cosine and sine, for this substep.

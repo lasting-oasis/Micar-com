@@ -49,7 +49,7 @@ import { alongAt, envelopeAt, lapOn, speedAt, steerFor } from './lap';
 import { createPlace, curvatureAt, placeOnLine } from './line';
 import { G, RHO_AIR, datan, datan2, rng } from './math';
 import { peakSlipRatio, peakSlipTan } from './tyre';
-import { prepareShiftPoints, shiftUpOmega } from './systems';
+import { prepareShiftPoints, rearSlip, shiftUpOmega } from './systems';
 import { STEP } from './vehicle';
 
 /* ------------------------------------------------------------------ the person */
@@ -348,19 +348,6 @@ function steer(p: Mind, s: VehicleState, c: Controls, speed: number): void {
   let st = p.maxSteer > 0 ? angle / p.maxSteer : 0;
   if (st > 1) st = 1; else if (st < -1) st = -1;
   c.steer = st;
-}
-
-/**
- * A car's rear axle slip angle as a share of its tyres' peak slip angle (judged on dry asphalt, at their mean load),
- * signed: positive when the rear moves to the left of the car's heading (the car turning round to the right). 1 is the
- * rear at its peak; past it the rear is sliding. 0 below a walk. What a driver feels as the rear letting go: the pilot
- * and the game's steering assists both stop the front pushing the car round by it.
- */
-export function rearSlip(s: VehicleState): number {
-  const m = s.model, fz = 0.5 * (s.wheelLoad[2] + s.wheelLoad[3]);
-  const peak = datan(peakSlipTan(m.tyreRear, fz > 0 ? fz : 0, 1));
-  if (!(peak > 0) || !(s.u > 2)) return 0;
-  return datan((s.v - s.r * m.chassis.b) / s.u) / peak;
 }
 
 // How far the rear axle slides, signed: 0 at or under SLIDE_FROM of its tyres' peak slip angle, 1 (or -1) at

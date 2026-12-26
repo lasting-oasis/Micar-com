@@ -89,6 +89,12 @@ export const FRONTAL_AREA_SHARE = 0.84;
 
 /** An estimated redline sits at least this far above a published power-peak speed (makers' peaks sit 3 to 8% under it). */
 const REDLINE_OVER_POWER = 1.05;
+/**
+ * The most an unboosted petrol engine's mean pressure is at its power peak, Pa: 10 to 11.5 bar in ordinary cars, 11.5
+ * to 12.9 in those that rev (Huracan 12.2, 458 12.4, S2000 12.9), 13.6 in a 911 GT3. It puts a floor under the speed
+ * a published power is made at; a floor a little low only leaves an estimated redline a little early.
+ */
+const POWER_BMEP_MAX = 12.5e5;
 /** A published torque peak sits at most at this share of an estimated redline. */
 const TORQUE_PEAK_MAX_SHARE = 0.8;
 /** An estimated peak torque is kept at least this far above the torque at the power peak, so the power peak stands. */
@@ -616,6 +622,13 @@ export function resolveEngineSpec(sheet: PhysicsSheet, layout: SheetLayout, basi
       if (redlineOnFile !== null) redline = redlineOnFile * RPM;
       else {
         redline = defaultRedline(layout.powertrain, cylinders, boosted, layout.bodyClass);
+        // Nor below the speed the published power takes from this much engine: without a boost there is a most each litre
+        // makes in a turn, so the 562 hp of a 4.5 litre V8 peak near 9,000 rpm. For sports cars and big engines, whose
+        // family's redline is a truck's as well; the fours and sixes of other cars are near theirs.
+        if ((layout.bodyClass === 'sports' || cylinders >= 8) && !boosted && !hybrid && layout.powertrain !== 'diesel' && hpOnFile !== null && litresOnFile !== null) {
+          const least = 4 * PI * power / (POWER_BMEP_MAX * litresOnFile * 0.001);
+          if (REDLINE_OVER_POWER * least > redline) redline = REDLINE_OVER_POWER * least;
+        }
         // Never below a published peak: an estimated redline sits a little above the power peak and well above torque.
         if (hpRpm !== null && REDLINE_OVER_POWER * hpRpm * RPM > redline) redline = REDLINE_OVER_POWER * hpRpm * RPM;
         const tqTop = tqHighRpm !== null ? tqHighRpm : tqLowRpm;
