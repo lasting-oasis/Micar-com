@@ -441,8 +441,8 @@ export class CoreDriver extends Driver {
   // Every field a reader uses, in its old unit and sense.
   private afterStep(dt: number, nitrousBefore: number, distBefore: number, pedal: number, J: Input): void {
     const V = this.V, s = this.s, c = this.c, m = s.model, P = V.P;
-    // Nitrous flowed this sub-step if the bottle went down. The race runner fills it at every start; between races it
-    // fills again by itself, slowly, and once emptied it stays shut until there is a push in it again.
+    // Nitrous flowed this sub-step if the bottle went down. The race runner fills it at every start; left alone it fills
+    // again by itself, slowly, in a race too, and once emptied it stays shut until there is a push in it again.
     V.nosOn = s.nitrousLeft < nitrousBefore; V.nosFree = !J.nos;
     if (V.nosOn) { if (V.nosRest >= NOS_REST) V.nosFires++; V.nosRest = 0; } else V.nosRest = Math.min(NOS_REST, V.nosRest + dt);
     const kit = m.nitrous;
