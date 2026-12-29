@@ -47,12 +47,14 @@ export function boostGain(m: VehicleModel): number | null {
   return Math.min(1.5, Math.max(0.05, Number.isFinite(gain) ? gain : 0.05));
 }
 
-/** The nitrous bottle in the old model's units: seconds of full shot in a full bottle, the shot as a share of peak power, and no refill (a real bottle stays empty until it is filled). */
+/** Seconds of shot a second that come back into a bottle left alone, about what the old model gave back (the shop says "Refills slowly."). */
+const NOS_BACK = 0.1;
+/** The nitrous bottle in the old model's units: seconds of full shot in a full bottle, the shot as a share of peak power, and the seconds of shot that come back each second at rest. */
 export function nitrousOf(m: VehicleModel): { cap: number; pow: number; regen: number } {
   const n = m.nitrous;
   if (n === null || !(n.flow > 0) || !(n.bottleMass > 0)) return { cap: 0, pow: 0, regen: 0 };
   const cap = n.bottleMass / n.flow, peak = enginePeaks(m.engine).power;
-  return { cap, pow: peak > 0 ? n.power / peak : 0, regen: 0 };
+  return { cap, pow: peak > 0 ? n.power / peak : 0, regen: NOS_BACK };
 }
 
 /** The engine's torque curve as the old model reads one, [rpm, N m] from idle to past redline: off boost for a boosted engine (the old model adds its turbo on top). */
